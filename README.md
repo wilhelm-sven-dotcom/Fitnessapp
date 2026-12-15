@@ -74,6 +74,12 @@ seinen eigenen Moment samt teilbarem Poster.
 - **Gerät besetzt** zieht eine geeignete andere Übung aus dem aktuellen
   Plan vor und merkt sich die offene Station. Auch nach dem Neuladen
   bleiben Satzdaten und Markierung erhalten.
+- **Noch ein Satz** ergänzt nach dem letzten Arbeitssatz einen offenen
+  Satz mit dem zuletzt verwendeten Gewicht. Tippe während der Pause auf
+  **+ 1 Satz** oder danach auf **Noch ein Satz**. Die Pause läuft weiter.
+  Die Dauer ist eine Planungshilfe. Zusätzliche Sätze verlängern die Einheit
+  ohne Zeitwarnung. Das gilt für Kraft- und Halteübungen bis sechs
+  Arbeitssätze je Übung, ausgenommen Krafttests.
 - **Diktat** öffnet bei Wiederholungssätzen ein Feld für die Diktierfunktion
   der Tastatur. Sprich etwa „Zehn Wiederholungen mit 60 Kilo“. Erst nach
   Bestätigung werden die erkannten Zahlen übernommen. Die App fordert
@@ -82,7 +88,7 @@ seinen eigenen Moment samt teilbarem Poster.
   und beim Folgesatz derselben Übung festgehalten. Bei mindestens sechs
   vergleichbaren Trainingstagen mit unterschiedlicher Pausenlänge kann
   der Trainer testweise 15 oder 30 Sekunden ergänzen. Ein gleichzeitiger
-  Leistungsanstieg belegt keine Ursache. Bei wenig Zeit, Supersätzen und
+  Leistungsanstieg belegt keine Ursache. Bei Supersätzen und
   Schonung bleibt die reguläre Pause. Alte Pausenzeiten werden nicht geschätzt.
 
 **ATLAS (`/coach`)** — Missions-Status, Tages-Direktive, Wochen-Rückblick
@@ -280,6 +286,7 @@ npm run pruefe:trainer    # Wochenziel, Erholung, Plateau, Supersatz und Monatsc
 npm run pruefe:geraete    # Modellfotos, Bewegung, Zeitgerät, Diktat und Web Audio
 npm run pruefe:tagesform  # Check-in, Health-Datei und Vorschau
 npm run pruefe:besetzt    # Reihenfolge, Wiederaufnahme und Rückkehr
+npm run pruefe:zusatzsatz # freiwillige Sätze, laufende Pause, Neuladen und Abschluss
 npm run pruefe:lernpausen # angepasste und gemessene Satzpausen
 npm run pruefe:kraftziel  # Prognose, Meilenstein, Gerätewechsel und Muskeltrends
 npm run pruefe:fotos      # lokale Entwürfe, Blickwinkel und Vergleich

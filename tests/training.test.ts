@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  kannSatzErgaenzen,
   prefillEntries,
   reconcileEntries,
   restLeft,
   shiftRest,
+  type ActiveSessionState,
   type PrefillOpts,
   type RestState,
 } from "@/lib/active-session";
@@ -21,7 +23,8 @@ import {
   sessionBest,
 } from "@/lib/records";
 import { sanitizeCardio } from "@/lib/sanitize";
-import type { DailySession } from "@/lib/session-model";
+import { setItemSets, type DailySession } from "@/lib/session-model";
+import { estimateRemainingMin } from "@/lib/session-time";
 import type { CardioSession, LoggedSession } from "@/lib/types";
 import { einheit, ex, satz, uebung, warm } from "./helfer";
 
@@ -104,6 +107,51 @@ describe("Vorbelegung der Sätze", () => {
     const e = reconcileEntries(vorher, session, getauscht, optsMit(log));
     assert.equal(e.i2.filter((s) => s.warmup).length, 0);
     assert.equal(e.i2.filter((s) => !s.warmup).length, 3);
+  });
+});
+
+describe("Freiwilliger Zusatzsatz", () => {
+  const brust = ex("chest_press_machine");
+  function stand(): ActiveSessionState {
+    const session = plan([brust.id, "cable_row"]);
+    return {
+      session,
+      phase: "exercise",
+      schemaVersion: 1,
+      startedAt: session.createdAt,
+      currentIndex: 0,
+      backSafe: false,
+      entries: {
+        i1: [warm(15), satz(50, 12, 2), satz(50, 10, 1), satz(47.5, 9, 1)],
+        i2: [{ weight: "40", reps: "" }, { weight: "40", reps: "" }, { weight: "40", reps: "" }],
+      },
+    };
+  }
+
+  it("verlängert die Schätzung, übernimmt die letzte Last und lässt den restlichen Plan stehen", () => {
+    const st = stand();
+    assert.ok(kannSatzErgaenzen(st, "i1", brust));
+    const session = setItemSets(st.session, "i1", 4);
+    const entries = reconcileEntries(st.entries, st.session, session, optsMit([]));
+    assert.deepEqual(entries.i1, [...st.entries.i1, { weight: "47.5", reps: "" }]);
+    assert.deepEqual(entries.i2, st.entries.i2);
+    assert.ok(!kannSatzErgaenzen({ ...st, session, entries }, "i1", brust));
+    const zeit = (daten: typeof entries) => estimateRemainingMin([{ ex: brust, sets: daten.i1 }]);
+    assert.ok(zeit(entries) > zeit(st.entries));
+  });
+
+  it("ergänzt nur an der aktuellen Station, nie während einer fremden Pause oder im Krafttest", () => {
+    const st = stand();
+    assert.ok(!kannSatzErgaenzen({ ...st, currentIndex: 1 }, "i1", brust));
+    st.rest = { itemId: "i2", setIdx: 0, endsAt: Date.now() + 120000, total: 120 };
+    assert.ok(!kannSatzErgaenzen(st, "i1", brust));
+    st.rest.itemId = "i1";
+    assert.ok(kannSatzErgaenzen(st, "i1", brust));
+    st.session.variant = "exam";
+    assert.ok(!kannSatzErgaenzen(st, "i1", brust));
+    st.session.variant = "normal";
+    st.phase = "finish";
+    assert.ok(!kannSatzErgaenzen(st, "i1", brust));
   });
 });
 

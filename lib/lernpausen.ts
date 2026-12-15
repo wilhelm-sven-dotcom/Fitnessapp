@@ -83,15 +83,18 @@ export function starteSatzpause(
     saetze[setIdx] = { ...saetze[setIdx], pauseDavorSek: m.sek };
     neu.entries = { ...neu.entries, [itemId]: saetze };
   }
-  const messbar = folgesatz(st, itemId, setIdx);
-  const plus = messbar ? anpassung : undefined;
+  const plus = folgesatz(st, itemId, setIdx) ? anpassung : undefined;
+  // Auch nach dem letzten Satz kann während der Pause noch ein freiwilliger
+  // Folgesatz dazukommen. Erst pauseBestaetigt prüft, ob die Reihenfolge passt.
+  const messen = reihe[setIdx] && !reihe[setIdx].warmup && isFilled(reihe[setIdx]) &&
+    !st.session.supersatz?.includes(itemId) && st.session.items[st.currentIndex]?.id === itemId;
   const total = standard + (plus?.plus ?? 0);
   neu.rest = {
     itemId,
     setIdx,
     total,
     endsAt: jetzt + total * 1000,
-    ...(messbar ? { beginn: jetzt } : {}),
+    ...(messen ? { beginn: jetzt } : {}),
     ...(plus ? { anpassung: plus } : {}),
   };
   return neu;

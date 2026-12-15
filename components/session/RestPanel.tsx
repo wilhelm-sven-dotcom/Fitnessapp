@@ -1,6 +1,8 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "@/components/workout/Scale";
 import { Pressable } from "@/components/ui/pressable";
 import type { NextSetPreview, RestState } from "@/lib/active-session";
@@ -51,6 +53,7 @@ export function RestPanel({
   onRir,
   onIntensity,
   onAdd,
+  onZusatzsatz,
   onSub,
   onSkip,
 }: {
@@ -68,6 +71,7 @@ export function RestPanel({
   onRir: (v: number) => void;
   onIntensity: (v: number) => void;
   onAdd: () => void;
+  onZusatzsatz?: () => void;
   onSub: () => void;
   onSkip: () => void;
 }) {
@@ -111,9 +115,15 @@ export function RestPanel({
               {over ? "Los" : fmtClock(left)}
             </motion.p>
           </div>
-          <p className="pb-1 text-sm font-bold tabular-nums text-muted">
-            von {fmtClock(total)}
-          </p>
+          <div className="flex flex-col items-end gap-1 pb-1">
+            {onZusatzsatz && (
+              <Button type="button" variant="secondary" className="gap-1 whitespace-nowrap px-3 text-sm"
+                onClick={onZusatzsatz} aria-label="Einen Satz hinzufügen">
+                <Plus size={16} aria-hidden /> 1 Satz
+              </Button>
+            )}
+            <p className="text-sm font-bold tabular-nums text-muted">von {fmtClock(total)}</p>
+          </div>
         </div>
         <div
           className="mt-3 h-4 overflow-hidden rounded-pill border-dick border-rand bg-surface-1"

@@ -35,6 +35,7 @@ import {
   doneWorkSets,
   itemDone,
   itemExercise,
+  kannSatzErgaenzen,
   ladeTrainingsstand,
   nachPause,
   nextOpenItemIndex,
@@ -64,6 +65,7 @@ import { plattenNummern } from "@/lib/platte";
 import { figurFor, type PhasenFigurDef } from "@/lib/phasen/figuren";
 import {
   schoneRuecken,
+  setItemSets,
   swapItem,
   todayKey,
   type DailySession,
@@ -633,7 +635,6 @@ export function SessionRunner() {
       setIdx,
       records: recordMap,
       exerciseNotes,
-      budgetMin: settings.timeBudgetMin,
       weightStep: stufeFuerUebung(ex, prescCtx),
     });
     const gen = coachGenRef.current;
@@ -766,7 +767,7 @@ export function SessionRunner() {
     const pauseSek = satzpauseSek(st, itemId, ex, byId);
     const normal = (!st.session.variant || st.session.variant === "normal") &&
       !st.session.supersatz?.includes(itemId) && !st.backSafe && !pause && !phase.returning &&
-      !phase.due && !scale.cap && scale.loadMult >= 1 && (settings.timeBudgetMin ?? 45) > 30 &&
+      !phase.due && !scale.cap && scale.loadMult >= 1 &&
       activeGym && (!st.session.ort || st.session.ort.sig === ortSignatur(activeGym, disabledExercises));
     const plus = normal
       ? lernePause(log, ex, activeGym, exerciseNotes[ex.id], st.entries[itemId], i)
@@ -1096,6 +1097,22 @@ export function SessionRunner() {
   const p = prescForItem(ex, prescCtx, curLp);
   const isExam = st.session.variant === "exam";
 
+  // Ein selbst gewählter Satz ändert nur diese Einheit. Die Startdauer ist
+  // ein Richtwert für die Planung. Die Restschätzung folgt den offenen Sätzen.
+  const zusatzsatz = !uhrAktiv && kannSatzErgaenzen(st, item.id, ex) ? () => {
+    const aktuell = activeRef.current;
+    if (!aktuell || uhrOffen() || !kannSatzErgaenzen(aktuell, item.id, ex)) return;
+    const vorher = aktuell.session;
+    const anzahl = vorher.items[aktuell.currentIndex].sets + 1;
+    const index = aktuell.entries[item.id].length;
+    if (!applyEdit(setItemSets(vorher, item.id, anzahl))) return;
+    committedRef.current.delete(`${item.id}:${index}`);
+    cancelCoachCall();
+    setCoachCall(null);
+    tap();
+    toast(`Satz ${anzahl} hinzugefügt.`);
+  } : undefined;
+
   // Die Wahl gilt nur für diese Einheit. Eine bereits gestartete Kombination
   // bleibt auch nach dem Neuladen und beim Wechsel des Kalendertags erhalten.
   const paar = aktiverSupersatz(st.session, byId);
@@ -1246,6 +1263,7 @@ export function SessionRunner() {
         }
         onPrev={goPrev}
         onNext={goNext}
+        onZusatzsatz={!rest ? zusatzsatz : undefined}
         onWeight={(i, val) => setFieldEffort(item.id, i, "weight", val)}
         onReps={(i, oldVal, val) => onReps(item.id, i, oldVal, val)}
         onRir={(i, val) => setFieldEffort(item.id, i, "rir", val)}
@@ -1343,6 +1361,7 @@ export function SessionRunner() {
               rest && setFieldEffort(rest.itemId, rest.setIdx, "intensity", v)
             }
             onAdd={() => setRest((r) => (r ? shiftRest(r, 15) : r))}
+            onZusatzsatz={zusatzsatz}
             onSub={() => setRest((r) => (r ? shiftRest(r, -15) : r))}
             onSkip={() => patch(s => nachPause(pauseBestaetigt(s), byId))}
           />

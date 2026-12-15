@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowLeftRight, BookOpen, Check, ChevronRight, Wrench } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Check, ChevronRight, Plus, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BewegungsBild } from "@/components/bewegung/BewegungsBild";
 import { useGeraetFoto } from "@/components/geraete/GeraetBild";
@@ -72,6 +72,7 @@ export function ExerciseStage({
   uhrAktiv,
   onPrev,
   onNext,
+  onZusatzsatz,
   onWeight,
   onReps,
   onRir,
@@ -103,6 +104,7 @@ export function ExerciseStage({
   /** Wischen über den Übungskopf blättert zwischen Übungen. */
   onPrev: () => void;
   onNext: () => void;
+  onZusatzsatz?: () => void;
   onWeight: (i: number, val: string) => void;
   onReps: (i: number, oldVal: string, val: string) => void;
   onRir: (i: number, val: number) => void;
@@ -111,7 +113,7 @@ export function ExerciseStage({
 }) {
   // Der manuell geöffnete Satz; sonst der erste offene Arbeitssatz.
   const [editIdx, setEditIdx] = useState<number | null>(null);
-  useEffect(() => setEditIdx(null), [item.id]);
+  useEffect(() => setEditIdx(null), [item.id, sets.length]);
   const reduce = useReducedMotion();
 
   const cardio = ex.pattern === "cardio";
@@ -405,6 +407,13 @@ export function ExerciseStage({
             });
           })()}
         </div>
+      )}
+
+      {alleErledigt && onZusatzsatz && (
+        <Button type="button" variant="secondary" full className="mt-3"
+          onClick={onZusatzsatz} aria-label="Einen Satz hinzufügen">
+          <Plus size={18} aria-hidden /> Noch ein Satz
+        </Button>
       )}
 
       {/* Übung fertig → hier weiter: der Blick steht nach dem letzten

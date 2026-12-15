@@ -9,6 +9,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { addPoolFor, swapPoolFor } from "@/lib/swap-pool";
 import {
+  MAX_ARBEITSSAETZE,
   addItem,
   moveItem,
   removeItem,
@@ -129,7 +130,7 @@ export function SessionEditSheet({
                       </span>
                       <Pressable
                         onClick={() => onChange(setItemSets(session, it.id, it.sets + 1))}
-                        disabled={it.sets >= 6}
+                        disabled={it.sets >= MAX_ARBEITSSAETZE}
                         aria-label="Ein Satz mehr"
                         className="flex h-11 w-11 items-center justify-center rounded-pill text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
                       >

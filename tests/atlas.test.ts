@@ -343,6 +343,19 @@ describe("Schemas und Härtung", () => {
     assert.equal(sanitizeDailySession({ items: [] }, ["row1"]), null);
   });
 
+  test("Zeitdruck entfällt, Hinweise zu Erholung und Technik bleiben", () => {
+    for (const say of [
+      "Jetzt wird es zeitkritisch.",
+      "Die Zeit wird knapp, lass den letzten Satz aus.",
+      "Das Zeitbudget ist überschritten.",
+      "Du liegst hinter dem Zeitplan.",
+    ]) assert.equal(sanitizeCoachReact({ say }), null);
+    for (const say of [
+      "Nimm dir für die Abwärtsbewegung zwei Sekunden Zeit.",
+      "Gönn dir 30 Sekunden mehr Pause.",
+    ]) assert.equal(sanitizeCoachReact({ say })?.say, say);
+  });
+
   test("die Satz-Reaktion: null heißt kein Eingriff, Werte außer Grenzen fallen weg", () => {
     assert.deepEqual(sanitizeCoachReact({ say: "Stark.", adjustment: null }), { say: "Stark.", adjustment: undefined });
     assert.deepEqual(sanitizeCoachReact({ say: "Stark.", adjustment: { kind: "rest", value: 600 } })?.adjustment, undefined);
@@ -391,8 +404,8 @@ describe("Kontext", () => {
       setIdx: 5,
       records: new Map(),
       exerciseNotes: notizen,
-      budgetMin: 90,
     });
+    assert.doesNotMatch(t, /läuft seit|Ziel .* Min|Zeitbudget|Zeitfenster/);
     assert.ok(t.length <= TRANSKRIPT_MAX, `Länge ${t.length}`);
     assert.match(t, /AKTUELL: Eben Satz 6\/6 von /);
     assert.match(t, /← AKTUELLE ÜBUNG/);
@@ -417,7 +430,6 @@ describe("Kontext", () => {
       setIdx: 0,
       records: new Map(),
       exerciseNotes: {},
-      budgetMin: 25,
     });
     assert.match(t, /Geschaffte Sätze: 20 kg × 40 Wdh, RIR 1\./);
     assert.equal(/ausgelassen/.test(t), false);

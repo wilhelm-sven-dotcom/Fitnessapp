@@ -31,6 +31,7 @@ const SKRIPTE = [
   "scripts/pruefe-geraete.mjs",
   "scripts/pruefe-tagesform.mjs",
   "scripts/pruefe-besetzt.mjs",
+  "scripts/pruefe-zusatzsatz.mjs",
   "scripts/pruefe-lernpausen.mjs",
   "scripts/pruefe-kraftziel.mjs",
   "scripts/pruefe-fotos.mjs",

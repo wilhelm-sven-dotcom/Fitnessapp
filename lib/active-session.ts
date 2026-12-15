@@ -7,7 +7,7 @@ import { ENTLASTUNG_LAST, deloadAktiv } from "@/lib/periodization";
 import { pauseStufe, presc, warmupSets, type PauseStufe } from "@/lib/progression";
 import { NEUTRAL_SCALE, band, saetzeNachTagesform, scaleFor, type ReadinessScale } from "@/lib/readiness";
 import { startWeight } from "@/lib/start-weight";
-import { passeZeitAn, resolveDailySession, type DailySession, type PlannedExercise } from "@/lib/session-model";
+import { MAX_ARBEITSSAETZE, passeZeitAn, resolveDailySession, type DailySession, type PlannedExercise } from "@/lib/session-model";
 import { estimateSessionMin, restSecFor } from "@/lib/session-time";
 import { aktiverSupersatz, ordneSupersatz, SUPERSATZ_BUDGET_MIN, WECHSEL_SEK } from "@/lib/supersaetze";
 import { KEYS, storage } from "@/lib/storage";
@@ -455,6 +455,17 @@ export function itemDone(ex: Exercise, sets: SetEntry[] | undefined): boolean {
   if (ex.pattern === "cardio") return !!arr[0] && filledSet(arr[0]);
   const work = arr.filter((s) => !s.warmup);
   return work.length > 0 && work.every(filledSet);
+}
+
+/** Ein freiwilliger Folgesatz gehört nur zur eben abgeschlossenen Übung.
+ *  Bei einem Sprung während der Pause darf er nie an der falschen Station landen. */
+export function kannSatzErgaenzen(st: ActiveSessionState, itemId: string, ex: Exercise): boolean {
+  const item = st.session.items[st.currentIndex];
+  if (st.phase !== "exercise" || st.session.variant === "exam" || ex.pattern === "cardio" ||
+      item?.id !== itemId || item.exerciseId !== ex.id || (st.rest && st.rest.itemId !== itemId)) return false;
+  const sets = st.entries[itemId];
+  return item.sets < MAX_ARBEITSSAETZE && itemDone(ex, sets) &&
+    sets.filter((s) => !s.warmup).length === item.sets;
 }
 
 /** Index des ersten offenen Arbeitssatzes (−1: alle eingetragen) — dieselbe

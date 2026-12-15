@@ -13,6 +13,7 @@
     "pruefe:geraete": "node scripts/pruefe-geraete.mjs",
     "pruefe:tagesform": "node scripts/pruefe-tagesform.mjs",
     "pruefe:besetzt": "node scripts/pruefe-besetzt.mjs",
+    "pruefe:zusatzsatz": "node scripts/pruefe-zusatzsatz.mjs",
     "pruefe:lernpausen": "node scripts/pruefe-lernpausen.mjs",
     "pruefe:kraftziel": "node scripts/pruefe-kraftziel.mjs",
     "pruefe:fotos": "node scripts/pruefe-fotos.mjs",

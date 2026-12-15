@@ -147,12 +147,14 @@ export function moveItem(s: DailySession, itemId: string, dir: -1 | 1): DailySes
   return { ...s, edited: true, items };
 }
 
+export const MAX_ARBEITSSAETZE = 6;
+
 export function setItemSets(
   s: DailySession,
   itemId: string,
   sets: number,
 ): DailySession {
-  const n = Math.max(1, Math.min(6, Math.round(sets)));
+  const n = Math.max(1, Math.min(MAX_ARBEITSSAETZE, Math.round(sets)));
   return {
     ...s,
     supersatz: n < 2 && s.supersatz?.includes(itemId) ? undefined : s.supersatz,

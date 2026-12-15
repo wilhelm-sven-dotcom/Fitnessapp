@@ -98,7 +98,7 @@ function Tagesform({ onClose, onSubmit, vorab }: Props) {
           : band(form.score) === "high"
             ? (phase.due || phase.returning || spareBack || lastBackRed
                 ? "Es bleibt heute beim geplanten Umfang."
-                : "Je nach Zeit sind zusätzliche Sätze möglich.")
+                : "Der Trainer kann mehr Sätze einplanen. Du kannst im Training selbst einen Satz ergänzen.")
             : "Die Satzzahl bleibt wie geplant.";
 
   function aendere(neu: Partial<Angaben>, text = "") {

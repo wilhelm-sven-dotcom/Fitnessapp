@@ -94,7 +94,7 @@ export async function POST(req: Request) {
   const dynamic = [
     VARIANT_TASK[variant],
     heuteZeile(body.datum),
-    `Zeitfenster: ${budgetMin} Minuten. Der Athlet hat diese Zahl selbst gewählt, die Einheit soll darin fertig werden. ${zeitmodell()}`,
+    `Zeitfenster: ${budgetMin} Minuten. Nutze das als Richtwert für den ersten Plan. Freiwillige Zusatzsätze dürfen die Einheit verlängern. Verzichte auf Zeitdruck oder Warnungen zur Dauer. ${zeitmodell()}`,
     "Wähle nach Bedarf: zuerst die Muskeln mit dem größten Rückstand in dieser Woche und der längsten Zeit seit dem letzten Reiz. Priorisiere die aktuelle Muskelerholung und den persönlichen Wochenrhythmus. Wähle bei wenig Zeit wenige passende Grundübungen. Der Grund für jede Übung gehört in ihr Feld why, die Ansage für den Start in intro.",
     persona,
     custom.length

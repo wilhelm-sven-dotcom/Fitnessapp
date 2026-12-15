@@ -1,12 +1,11 @@
 import type { ActiveSessionState } from "@/lib/active-session";
 import { PATTERN_LABEL } from "@/lib/exercises";
 import type { ExRecord } from "@/lib/records";
-import { restSecFor, TIME } from "@/lib/session-time";
 import type { Exercise, SetEntry } from "@/lib/types";
 
 /**
  * Kompaktes Live-Transkript der laufenden Einheit für /api/atlas/set —
- * Plan, ALLE bisherigen Sätze, Tagesform, Zeitstand und der eben beendete
+ * Plan, ALLE bisherigen Sätze, Tagesform und der eben beendete
  * Satz. So kann sich ATLAS auf frühere Sätze und Übungen beziehen, statt nur
  * den letzten Moment zu sehen.
  */
@@ -47,35 +46,16 @@ export function buildSessionTranscript(opts: {
   setIdx: number;
   records: Map<string, ExRecord>;
   exerciseNotes: Record<string, string>;
-  budgetMin: number;
   weightStep?: number;
 }): string {
   const { state, itemId, setIdx } = opts;
   const s = state.session;
   const byId = new Map(opts.allLib.map((e) => [e.id, e]));
 
-  const startedMin = Math.max(
-    0,
-    Math.round((Date.now() - new Date(state.startedAt).getTime()) / 60000),
-  );
-  let openSec = 0;
-  for (const it of s.items) {
-    const ex = byId.get(it.exerciseId);
-    if (!ex) continue;
-    const open = (state.entries[it.id] ?? []).filter(
-      (x) => !x.warmup && (x.reps === "" || x.reps == null),
-    ).length;
-    if (ex.pattern === "cardio") {
-      if (open) openSec += it.repHigh * 60;
-      continue;
-    }
-    const workSec = ex.unit === "Sek" ? TIME.timedSetSec : TIME.repSetSec;
-    openSec += open * (workSec + restSecFor(ex));
-  }
-
+  // Die gewählte Dauer gilt für die Planerstellung. Während des Trainings
+  // braucht der Coach für Übung, Belastung und Pause keine zeitliche Vorgabe.
   const head: string[] = [
     `Einheit: ${s.name}${s.focus ? ` (${s.focus})` : ""}${s.variant && s.variant !== "normal" ? ` · Variante ${s.variant}` : ""}.`,
-    `Zeit: läuft seit ${startedMin} Min, noch ~${Math.round(openSec / 60)} Min offen, Ziel ${opts.budgetMin} Min.`,
   ];
   if (opts.weightStep) head.push(`Gewichtsstufe am Ort: ${opts.weightStep} kg. Vorschläge müssen auf diese Stufe passen.`);
   if (state.readiness)

@@ -428,6 +428,7 @@ export default function HomePage() {
   };
 
   const waehleZeit = (min: number) => {
+    if (min === settings.timeBudgetMin) return;
     setBudget(min);
     // Läuft die Einheit schon oder ist sie abgeschlossen, ändert die Zeit
     // nichts mehr — das ist selbsterklärend.
