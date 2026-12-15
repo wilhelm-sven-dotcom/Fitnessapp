@@ -137,7 +137,13 @@ Fotos werden erst beim Eintragen gespeichert und bei Anmeldung synchronisiert.
 - **Satzpause** — Grundübungen 2:00, sonst 1:30; läuft aus der Uhr und stimmt
   auch nach Sperre oder Neuladen.
 - **Gym-Modus** — Unter **Einstellungen → Training** kannst du die
-  Lautstärke wählen und den Countdown probehören. Drei ansteigende
+  Lautstärke wählen und den Countdown probehören. Die Hörprobe läuft als
+  lokaler Audioclip ohne Sprachansagen und ohne Ansteuerung von Spotify.
+  Ihre Anzeige folgt der Wiedergabe. Ein Wechsel der Lautstärke startet
+  eine laufende Probe neu. Das Betriebssystem kann dabei Musik pausieren.
+  Bei ausbleibendem Ton die Medienlautstärke und den Bluetooth-Ausgang prüfen.
+  Die Trainingstöne verwenden weiterhin Web Audio. Dafür am iPhone den
+  Stummmodus ausschalten. Drei ansteigende
   Doppeltöne kündigen das Ende von Pause, Haltezeit und Ausdauer an.
   Drei fallende Töne markieren das Ziel. Einträge bestätigst du selbst.
   Optional lässt sich unter **Dienste → Spotify** die Musik für den

@@ -1,3 +1,5 @@
+import { ABFALL_MS, ANSTIEG_MS, doppelton, schluss, spitze, type Signal } from "./signale";
+
 /** Lokale Signale über Web Audio. Die gewählte Stufe verändert ausschließlich
  *  App-Töne und Ansagen. Keine Änderung der Medienlautstärke des Geräts. */
 let ctx: AudioContext | null = null;
@@ -97,12 +99,10 @@ function bus(audio: AudioContext): AudioNode {
   }
 }
 
-type Ton = [hz: number, dauerMs: number, verzoegerungMs: number];
-
 /** Das frühere 40-ms-Signal fiel nach dem Anschlag sofort exponentiell ab.
  *  Kurzer weicher Anschlag, deutlich hörbare Haltephase, sanftes Ende. Die
  *  Folge wird auf einer gemeinsamen Audio-Uhr geplant, auch bei hoher UI-Last. */
-function abspielen(folge: Ton[], pegel: number) {
+function abspielen(signal: Signal) {
   const audio = ctx;
   if (!audio || cueVolume === 0) return;
   if (audio.state !== "running") {
@@ -111,8 +111,8 @@ function abspielen(folge: Ton[], pegel: number) {
   }
   const ziel = bus(audio);
   const anfang = audio.currentTime;
-  const peak = Math.min(0.82, pegel * cueVolume);
-  for (const [hz, dauer, versatz] of folge) {
+  const peak = spitze(signal, cueVolume);
+  for (const [hz, dauer, versatz] of signal.toene) {
     try {
       const t = anfang + versatz / 1000;
       const ende = t + dauer / 1000;
@@ -121,8 +121,8 @@ function abspielen(folge: Ton[], pegel: number) {
       osc.type = "triangle";
       osc.frequency.value = hz;
       amp.gain.setValueAtTime(0, t);
-      amp.gain.linearRampToValueAtTime(peak, t + 0.008);
-      amp.gain.setValueAtTime(peak, ende - 0.035);
+      amp.gain.linearRampToValueAtTime(peak, t + ANSTIEG_MS / 1000);
+      amp.gain.setValueAtTime(peak, ende - ABFALL_MS / 1000);
       amp.gain.linearRampToValueAtTime(0, ende);
       osc.connect(amp);
       amp.connect(ziel);
@@ -142,35 +142,21 @@ function abspielen(folge: Ton[], pegel: number) {
 
 /** Drei ansteigende Doppelpulse, einer pro Sekunde. */
 export function beep(rest = 1): void {
-  const hz = rest >= 3 ? 1175 : rest === 2 ? 1397 : 1568;
-  abspielen(
-    [
-      [hz, 105, 0],
-      [hz, 130, 165],
-    ],
-    0.24,
-  );
+  abspielen(doppelton(rest));
 }
 
 /** Langer, absteigender Dreiklang beim Ende. */
 export function beepEnd(): void {
-  abspielen(
-    [
-      [1760, 155, 0],
-      [1397, 155, 200],
-      [1046, 305, 400],
-    ],
-    0.29,
-  );
+  abspielen(schluss);
 }
 
 /** Ein Wechsel endet mit einem aufsteigenden Doppelton. */
 export function beepStart(): void {
-  abspielen(
-    [
+  abspielen({
+    toene: [
       [1046, 155, 0],
       [1568, 260, 200],
     ],
-    0.28,
-  );
+    pegel: 0.28,
+  });
 }

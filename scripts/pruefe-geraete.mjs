@@ -295,27 +295,75 @@ async function diktat(pg) {
 
 async function probe() {
   const { pg, fehler, ctx } = await profil();
+  await pg.addInitScript(() => {
+    // Genau die Situation, in der die alte Uhr stumm bis zum Ende zählte.
+    window.AudioContext = class {
+      state = "suspended";
+      resume() { return Promise.reject(new Error("Web Audio gesperrt")); }
+    };
+    const play = HTMLMediaElement.prototype.play;
+    window.proben = [];
+    HTMLMediaElement.prototype.play = function () {
+      const probe = { player: this, gestartet: false, fertig: false, sekunden: 0 };
+      window.proben.push(probe);
+      if (window.blockiert) return Promise.reject(new DOMException("Test", "NotAllowedError"));
+      if (window.haengt) return new Promise(() => {});
+      this.addEventListener("playing", () => { probe.gestartet = true; });
+      this.addEventListener("timeupdate", () => {
+        probe.sekunden = Math.max(probe.sekunden, this.currentTime);
+      });
+      this.addEventListener("ended", () => { probe.fertig = true; });
+      // Auch den Inhalt der tatsächlich abgespielten Datei messen.
+      probe.peak = fetch(this.src)
+        .then((r) => r.arrayBuffer())
+        .then((bytes) => new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes))
+        .then((clip) => clip.getChannelData(0).reduce((max, v) => Math.max(max, Math.abs(v)), 0));
+      return play.call(this);
+    };
+  });
   await pg.goto(url.origin + "/settings");
   const laut = pg.getByRole("group", { name: "Signalton-Lautstärke" });
+  const start = button(pg, "Probehören");
+  const stopp = pg.getByRole("button", { name: /^Stopp/ });
   await button(laut, "Laut").click();
-  await button(pg, "Probehören").click();
-  for (const s of [1, 2, 3, 4]) {
-    await pg.clock.setFixedTime(new Date(start.getTime() + 1000 * s));
-    await pg.waitForTimeout(400);
-  }
-  const toene = await pg.evaluate(() => window.testToene);
-  assert.deepEqual(
-    toene.map((t) => t[0]),
-    klang,
-  );
-  assert.ok(toene.every((t) => t[1] === "running"));
+  await start.click();
+  await pg.waitForFunction(() => window.proben[0]?.fertig);
+  await start.waitFor();
+  const [lief, zeit, peak] = await pg.evaluate(async () => {
+    const p = window.proben[0];
+    return [p.gestartet, p.sekunden, await p.peak];
+  });
+  assert.ok(lief && zeit >= 3.7 && peak > 0.57 && peak < 0.59);
+  assert.deepEqual(await pg.evaluate(() => window.testToene), []);
+  console.log("OK   Hörprobe bei gesperrtem Web Audio über den Medienplayer abgespielt");
+
+  // Ohne gestartete Wiedergabe weder stummer Countdown noch hängender Knopf.
+  const meldung = pg.getByText(/Wiedergabe wurde blockiert/);
+  await pg.evaluate(() => { window.blockiert = true; });
+  await start.click();
+  await meldung.waitFor();
+  await pg.evaluate(() => { window.blockiert = false; window.haengt = true; });
+  await start.click();
+  await stopp.waitFor();
+  assert.equal(await stopp.getByRole("timer").count(), 0);
+  await meldung.waitFor();
+  await start.click();
+  await stopp.click();
+  await start.waitFor();
+  await start.click();
+  await pg.evaluate(() => { window.haengt = false; });
+  await button(laut, "Leise").click();
+  await pg.waitForFunction(() => window.proben.at(-1)?.gestartet);
+  const leise = await pg.evaluate(() => window.proben.at(-1).peak);
+  assert.ok(leise > 0.14 && leise < 0.15);
   await button(laut, "Aus").click();
-  assert.ok(await button(pg, "Probehören").isDisabled());
+  assert.ok(await start.isDisabled());
+  assert.ok(await pg.evaluate(() => window.proben.every((p) => p.player.paused && !p.player.src)));
   await pg.reload();
   await laut.waitFor();
   assert.equal(await button(laut, "Aus").getAttribute("aria-pressed"), "true");
   assert.deepEqual(fehler, []);
-  console.log("OK   Lautstärke, Probehören, Stummschalten und Neuladen");
+  console.log("OK   Blockade, Stillstand, Stopp, Wechsel der Stufe, Stummschalten und Neuladen");
   await ctx.close();
 }
 
@@ -323,9 +371,11 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.PW_CHROMIUM || "/opt/pw-browsers/chromium",
   });
-  await vorschau();
-  await training(true);
-  await training(false);
+  if (!process.argv.includes("--nur-tonprobe")) {
+    await vorschau();
+    await training(true);
+    await training(false);
+  }
   await probe();
 } finally {
   await browser?.close();

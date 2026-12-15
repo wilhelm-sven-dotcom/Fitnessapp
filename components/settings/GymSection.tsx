@@ -1,15 +1,26 @@
 "use client";
 
 import { Square, Volume2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { primeAudio, setCueVolume as setBeepCueVolume, stoppeToene, TON_STUFEN } from "@/lib/beep";
-import { useCountdown } from "@/lib/use-countdown";
-import { useCountdownSignal } from "@/components/session/RestCues";
+import { useEffect, useRef, useState } from "react";
+import { setCueVolume as setBeepCueVolume, TON_STUFEN } from "@/lib/beep";
+import { spieleProbe, type Probenstand } from "@/lib/tonprobe";
 import { Button } from "@/components/ui/Button";
 import { Kicker } from "@/components/ui/Kicker";
 import { Segment } from "@/components/ui/Segment";
 import { Toggle } from "@/components/ui/Toggle";
 import { useTraining } from "@/components/providers/TrainingProvider";
+
+function probenHinweis(stand: Probenstand | null, stufe: number, spotify: boolean) {
+  if (!stufe) return "Töne und Ansagen sind aus. Wähle eine Lautstärke zum Probehören.";
+  if (stand === "fehler")
+    return "Die Wiedergabe wurde blockiert oder unterbrochen. Tippe erneut auf „Probehören“.";
+  if (stand === "startet") return "Ton wird gestartet …";
+  if (stand === "fertig")
+    return "Nichts gehört? Prüfe die Medienlautstärke und ob der Ton über Bluetooth ausgegeben wird.";
+  if (stand !== null) return "Du kannst die Lautstärke während der Probe wechseln.";
+  return "Die Probe kann Musik kurz pausieren. Für die Trainingstöne am iPhone den Stummmodus ausschalten." +
+    (spotify ? " Unter Dienste kannst du Spotify beim Countdown kurz absenken lassen." : "");
+}
 
 /** Gym-Modus: alles, was WÄHREND einer Einheit wirkt (Ansagen, Töne, Wake
  *  Lock). Musik-Absenkung steht bei Spotify, ATLAS im Training bei ATLAS,
@@ -26,20 +37,35 @@ export function GymSection() {
     setBikeWarmup,
     setKeepAwake,
   } = useTraining();
-  const [probeBis, setProbeBis] = useState<number | null>(null);
-  const [tonFehlt, setTonFehlt] = useState(false);
+  const [stand, setStand] = useState<Probenstand | null>(null);
+  const stoppen = useRef<(() => void) | null>(null);
   const stufe = settings.cueVolume ?? 1;
-  const rest = useCountdown(probeBis);
-  useCountdownSignal(rest, "probe", probeBis != null, !!settings.voiceCues);
+  const laeuft = stand !== null && stand !== "fehler" && stand !== "fertig";
+
+  function probe(pegel: number) {
+    stoppen.current?.();
+    stoppen.current = null;
+    if (!pegel) {
+      setStand(null);
+      return;
+    }
+    try {
+      stoppen.current = spieleProbe(pegel, setStand);
+    } catch {
+      setStand("fehler");
+    }
+  }
 
   useEffect(() => {
-    if (probeBis == null) return;
-    const timer = window.setTimeout(() => setProbeBis(null), probeBis - Date.now() + 850);
-    return () => {
-      window.clearTimeout(timer);
-      stoppeToene();
+    const beiWechsel = () => {
+      if (document.hidden) probe(0);
     };
-  }, [probeBis]);
+    document.addEventListener("visibilitychange", beiWechsel);
+    return () => {
+      document.removeEventListener("visibilitychange", beiWechsel);
+      stoppen.current?.();
+    };
+  }, []);
 
   return (
     <section className="mb-4 rounded-card border-dick border-rand bg-surface-1 p-5">
@@ -77,24 +103,16 @@ export function GymSection() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-fg">Signalton-Lautstärke</p>
             <Button
+              type="button"
               variant="secondary"
-              disabled={!stufe}
-              onClick={() => {
-                if (probeBis != null) {
-                  setProbeBis(null);
-                  return;
-                }
-                setBeepCueVolume(stufe);
-                const ok = primeAudio();
-                setTonFehlt(!ok);
-                if (ok) setProbeBis(Date.now() + 4000);
-              }}
+              disabled={!stufe && !laeuft}
+              onClick={() => probe(laeuft ? 0 : stufe)}
               className="px-3 py-1.5 text-xs"
             >
-              {probeBis == null ? (
+              {!laeuft ? (
                 <><Volume2 size={14} aria-hidden /> Probehören</>
               ) : (
-                <><Square size={14} aria-hidden /> Stopp <span role="timer">{rest > 3 ? "" : rest || "Ende"}</span></>
+                <><Square size={14} aria-hidden /> Stopp {stand !== "startet" && <span role="timer">{stand}</span>}</>
               )}
             </Button>
           </div>
@@ -108,19 +126,13 @@ export function GymSection() {
             options={TON_STUFEN}
             value={stufe}
             onChange={(v) => {
-              setProbeBis(null);
+              probe(laeuft ? v : 0);
               setBeepCueVolume(v);
               setCueVolume(v);
             }}
           />
           <p role="status" className="mt-2 text-xs leading-relaxed text-muted">
-            {!stufe
-              ? "Töne und Ansagen sind aus."
-              : tonFehlt
-                ? "Dein Browser konnte den Ton nicht starten."
-                : spotify.configured
-                  ? "Die Töne funktionieren auch ohne Spotify-Verbindung. Unter Dienste kannst du die Musik beim Countdown kurz absenken lassen."
-                  : "Die Töne funktionieren auch ohne Spotify-Verbindung. Bei lauter Musik probiere die Stufe „Laut“."}
+            {probenHinweis(stand, stufe, !!spotify.configured)}
           </p>
         </div>
       </div>
