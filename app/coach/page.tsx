@@ -160,6 +160,7 @@ export default function CoachPage() {
   const endRef = useRef<HTMLDivElement>(null);
   /** Die eine laufende Anfrage; beim Verlassen der Seite wird sie abgebrochen. */
   const laeuft = useRef<AbortController | null>(null);
+  const rueckblick = useRef<AbortController | null>(null);
   useEffect(() => () => laeuft.current?.abort(), []);
   const woche = weekKeyOf(new Date());
   const lage = [weekTarget, geschont.join(","), log.length, phase.phase, phase.due, phase.returning, phase.strengthDays.join("-"), phase.reason].join("|");
@@ -189,6 +190,7 @@ export default function CoachPage() {
   // Den Rückblick nur bei unveränderter Belastung wiederverwenden.
   useEffect(() => {
     let alive = true;
+    setRapportBusy(false);
     setRapport("");
     void storage
       .getJSON<{ woche?: unknown; lage?: unknown; text?: unknown } | null>(KEYS.rapport, null)
@@ -198,6 +200,7 @@ export default function CoachPage() {
       });
     return () => {
       alive = false;
+      rueckblick.current?.abort();
     };
   }, [woche, lage]);
   const persistChat = (next: Msg[]) => {
@@ -263,12 +266,15 @@ export default function CoachPage() {
     setRapportBusy(true);
     setRapportFehler(null);
     const vorher = rapport;
+    const ctrl = new AbortController();
+    rueckblick.current = ctrl;
     setRapport("");
     const erg = await atlasStrom(
       "/api/atlas/briefing",
       { facts: briefing.facts, persona, datum: geraeteDatum(), studioIds },
-      { beiText: setRapport },
+      { signal: ctrl.signal, beiText: setRapport },
     );
+    if (ctrl.signal.aborted) return;
     setRapportBusy(false);
     const text = erg.text.trim();
     if (erg.ok && text) {

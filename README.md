@@ -65,11 +65,25 @@ animierter Phasenfigur) → Abschluss. Sätze werden lokal gepuffert eingetragen
 (kein Re-Render pro Tastendruck), die Satzpause läuft unten im Dock und
 rechnet aus der Uhr, und der Live-Zustand ist bei jedem Commit gerätelokal
 persistiert — ein Reload oder Crash mitten im Satz kostet nichts (Resume).
-Meldungen stehen oben unter dem Kopf, nie über „Satz eintragen“. ATLAS reagiert
-sofort auf die protokollierten Sätze. Mit Server-Key kann eine KI-Reaktion
-im Anschluss Gewicht oder Pause vorschlagen. Bei Entlastung, Wiedereinstieg
-und maximaler Anstrengung bleiben die lokalen Hinweise sichtbar. Ein neuer Rekord bekommt
-seinen eigenen Moment samt teilbarem Poster.
+Nach jedem Arbeitssatz zeigt ATLAS die eingetragenen Werte und seine
+Einschätzung direkt über der Pausenuhr. Die erste Einschätzung entsteht
+auch offline. Bei aktivierter Live-Begleitung kann der Server die Ansage
+ergänzen. Antworten auf überholte Eingaben oder Pläne werden verworfen.
+
+- **Gewicht anpassen** gilt für den nächsten offenen Satz derselben Übung.
+  Tippe auf die vorgeschlagene Last oder stelle sie mit Minus und Plus ein.
+  Für eine Steigerung müssen das obere Wiederholungsziel und mindestens drei
+  Wiederholungen in Reserve erreicht sein. ATLAS beachtet die Stufen der
+  Maschine bzw. der Hantel und empfiehlt höchstens zehn Prozent mehr.
+- **Korrigieren** öffnet den eben eingetragenen Satz. Den Stift gibt es
+  auch an früheren Einträgen und unter **Fortschritt → Verlauf**. Erst beim
+  Speichern übernimmt ATLAS die neuen Werte. Nach dem Entfernen eines
+  Eintrags im laufenden Training ist der Platz für den Satz wieder offen.
+  Bei einer Änderung im Verlauf werden betroffene Auswertungen erneuert.
+- **+ Übung** öffnet im laufenden Training die passende Geräteauswahl.
+  ATLAS schlägt anhand der bereits belasteten Muskeln und der letzten
+  Leistung einen Umfang vor. Nach der Bestätigung kommt die Übung ans Ende.
+  Die aktuelle Station und die laufende Pause bleiben erhalten.
 
 - **Gerät besetzt** zieht eine geeignete andere Übung aus dem aktuellen
   Plan vor und merkt sich die offene Station. Auch nach dem Neuladen
@@ -287,6 +301,9 @@ npm run pruefe:geraete    # Modellfotos, Bewegung, Zeitgerät, Diktat und Web Au
 npm run pruefe:tagesform  # Check-in, Health-Datei und Vorschau
 npm run pruefe:besetzt    # Reihenfolge, Wiederaufnahme und Rückkehr
 npm run pruefe:zusatzsatz # freiwillige Sätze, laufende Pause, Neuladen und Abschluss
+npm run pruefe:satzfeedback # ATLAS, Gewichtsübernahme und Korrekturen bei laufender Pause
+npm run pruefe:ergaenzung # Übung während der Pause ergänzen, ATLAS zur neuen Übung
+npm run pruefe:verlauf-korrektur # gespeicherte Sätze berichtigen und Auswertungen erneuern
 npm run pruefe:lernpausen # angepasste und gemessene Satzpausen
 npm run pruefe:kraftziel  # Prognose, Meilenstein, Gerätewechsel und Muskeltrends
 npm run pruefe:fotos      # lokale Entwürfe, Blickwinkel und Vergleich

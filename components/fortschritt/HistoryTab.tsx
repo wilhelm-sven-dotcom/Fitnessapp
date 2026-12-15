@@ -4,6 +4,7 @@ import {
   Activity,
   Bike,
   Footprints,
+  Pencil,
   Play,
   Plus,
   Trash2,
@@ -21,7 +22,11 @@ import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
 import { Phasenband } from "@/components/ui/Phasenband";
 import { useTraining } from "@/components/providers/TrainingProvider";
+import { SatzKorrektur } from "@/components/workout/SatzKorrektur";
+import { stufeFuerUebung } from "@/lib/active-session";
 import { weeklyCardio } from "@/lib/cardio";
+import { kurzhantelAnzahl } from "@/lib/equipment";
+import { gewichtsstufe } from "@/lib/orte";
 import { bandOfLogged } from "@/lib/phasen/band";
 import { prTimeline } from "@/lib/records";
 import {
@@ -37,8 +42,11 @@ import { fmtClock, fmtDate, fmtSatz, isoWeek } from "@/lib/format";
 import { sessionVolume } from "@/lib/stats";
 import { plattenNummern } from "@/lib/platte";
 import { weekStartMon } from "@/lib/zeit";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import type { CardioSession, LoggedSession, TrafficLight } from "@/lib/types";
+import { gleicherOrt } from "@/lib/varianten";
+import { letzterEintrag, type VerlaufStelle } from "@/lib/verlauf-korrektur";
+import type { CardioSession, LoggedSession, SetEntry, TrafficLight } from "@/lib/types";
 
 const trafficDot: Record<TrafficLight, string> = {
   green: "bg-status-in",
@@ -87,7 +95,7 @@ type TimelineItem =
 /** Verlauf: EINE Timeline für Kraft und Ausdauer — löschen, manuell
  *  nachtragen, Strava-Import; Kraft-Einheiten klappen ins Satz-Detail auf. */
 export function HistoryTab() {
-  const { log, cardio, deleteSession, addManualCardio, removeCardio, allLib, gyms } =
+  const { log, cardio, korrigiereSatz, deleteSession, addManualCardio, removeCardio, allLib, gyms, settings } =
     useTraining();
   // Der Ort steht erst in der Zeile, wenn es mehr als einen gibt — sonst wäre
   // es auf jeder Einheit dasselbe Wort.
@@ -101,13 +109,33 @@ export function HistoryTab() {
     return m;
   }, [log]);
   const router = useRouter();
-  /** Aufgeklappte Einheit: `s-‹Index›` (Kraft) bzw. `c-‹Id›` (Cardio). */
+  /** Aufgeklappte Einheit: `s-‹Datum›-‹Index›` (Kraft) bzw. `c-‹Id›` (Cardio). */
   const [expanded, setExpanded] = useState<string | null>(null);
   /** So viele Einträge stehen im Blatt; „Mehr laden“ legt je 30 nach. Der
    *  ganze Verlauf auf einmal hieß nach einem Jahr hunderte Karten. */
   const [sichtbar, setSichtbar] = useState(SEITE);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [stelle, setStelle] = useState<(VerlaufStelle & { titel: string; alles?: boolean }) | null>(null);
+  const eintrag = stelle?.einheit.exercises[stelle.uebungIndex];
+  const uebung = eintrag && byId.get(eintrag.id);
+  // Für eine frühere Einheit gilt die Stufe am damaligen Ort, auch wenn
+  // inzwischen ein anderes Studio aktiv ist.
+  const ort = stelle && gyms.find(g => gleicherOrt(stelle.einheit, g.name, g.id));
+  const stufe = gewichtsstufe(ort, settings);
+  const uebernehmen = async (neu: SetEntry | null) => {
+    if (!stelle) return;
+    if (!neu && !stelle.alles && letzterEintrag(stelle)) {
+      setStelle({ ...stelle, alles: true });
+      return;
+    }
+    if (!await korrigiereSatz(stelle, neu)) return;
+    if (stelle.alles) setExpanded(null);
+    setStelle(null);
+    toast(neu ? "Satz gespeichert. ATLAS nutzt die korrigierten Werte." :
+      stelle.alles ? "Einheit entfernt." : "Eintrag entfernt. ATLAS hat den Verlauf aktualisiert.",
+      { kind: "success" });
+  };
 
   // Manual-entry form state.
   const [sport, setSport] = useState<Sport>("run");
@@ -303,7 +331,7 @@ export function HistoryTab() {
           }
 
           const { s, realIdx } = it;
-          const key = `s-${realIdx}`;
+          const key = `s-${s.date}-${realIdx}`;
           const isOpen = expanded === key;
           const v = sessionVolume(s);
           const gruppen = bandOfLogged(s, byId, log);
@@ -363,25 +391,55 @@ export function HistoryTab() {
 
                 {isOpen && (
                   <div className="space-y-2 border-t border-line-card px-4 pb-4 pt-3">
-                    {(s.exercises ?? []).map((ex) => (
-                      <div key={ex.id}>
-                        <p className="text-sm font-semibold text-fg">
-                          {ex.name}
-                          {ex.note && <span className="font-normal text-muted"> · {ex.note}</span>}
-                        </p>
-                        <p className="text-sm tabular-nums text-muted">
-                          {(ex.sets ?? [])
-                            .filter((st) => !st.warmup)
-                            .map((st) => {
-                              if (ex.unit === "Min") return `${st.reps} Min`;
-                              const sek = st.pauseDavorSek;
-                              const pause = sek && Number.isInteger(sek) && sek > 0 ? `${fmtClock(sek)} Pause · ` : "";
-                              return pause + fmtSatz(st.weight, st.reps, ex.unit === "Sek");
-                            })
-                            .join(" · ") || "–"}
-                        </p>
-                      </div>
-                    ))}
+                    {(s.exercises ?? []).map((ex, uebungIndex) => {
+                      const ausdauer = ex.unit === "Min" || byId.get(ex.id)?.pattern === "cardio";
+                      let nr = 0;
+                      return (
+                        <div key={`${ex.id}-${uebungIndex}`}>
+                          <p className="mb-1 text-sm font-semibold text-fg">
+                            {ex.name}
+                            {ex.note && <span className="font-normal text-muted"> · {ex.note}</span>}
+                          </p>
+                          {ausdauer ? (
+                            <p className="text-sm tabular-nums text-muted">
+                              {ex.sets.filter(st => !st.warmup).map(st => `${st.reps} Min`).join(" · ") || "–"}
+                            </p>
+                          ) : (
+                            <div className="divide-y divide-line-card rounded-inner bg-surface-0">
+                              {ex.sets.map((st, satzIndex) => {
+                                const nummer = st.warmup ? "Aufwärmen" : `Satz ${++nr}`;
+                                const titel = `${ex.name} · ${nummer}`;
+                                const wert = fmtSatz(st.weight, st.reps, ex.unit === "Sek");
+                                const anstrengung = ex.unit === "Sek"
+                                  ? st.intensity != null && `Intensität ${st.intensity}/5`
+                                  : st.rir != null && `RIR ${st.rir}`;
+                                const sek = st.pauseDavorSek;
+                                const details = [anstrengung, sek && Number.isInteger(sek) && sek > 0 && `${fmtClock(sek)} Pause`]
+                                  .filter(Boolean).join(" · ");
+                                return (
+                                  <Pressable
+                                    key={satzIndex}
+                                    aria-label={`${titel} bearbeiten · ${wert}${details ? ` · ${details}` : ""}`}
+                                    className="flex min-h-11 w-full items-center gap-3 rounded-inner px-3 py-1.5 text-left text-sm tabular-nums"
+                                    onClick={() => {
+                                      setConfirmDel(null);
+                                      setStelle({ einheit: s, uebungIndex, satzIndex, titel });
+                                    }}
+                                  >
+                                    <span className="shrink-0 text-muted">{nummer}</span>
+                                    <span className="min-w-0 flex-1">
+                                      <span className="font-semibold text-fg">{wert || "–"}</span>
+                                      {details && <span className="block text-xs text-muted">{details}</span>}
+                                    </span>
+                                    <Pencil size={16} aria-hidden className="shrink-0 text-accent-ink" />
+                                  </Pressable>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                     {s.debrief && s.debrief.length > 0 && (
                       <div className="rounded-inner bg-surface-0 px-3 py-2">
                         <p className="mb-1 flex items-center gap-1.5 text-3xs font-bold text-muted">
@@ -419,6 +477,30 @@ export function HistoryTab() {
       >
         Strava verbinden für automatische Läufe und Fahrten →
       </Link>
+
+      {stelle && eintrag && log.some(s => s.exercises === stelle.einheit.exercises) && (stelle.alles ? (
+        <Sheet open title="Letzten Satz entfernen?" onClose={() => setStelle(null)}>
+          <p className="mb-4 text-sm text-fg">
+            Damit löschst du auch die Einheit „{stelle.einheit.dayName}“ vom {fmtDate(stelle.einheit.date)}
+            {" "}mit ihren Notizen.
+          </p>
+          <Button variant="danger" full onClick={() => void uebernehmen(null)}>Einheit löschen</Button>
+          <Button variant="ghost" full onClick={() => setStelle(null)}>Abbrechen</Button>
+        </Sheet>
+      ) : (
+        <SatzKorrektur
+          satz={eintrag.sets[stelle.satzIndex]}
+          titel={stelle.titel}
+          gewicht={eintrag.unit !== "Sek" && (uebung?.weighted ?? eintrag.sets.some(s => Number(s.weight) > 0))}
+          zeit={eintrag.unit === "Sek"}
+          hantelpaar={!!uebung && kurzhantelAnzahl(uebung) === 2}
+          stufe={uebung ? stufeFuerUebung(uebung, {
+            weightStep: stufe, hantelStep: gewichtsstufe({ weightStep: ort?.weightStep }, settings),
+          }) : stufe}
+          onClose={() => setStelle(null)}
+          onSave={neu => void uebernehmen(neu)}
+        />
+      ))}
 
       <Sheet open={addOpen} onClose={() => setAddOpen(false)} title="Cardio nachtragen">
         <div className="space-y-4">

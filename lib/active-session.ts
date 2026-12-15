@@ -380,6 +380,31 @@ export function prefillEntries(
 
 const filledSet = (s: SetEntry) => s.reps !== "" && s.reps != null;
 
+/** Eine Berichtigung ist kein neuer Satz. Beim Entfernen wird der Platz
+ * wieder frei und die benachbarte Pausenmessung ist nicht mehr belastbar. */
+export function korrigiereSatz(
+  st: ActiveSessionState, id: string, index: number, eintrag: SetEntry | null,
+): ActiveSessionState {
+  const alt = st.entries[id]?.[index];
+  if (!alt || !filledSet(alt) || st.phase !== "exercise") return st;
+  const reihe = st.entries[id].slice();
+  const neu = { ...st, entries: { ...st.entries, [id]: reihe } };
+  if (eintrag) {
+    reihe[index] = eintrag;
+    return neu;
+  }
+  reihe[index] = { weight: "", reps: "", ...(alt.warmup ? { warmup: true } : {}) };
+  if (alt.warmup) return neu;
+  if (reihe[index + 1]?.pauseDavorSek != null) {
+    reihe[index + 1] = { ...reihe[index + 1] };
+    delete reihe[index + 1].pauseDavorSek;
+  }
+  if (st.rest?.itemId === id && st.rest.setIdx === index) delete neu.rest;
+  if (st.pauseGemessen?.itemId === id && st.pauseGemessen.setIdx === index + 1)
+    delete neu.pauseGemessen;
+  return neu;
+}
+
 /** Gewichts-Kaskade: ein eingetragenes Gewicht zieht unberührte Folgesätze mit
  *  (reps noch offen, Gewicht leer oder noch auf dem alten Wert dieses Satzes).
  *  Warmup-Sätze bleiben unangetastet. Pure — gibt ein NEUES Array zurück. */

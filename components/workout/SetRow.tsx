@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { Check, Minus, Plus, Trophy } from "lucide-react";
+import { Check, Minus, Pencil, Plus, Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "./Scale";
@@ -216,7 +216,8 @@ export function SetRow({
       <Pressable
         onClick={onActivate}
         aria-label={`${label} bearbeiten`}
-        className={cn(zeile, "border-rand bg-surface-1")}
+        aria-haspopup="dialog"
+        className={cn(zeile, "gap-2 border-rand bg-surface-1")}
       >
         <span
           aria-hidden
@@ -239,6 +240,7 @@ export function SetRow({
             <Trophy size={12} strokeWidth={2.5} aria-hidden /> Rekord
           </motion.span>
         )}
+        <Pencil size={15} className="shrink-0 text-muted" aria-hidden />
       </Pressable>
     );
   }

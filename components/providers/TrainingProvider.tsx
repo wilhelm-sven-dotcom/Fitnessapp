@@ -80,6 +80,11 @@ import {
 import { weeklySetStats } from "@/lib/set-plan";
 import { sessionVolume } from "@/lib/stats";
 import {
+  aktualisiereAuswertungen,
+  korrigiereVerlauf,
+  type VerlaufStelle,
+} from "@/lib/verlauf-korrektur";
+import {
   KEYS,
   SPEICHER_VOLL,
   storage,
@@ -348,6 +353,7 @@ interface TrainingContextValue {
   amendLastDebrief: (lines: string[]) => void;
   /** Laufende Einheit verwerfen: lokalen Live-State und Tages-Flags räumen. */
   discardActive: () => void;
+  korrigiereSatz: (stelle: VerlaufStelle, neu: SetEntry | null) => Promise<boolean>;
   deleteSession: (realIdx: number) => Promise<void>;
   resetAll: () => Promise<void>;
   setBudget: (min: number) => void;
@@ -449,6 +455,10 @@ export function useTraining(): TrainingContextValue {
 
 export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const [protokoll, setLog] = useState<LoggedSession[]>([]);
+  // Eine gestreamte Antwort gehört genau zum Stand direkt nach ihrem Save.
+  const debriefZiel = useRef<{
+    basis: LoggedSession[]; gespeichert: LoggedSession[]; einheit: LoggedSession;
+  } | null>(null);
   // Flache Geräteliste: nur noch Spiegel/Fallback. Die Wahrheit sind die
   // Geräte des aktiven Orts (siehe `equip` weiter unten, lib/orte.ts).
   const [equipFlat, setEquipFlat] = useState<EquipKey[]>(DEFAULT_EQUIP);
@@ -1724,6 +1734,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       // Nicht gespeichert (Speicher voll): NICHTS wegräumen. Früher verschwand
       // hier die laufende Einheit, obwohl sie nirgends stand.
       if (!gespeichert) throw new Error("Einheit konnte nicht gespeichert werden");
+      debriefZiel.current = { basis: protokoll, gespeichert: newLog, einheit: newSession };
       setLog(newLog);
       // Heute-Einheit als erledigt stempeln — die Startseite zeigt dann Ruhe
       // statt eines abgearbeiteten Plans. Nur, wenn die Einheit von heute ist.
@@ -1735,19 +1746,23 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       return summary;
     };
 
-    /** Das gestreamte KI-Debrief nachträglich an die eben gespeicherte Einheit
-     *  schreiben — Verlauf und Cloud zeigen dann dauerhaft dieselben Zeilen wie
-     *  der Sieger-Moment. */
-    const amendLastDebrief = (lines: string[]) => {
+    // Beim Abgleich, in einem zweiten Fenster oder während der Texteingabe
+    // kann sich der gespeicherte Verlauf unabhängig vom offenen Blatt ändern.
+    const standAktuell = async (basis: LoggedSession[]) => {
+      const daten = await storage.getJSON<unknown>(KEYS.log, []);
+      return JSON.stringify(sanitizeSessions(daten)) === JSON.stringify(basis);
+    };
+
+    /** Der Runner startet den Stream mit den Funktionen desselben Renders.
+     * Die nachgetragene Einheit kann im Verlauf auch weiter vorn stehen. */
+    const amendLastDebrief = async (lines: string[]) => {
+      const ziel = debriefZiel.current;
       const clean = lines.map((l) => l.trim()).filter(Boolean).slice(0, 3);
-      if (!clean.length) return;
-      setLog((prev) => {
-        if (!prev.length) return prev;
-        const next = [...prev];
-        next[next.length - 1] = { ...next[next.length - 1], debrief: clean };
-        void storage.setJSON(KEYS.log, next);
-        return next;
-      });
+      if (!clean.length || !ziel || ziel.basis !== protokoll ||
+          !await standAktuell(ziel.gespeichert) || ziel !== debriefZiel.current) return;
+      debriefZiel.current = null;
+      const next = ziel.gespeichert.map(s => s === ziel.einheit ? { ...s, debrief: clean } : s);
+      if (await storage.setJSON(KEYS.log, next, { lokalErforderlich: true })) setLog(next);
     };
 
     // Leave an active session WITHOUT saving — clears the persisted live state
@@ -1758,13 +1773,48 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setRueckenTag(null);
     };
 
+    const speichereKorrektur = async (next: LoggedSession[] | null, einheit: LoggedSession) => {
+      if (next === protokoll) return true;
+      if (cloudBusy || abgleichLaeuft.current) {
+        toast("Der Verlauf wird abgeglichen. Bitte gleich noch einmal speichern.");
+        return false;
+      }
+      debriefZiel.current = null;
+      if (!next || !await standAktuell(protokoll)) {
+        await loadAll();
+        toast("Der Verlauf hat sich geändert. Bitte öffne den Eintrag erneut.", { kind: "error" });
+        return false;
+      }
+      // Auch [] schreiben, damit ein Abgleich die letzte Einheit nicht zurückholt.
+      if (!await storage.setJSON(KEYS.log, next, { lokalErforderlich: true })) return false;
+      setLog(next);
+      // Fällt die ganze heutige Einheit weg, wird genau ihr Plan wieder
+      // startbar. Korrekturen einzelner Werte ändern den Tagesplan nie.
+      if (next.length < protokoll.length && todaySession?.completedAt &&
+          einheit.dayKey === "today" && einheit.dayName === todaySession.name &&
+          todayKey(new Date(einheit.date)) === todaySession.date &&
+          !next.some(s => todayKey(new Date(s.date)) === todaySession.date)) {
+        setTodaySession({ ...todaySession, completedAt: undefined });
+      }
+      // Ein korrigiertes Gewicht ändert die Zahl der Einheiten nicht.
+      // Der gespeicherte Wochenrückblick kann trotzdem überholt sein.
+      void storage.setJSON(KEYS.rapport, null);
+      if (mission?.lastReview && mission.lastReview.weekKey === weekKeyOf(new Date(einheit.date))) {
+        const aktuell = { ...mission, lastReview: undefined };
+        setMission(aktuell);
+        void storage.setJSON(KEYS.mission, aktuell);
+      }
+      return true;
+    };
+
+    const korrigiereSatz = (stelle: VerlaufStelle, neu: SetEntry | null) =>
+      speichereKorrektur(korrigiereVerlauf(protokoll, stelle, neu, allLib), stelle.einheit);
+
     const deleteSession = async (realIdx: number) => {
-      const newLog = log.filter((_, i) => i !== realIdx);
-      setLog(newLog);
-      // Auch die leere Liste wird GESCHRIEBEN (nicht der Schlüssel entfernt):
-      // nur so erfährt die Cloud vom Löschen. Sonst kam die letzte Einheit
-      // beim nächsten Abgleich zurück.
-      await storage.setJSON(KEYS.log, newLog);
+      const ziel = protokoll[realIdx];
+      if (!ziel) return;
+      const next = protokoll.filter((_, i) => i !== realIdx);
+      await speichereKorrektur(aktualisiereAuswertungen(protokoll, next, realIdx, allLib, true), ziel);
     };
 
     /** Tauscht den Verlauf gegen die Sicherung (Stand vor der ersten Änderung
@@ -2014,6 +2064,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       saveActiveSession,
       amendLastDebrief,
       discardActive,
+      korrigiereSatz,
       deleteSession,
       resetAll,
       setBudget,
@@ -2059,6 +2110,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     };
   }, [
     log,
+    protokoll,
+    loadAll,
+    cloudBusy,
     equip,
     custom,
     exerciseVideos,

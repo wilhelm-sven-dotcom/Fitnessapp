@@ -12,12 +12,8 @@ import { cn } from "@/lib/utils";
 import type { PlannedExercise } from "@/lib/session-model";
 import type { Exercise, LastPerf, Prescription, SetEntry } from "@/lib/types";
 
-/**
- * ATLAS' fester Platz im Training: begrüßt jede Übung mit ihrem Intro (aus
- * der Komposition — null Latenz), reagiert danach deterministisch auf jeden
- * Satz (Rekordjagd, RIR, Schattenrennen, Ansporn). Die KI-Reaktion streamt
- * ab Phase 6 in genau dieses Panel.
- */
+/** Vor dem ersten Satz die Einführung zeigen, danach die zuletzt
+ * gespeicherten Werte und den unmittelbar umsetzbaren Hinweis. */
 export function AtlasPanel({
   ex,
   item,
@@ -30,7 +26,7 @@ export function AtlasPanel({
   isExam,
   motivateOn,
   voiceOn,
-  override,
+  satz,
 }: {
   ex: Exercise;
   item: PlannedExercise;
@@ -43,9 +39,16 @@ export function AtlasPanel({
   isExam: boolean;
   motivateOn: boolean;
   voiceOn: boolean;
-  /** KI-Reaktion (gesprochen vom Runner) — ersetzt die deterministische Zeile,
-   *  optional mit übernehmbarem Eingriff. */
-  override?: { text: string; actionLabel?: string; onApply?: () => void } | null;
+  /** In der Pause steht die Rückmeldung direkt über der Uhr. */
+  satz?: {
+    nr: number;
+    werte: string;
+    live: boolean;
+    text: string;
+    ansagen: boolean;
+    aktion?: string;
+    uebernehmen: () => void;
+  };
 }) {
   const done = sets.filter((s) => !s.warmup && isFilled(s)).length;
 
@@ -69,7 +72,18 @@ export function AtlasPanel({
   // Sprachausgabe: Intro einmal pro Übung, Reaktionen einmal je Satz-Stand.
   const spokenRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!voiceOn || !line) return;
+    if (!voiceOn) return;
+    if (satz) {
+      // Nur während der Pause und erst nach der Bewertung. Eine Online-
+      // Antwort spricht der Runner bereits beim Eintreffen.
+      if (satz.live || !satz.ansagen) return;
+      const key = `${item.id}:${satz.nr}:${satz.werte}`;
+      if (spokenRef.current.has(key)) return;
+      spokenRef.current.add(key);
+      speak(satz.text);
+      return;
+    }
+    if (!line) return;
     const speakable =
       line.kind === "intro" ||
       line.kind === "chase" ||
@@ -80,16 +94,40 @@ export function AtlasPanel({
     if (spokenRef.current.has(key)) return;
     spokenRef.current.add(key);
     speak(line.text);
-  }, [line, voiceOn, item.id, done]);
+  }, [line, voiceOn, item.id, done, satz]);
+
+  if (satz) {
+    return (
+      <section data-testid="satzfeedback" aria-label="ATLAS zum letzten Satz"
+        className="flex items-center gap-2 rounded-kachel border-dick border-rand bg-sonne px-3 py-2 text-sonne-auf">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-1.5 font-display text-xs font-extrabold tabular-nums">
+            <span className="inline-flex items-center gap-1">
+              <AtlasMark size={14} live={satz.live} /> ATLAS · Satz {satz.nr}
+            </span>
+            <span>{satz.werte}</span>
+          </div>
+          <p aria-live="polite" aria-atomic="true"
+            className="mt-0.5 break-words text-sm font-semibold leading-snug">{satz.text}</p>
+        </div>
+        {satz.aktion && (
+          <Pressable type="button" onClick={satz.uebernehmen}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-pill border-dick border-rand bg-strong px-3 font-display text-sm font-extrabold tabular-nums text-on-strong">
+            {satz.aktion}
+          </Pressable>
+        )}
+      </section>
+    );
+  }
 
   // Cardio hat keine Satz-Reaktionen — dort bleibt das Panel weg. Sonst steht
   // es IMMER (stille Momente zeigen „…"), damit die Bühne nicht springt.
-  if (ex.pattern === "cardio" && !override) return null;
-  const quiet = !override && !line;
+  if (ex.pattern === "cardio") return null;
+  const quiet = !line;
 
   // Antreiben („Noch einer.“) und eigene Ansagen stehen in einer Sonnen-Blase,
   // sonst weiß. Die Blase ist IMMER da (stille Momente zeigen „…“).
-  const laut = !!override || line?.tone === "push";
+  const laut = line?.tone === "push";
   return (
     <section className="flex items-start gap-2.5">
       <span
@@ -105,7 +143,7 @@ export function AtlasPanel({
         )}
       >
         <p className="flex items-center gap-1.5">
-          <AtlasMark size={12} live={!!override} className={cn("shrink-0", laut ? "" : "text-muted")} />
+          <AtlasMark size={12} className={cn("shrink-0", laut ? "" : "text-muted")} />
           <span className={cn("text-3xs font-bold", laut ? "" : "text-muted")}>ATLAS</span>
         </p>
         <p
@@ -115,16 +153,8 @@ export function AtlasPanel({
           )}
           aria-hidden={quiet || undefined}
         >
-          {override ? override.text : quiet ? "…" : line!.text}
+          {quiet ? "…" : line!.text}
         </p>
-        {override?.actionLabel && override.onApply && (
-          <Pressable
-            onClick={override.onApply}
-            className="mt-2 inline-flex min-h-11 items-center rounded-pill border-dick border-rand bg-strong px-4 font-display text-sm font-extrabold text-on-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
-          >
-            {override.actionLabel}
-          </Pressable>
-        )}
       </div>
     </section>
   );

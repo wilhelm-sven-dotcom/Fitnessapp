@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { Plus } from "lucide-react";
+import { Minus, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "@/components/workout/Scale";
 import { Pressable } from "@/components/ui/pressable";
@@ -45,6 +45,9 @@ export function RestPanel({
   endsAt,
   total,
   anpassung,
+  atlas,
+  gewicht,
+  onKorrektur,
   set,
   timed,
   setNo,
@@ -61,6 +64,9 @@ export function RestPanel({
   endsAt: number;
   total: number;
   anpassung?: RestState["anpassung"];
+  atlas?: React.ReactNode;
+  gewicht?: { weniger?: () => void; mehr: () => void; paar: boolean };
+  onKorrektur: () => void;
   set: SetEntry | undefined;
   timed: boolean;
   setNo: number;
@@ -91,24 +97,26 @@ export function RestPanel({
   return (
     <section
       aria-label="Satzpause"
-      className="rounded-t-card border-dick border-b-0 border-rand bg-surface-1"
+      className="max-h-[100dvh] overflow-y-auto overscroll-contain rounded-t-card border-dick border-b-0 border-rand bg-surface-1"
     >
       <div
-        className="mx-auto max-w-md px-5 pt-4"
+        className="mx-auto max-w-md px-3 pt-2.5 min-[375px]:px-4"
         style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 0.75rem)" }}
       >
         <p className="sr-only" aria-live="polite">
           {ansage}
         </p>
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <p className="text-sm font-bold text-muted">
+        {atlas}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <p className="order-2 text-sm font-bold text-muted">
               {over ? "Pause vorbei" : "Pause"}
+              <span className="block text-xs tabular-nums">von {fmtClock(total)}</span>
             </p>
             <motion.p
               animate={over && !reduce ? { scale: [1, 1.04, 1] } : undefined}
               transition={{ duration: 0.2, ease: "easeOut" }}
-              className={cn("mt-1 origin-left font-display text-readout font-extrabold leading-none tabular-nums",
+              className={cn("origin-left font-display text-4xl font-extrabold leading-none tabular-nums",
                 left <= 3 ? "rounded-inner bg-sonne px-2 text-sonne-auf" : "text-fg")}
               aria-hidden
             >
@@ -122,11 +130,10 @@ export function RestPanel({
                 <Plus size={16} aria-hidden /> 1 Satz
               </Button>
             )}
-            <p className="text-sm font-bold tabular-nums text-muted">von {fmtClock(total)}</p>
           </div>
         </div>
         <div
-          className="mt-3 h-4 overflow-hidden rounded-pill border-dick border-rand bg-surface-1"
+          className="mt-1.5 h-3 overflow-hidden rounded-pill border-dick border-rand bg-surface-1"
           aria-hidden
         >
           <div
@@ -147,39 +154,55 @@ export function RestPanel({
         )}
 
         {teile && (
-          <div className="mt-3 flex min-h-11 items-center gap-3 rounded-inner border-dick border-dashed border-rand px-3 py-2">
-            {!wechsel && <span className="shrink-0 text-sm text-muted">Als Nächstes</span>}
+          <div className="mt-2 flex min-h-11 items-center gap-2 rounded-inner border-dick border-dashed border-rand px-2 py-1">
+            {!wechsel && !gewicht && <span className="shrink-0 text-sm text-muted">Als Nächstes</span>}
             <span className={cn("min-w-0 flex-1 text-base font-semibold text-fg",
-              wechsel ? "hyphens-auto leading-snug" : "truncate text-right")}>
+              wechsel ? "hyphens-auto leading-snug" : gewicht ? "truncate" : "truncate text-right")}>
               {wechsel && <span className="block text-3xs font-bold text-muted">Supersatz · Als Nächstes</span>}
               {teile.was}
             </span>
+            {gewicht && (
+              <Pressable type="button" aria-label="Nächster Satz leichter" disabled={!gewicht.weniger}
+                onClick={gewicht.weniger}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand text-fg disabled:opacity-40">
+                <Minus size={18} aria-hidden />
+              </Pressable>
+            )}
             {teile.werte && (
-              <span className="shrink-0 text-base font-bold tabular-nums text-fg">{teile.werte}</span>
+              <span className="shrink-0 text-center text-base font-bold tabular-nums text-fg">
+                <span>{teile.werte}</span>
+                {gewicht?.paar && <span className="block text-3xs text-muted">je Hantel</span>}
+              </span>
+            )}
+            {gewicht && (
+              <Pressable type="button" aria-label="Nächster Satz schwerer" onClick={gewicht.mehr}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-sonne text-sonne-auf">
+                <Plus size={18} aria-hidden />
+              </Pressable>
             )}
           </div>
         )}
 
-        <div className="mt-3 flex gap-2">
+        <div className="mt-2 flex gap-1.5">
           <Pressable
             onClick={onSub}
             aria-label="Pause 15 Sekunden kürzer"
             disabled={over}
-            className="flex min-h-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-4 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-40"
+            className="flex min-h-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-3 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-40"
           >
             −15 s
           </Pressable>
           <Pressable
             onClick={onAdd}
             aria-label="Pause 15 Sekunden länger"
-            className="flex min-h-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-4 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+            className="flex min-h-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-3 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
           >
             +15 s
           </Pressable>
           <Pressable
             onClick={onSkip}
             className={cn(
-              "flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-pill border-dick border-rand px-4 font-display text-base font-extrabold focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
+              "flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-pill border-dick border-rand px-2 font-display text-base font-extrabold focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
               over
                 ? "bg-accent text-on-accent shadow-hart-sm active:bg-accent-press"
                 : "bg-surface-1 text-fg",
@@ -190,12 +213,18 @@ export function RestPanel({
         </div>
 
         {set && !set.warmup && (
-          <div className="mt-3">
-            <p className="text-sm font-semibold text-fg">Wie schwer war Satz {setNo}?</p>
+          <div className="mt-1">
+            <div className="flex items-center justify-between gap-1">
+              <p className="text-sm font-semibold text-fg">{timed ? "Intensität" : "Wdh. in Reserve"}</p>
+              <Pressable type="button" aria-label={`Satz ${setNo} korrigieren`} aria-haspopup="dialog"
+                className="flex min-h-11 items-center gap-1.5 px-1 text-sm font-bold text-accent-ink" onClick={onKorrektur}>
+                <Pencil size={15} aria-hidden /> Korrigieren
+              </Pressable>
+            </div>
             {timed ? (
-              <Scale label="" options={INTENSITY_OPTIONS} value={set.intensity} onPick={onIntensity} />
+              <Scale className="mt-0" label="" options={INTENSITY_OPTIONS} value={set.intensity} onPick={onIntensity} />
             ) : (
-              <Scale label="" options={RIR_OPTIONS} value={set.rir} onPick={onRir} />
+              <Scale className="mt-0" label="" options={RIR_OPTIONS} value={set.rir} onPick={onRir} />
             )}
             <p className="mt-1.5 text-3xs text-muted">{skalaHinweis(timed, set)}</p>
           </div>

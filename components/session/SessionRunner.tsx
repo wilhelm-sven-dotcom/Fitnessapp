@@ -3,6 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLeistenHoehe } from "@/components/layout/useLeistenHoehe";
+import { SatzKorrektur } from "@/components/workout/SatzKorrektur";
+import { ErgaenzungSheet } from "@/components/session/ErgaenzungSheet";
+import { folgeGewicht, satzFeedback } from "@/lib/atlas/satzfeedback";
+import { kurzhantelAnzahl } from "@/lib/equipment";
+import { schontMuskeln } from "@/lib/erholung";
 import { AtlasPanel } from "@/components/session/AtlasPanel";
 import { BesetztSheet } from "@/components/session/BesetztSheet";
 import { ExerciseStage } from "@/components/session/ExerciseStage";
@@ -36,6 +41,7 @@ import {
   itemDone,
   itemExercise,
   kannSatzErgaenzen,
+  korrigiereSatz,
   ladeTrainingsstand,
   nachPause,
   nextOpenItemIndex,
@@ -64,6 +70,7 @@ import { bandOfActive, regionOf, type Region } from "@/lib/phasen/band";
 import { plattenNummern } from "@/lib/platte";
 import { figurFor, type PhasenFigurDef } from "@/lib/phasen/figuren";
 import {
+  addItem,
   schoneRuecken,
   setItemSets,
   swapItem,
@@ -78,10 +85,10 @@ import { lernePause, ohnePausenmessung, pauseBestaetigt, starteSatzpause } from 
 import { aktiverSupersatz, ordneSupersatz, supersatzErsparnisSek, supersatzVorschlag } from "@/lib/supersaetze";
 import { schoneMuskeln } from "@/lib/tagesplan";
 import { isFilled, workSets } from "@/lib/stats";
-import { liveCoachGewicht, pauseStufe, stressesInjury } from "@/lib/progression";
+import { passtZurSchonung, pauseStufe, stufeHoch, stufeRunter, stressesInjury } from "@/lib/progression";
 import { beatsRecord, exerciseRecords, recordUnit, setMetric } from "@/lib/records";
 import { primeAudio } from "@/lib/beep";
-import { swapPoolFor } from "@/lib/swap-pool";
+import { addPoolFor, swapPoolFor } from "@/lib/swap-pool";
 import { atlasKopf, atlasStrom, fehlerAus } from "@/lib/atlas/client";
 import { toast } from "@/lib/toast";
 import { success, tap } from "@/lib/haptics";
@@ -97,6 +104,7 @@ type Boot = "loading" | "gate" | "none" | "running";
 /** ATLAS' Live-Reaktion (KI) — ersetzt die deterministische Zeile im Panel. */
 interface LiveCoachCall {
   itemId: string;
+  setIdx: number;
   say: string;
   adjustment?: CoachReactAdjustment;
 }
@@ -204,6 +212,9 @@ export function SessionRunner() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [besetztId, setBesetztId] = useState<string | null>(null);
+  const [korrektur, setKorrektur] = useState<{ id: string; index: number } | null>(null);
+  const [ergaenzen, setErgaenzen] = useState(false);
+  const [auswahl, setAuswahl] = useState<Exercise | null>(null);
   const [uhrAktiv, setUhrAktiv] = useState(false);
 
   // Refs für Handler, die frischen State brauchen, ohne pro Render neu zu binden.
@@ -588,39 +599,33 @@ export function SessionRunner() {
     coachPendingRef.current = null;
   };
 
-  /** Eingriff härten: Gewicht nur für die Übung der Ansage, nur wenn dort noch
-   *  ein Satz offen ist, gerundet und höchstens ±10 % (mind. ein Schritt) um
-   *  das eben bewegte Gewicht — das Versprechen aus dem Prompt, hier erzwungen. */
-  const vetAdjustment = (
-    adj: CoachReactAdjustment | undefined,
-    itemId: string,
-    lastSet: SetEntry,
-  ): CoachReactAdjustment | undefined => {
-    if (!adj) return undefined;
-    if (adj.kind === "rest") return adj;
-    const st = activeRef.current;
-    if (!st) return undefined;
-    const item = st.session.items.find((it) => it.id === itemId);
-    const ex = item ? byId.get(item.exerciseId) : undefined;
-    if (!ex?.weighted) return undefined;
+  const feedbackFuer = (st: ActiveSessionState, itemId: string, index: number) => {
+    const it = st.session.items.find(it => it.id === itemId);
+    const base = it && byId.get(it.exerciseId);
+    if (!it || !base) return null;
+    const ex = itemExercise(base, it);
     const sets = st.entries[itemId] ?? [];
-    if (!sets.some((x) => !x.warmup && (x.reps === "" || x.reps == null)))
-      return undefined;
-    const value = liveCoachGewicht(Number(lastSet.weight), adj.value, stufeFuerUebung(ex, prescCtx));
-    return value === undefined ? undefined : { kind: "weight", value };
+    const schonen = st.backSafe || !!pause || !!scale.cap || scale.loadMult < 1 ||
+      phase.returning || phase.due || st.session.variant === "reset" || !schontMuskeln(ex, geschont);
+    return satzFeedback(ex, sets, index, stufeFuerUebung(ex, prescCtx), {
+      schonen, pruefung: st.session.variant === "exam",
+      wechsel: st.session.items[st.currentIndex]?.id !== itemId || partnerIndex(st, itemId, byId) != null,
+      rekord: !!sets[index] && beatsRecord(ex, sets[index], recordMap.get(ex.id) ?? null),
+    });
   };
 
   const requestCoachCall = async (itemId: string, setIdx: number) => {
     const st = activeRef.current;
-    if (!st) return;
-    if (settings.coachLive === false || coachOffRef.current) return;
+    if (!st || st.phase !== "exercise" || st.session.items[st.currentIndex]?.id !== itemId ||
+        st.session.variant === "exam" || st.session.variant === "reset" || st.backSafe ||
+        phase.returning || phase.due || settings.coachLive === false || coachOffRef.current) return;
     if (coachCountRef.current >= COACH_CALL_CAP) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const item = st.session.items.find((it) => it.id === itemId);
     const ex = item ? byId.get(item.exerciseId) : undefined;
     const set = st.entries[itemId]?.[setIdx];
     if (!item || !ex || !set || set.warmup || ex.pattern === "cardio") return;
-    if (set.reps === "" || set.reps == null) return;
+    if (!isFilled(set) || !schontMuskeln(ex, geschont)) return;
     // Beim Wechsel gehört der nächste Satz zur anderen Übung. Die lokale
     // Rückmeldung bleibt beim gerade bewegten Gewicht der richtigen Station.
     if (partnerIndex(st, itemId, byId) != null || st.rest?.anpassung) return;
@@ -660,17 +665,21 @@ export function SessionRunner() {
         return;
       }
       // Inzwischen neuer Satz/Sprung? Dann verfällt die Antwort.
-      if (gen !== coachGenRef.current || activeRef.current?.entries[itemId]?.[setIdx] !== set) return;
+      const jetzt = activeRef.current;
+      if (gen !== coachGenRef.current || !jetzt || jetzt.phase !== "exercise" ||
+          jetzt.session !== st.session || jetzt.entries !== st.entries ||
+          jetzt.session.items[jetzt.currentIndex]?.id !== itemId) return;
       if (!data?.ok || !data.call?.say) return;
-      const adjustment = vetAdjustment(data.call.adjustment, itemId, set);
-      let say = data.call.say;
-      if (data.call.adjustment?.kind === "weight") {
-        if (!adjustment || (adjustment.value > Number(set.weight) && set.rir != null && set.rir < 2)) return;
-        // Die Ansage darf keine andere Last nennen als die Schaltfläche.
-        if (adjustment.value !== data.call.adjustment.value)
-          say = `Für den nächsten Satz schlage ich ${fmtGewicht(adjustment.value)} kg vor.`;
-      }
-      const call: LiveCoachCall = { itemId, say, adjustment };
+      const feedback = feedbackFuer(jetzt, itemId, setIdx);
+      const adjustment = data.call.adjustment;
+      // Eine späte Antwort darf den sofort angebotenen Knopf weder entfernen
+      // noch dessen Last ändern. Die lokale Prüfung gilt auch für Online-Tipps.
+      if (!feedback || (adjustment?.kind === "weight"
+          ? adjustment.value !== feedback.vorschlag
+          : feedback.vorschlag != null)) return;
+      if (adjustment?.kind === "rest" &&
+          (jetzt.rest?.itemId !== itemId || jetzt.rest.setIdx !== setIdx)) return;
+      const call: LiveCoachCall = { itemId, setIdx, say: data.call.say, adjustment };
       setCoachCall(call);
       if (settings.voiceCues) speak(call.say);
     } catch {
@@ -704,32 +713,18 @@ export function SessionRunner() {
         ? vollePause(st, byId)
         : st);
     }
-    if (coachCall?.itemId === itemId) setCoachCall(null);
-    const p = coachPendingRef.current;
-    if (p && p.itemId === itemId && p.setIdx === i) scheduleCoachCall(itemId, i);
-  };
-
-  /** Eingriff übernehmen: Gewicht → nächster offener Satz der Übung (Kaskade
-   *  zieht Folgesätze mit); Pause → laufender Countdown wird verlängert. */
-  const applyCoach = () => {
-    const call = coachCall;
-    if (!call?.adjustment) return;
-    const adj = call.adjustment;
-    if (adj.kind === "rest") {
-      setRest((r) => (r ? shiftRest(r, adj.value) : r));
-    } else {
-      const st = activeRef.current;
-      const sets = st?.entries[call.itemId] ?? [];
-      const idx = sets.findIndex((x) => !x.warmup && (x.reps === "" || x.reps == null));
-      if (idx >= 0) setField(call.itemId, idx, "weight", String(adj.value));
+    const rest = activeRef.current?.rest;
+    if (rest && rest.itemId === itemId && rest.setIdx === i) scheduleCoachCall(itemId, i);
+    else {
+      cancelCoachCall();
+      setCoachCall(null);
     }
-    tap();
-    setCoachCall(null);
   };
 
   // Aufräumen beim Verlassen; Bühnenwechsel macht die alte Ansage gegenstandslos.
   useEffect(() => cancelCoachCall, []);
   useEffect(() => {
+    cancelCoachCall();
     setCoachCall(null);
     // Beim Gerätewechsel muss der Übungsname samt Bild zu sehen sein,
     // auch wenn vorher für eine Korrektur nach unten gescrollt wurde.
@@ -739,7 +734,7 @@ export function SessionRunner() {
 
   const onReps = (itemId: string, i: number, oldVal: string, val: string) => {
     setFieldEffort(itemId, i, "reps", val);
-    if (!val && activeRef.current?.session.supersatz?.includes(itemId)) {
+    if (!val) {
       committedRef.current.delete(`${itemId}:${i}`);
       setRest(r => r?.itemId === itemId && r.setIdx === i ? null : r);
     }
@@ -847,6 +842,11 @@ export function SessionRunner() {
       zurueckgestellt: st.zurueckgestellt?.filter(id => !replaced.some(t => t.id === id)),
       entries: reconcileEntries(st.entries, st.session, next, prefillOpts(next.variant)),
     });
+    // Jeder Umbau ändert das Transkript. Es darf keine alte Reaktion übrigbleiben.
+    cancelCoachCall();
+    setCoachCall(null);
+    const rest = activeRef.current?.rest;
+    if (rest) scheduleCoachCall(rest.itemId, rest.setIdx);
     // Heute-Karte spiegelt die real trainierte Fassung.
     setTodaySession(next);
     return true;
@@ -1107,8 +1107,6 @@ export function SessionRunner() {
     const index = aktuell.entries[item.id].length;
     if (!applyEdit(setItemSets(vorher, item.id, anzahl))) return;
     committedRef.current.delete(`${item.id}:${index}`);
-    cancelCoachCall();
-    setCoachCall(null);
     tap();
     toast(`Satz ${anzahl} hinzugefügt.`);
   } : undefined;
@@ -1168,6 +1166,99 @@ export function SessionRunner() {
     : undefined;
   const restEx = restItem ? byId.get(restItem.exerciseId) : undefined;
 
+  const bezug = restItem ?? item;
+  const reihe = st.entries[bezug.id] ?? [];
+  const satzIdx = rest?.setIdx ?? reihe.reduce((k, s, i) => !s.warmup && isFilled(s) ? i : k, -1);
+  const rat = feedbackFuer(st, bezug.id, satzIdx);
+  const antwort = coachCall?.itemId === bezug.id && coachCall.setIdx === satzIdx ? coachCall : null;
+  const ziel = rat?.ziel;
+  const uebernehmen = (kg: number) => {
+    if (!ziel || activeRef.current !== st || uhrOffen()) return;
+    const neu = folgeGewicht(st, bezug.id, ziel.index, kg);
+    if (neu === st) return;
+    cancelCoachCall();
+    setCoachCall(null);
+    commit(neu);
+    tap();
+  };
+  const weniger = ziel && stufeRunter(ziel.kg, aktuelleStufe);
+  const zusatzPause = rest && antwort?.adjustment?.kind === "rest" ? antwort.adjustment.value : 0;
+  const aktion = rat?.vorschlag != null
+    ? `Auf ${fmtGewicht(rat.vorschlag)} kg`
+    : zusatzPause ? `+${zusatzPause} s Pause` : undefined;
+  const atlas = (
+    <AtlasPanel
+      ex={ex}
+      item={item}
+      sets={sets}
+      presc={p}
+      record={recordMap.get(ex.id) ?? null}
+      readiness={scale}
+      weightStep={aktuelleStufe}
+      lastPerf={curLp}
+      isExam={isExam}
+      motivateOn={settings.coachMotivation !== false}
+      voiceOn={!!settings.voiceCues}
+      satz={rat ? {
+        nr: workSetNo(reihe, satzIdx),
+        werte: fmtSatz(reihe[satzIdx].weight, reihe[satzIdx].reps, (restEx ?? ex).unit === "Sek"),
+        ansagen: !!restSet && (restSet.rir != null || restSet.intensity != null) &&
+          (rat.vorschlag != null || restSet.rir === 0 || restSet.intensity === 5),
+        text: antwort?.say ?? rat.text,
+        live: !!antwort,
+        aktion,
+        uebernehmen: () => {
+          if (rat.vorschlag != null) uebernehmen(rat.vorschlag);
+          else if (zusatzPause && activeRef.current === st) {
+            setRest(r => r ? shiftRest(r, zusatzPause) : r);
+            setCoachCall(null);
+            tap();
+          }
+        },
+      } : undefined}
+    />
+  );
+
+  const korrekturItem = korrektur && items.find(it => it.id === korrektur.id);
+  const korrekturEx = korrekturItem && byId.get(korrekturItem.exerciseId);
+  const original = korrektur && st.entries[korrektur.id]?.[korrektur.index];
+  const berichtigen = (neu: SetEntry | null) => {
+    setKorrektur(null);
+    const aktuell = activeRef.current;
+    if (!aktuell || !korrektur || !original || !korrekturEx) return;
+    const { id, index } = korrektur;
+    if (aktuell.entries[id]?.[index] !== original) return;
+    const stand = korrigiereSatz(aktuell, id, index, neu);
+    if (stand === aktuell) return;
+    if (!neu) committedRef.current.delete(`${id}:${index}`);
+    const rekord = recordMap.get(korrekturEx.id);
+    if (!rekord || !stand.entries[id].some(s => beatsRecord(korrekturEx, s, rekord)))
+      recordCelebratedRef.current.delete(id);
+    const r = stand.rest;
+    commit(neu?.rir === 0 && r?.itemId === id && r.setIdx === index ? vollePause(stand, byId) : stand);
+    cancelCoachCall();
+    setCoachCall(null);
+    if (r) scheduleCoachCall(r.itemId, r.setIdx);
+    tap();
+    if (!neu) toast("Eintrag entfernt. Der Satz ist wieder offen.");
+    else if (!r) toast("Satz korrigiert.");
+  };
+
+  const pool = ergaenzen || auswahl
+    ? addPoolFor(st.session, allLib, has, heuteDeaktiviert).filter(e =>
+        schontMuskeln(e, geschont) && passtZurSchonung(e, { backSafe: st.backSafe, injuries: profile?.injuries }))
+    : [];
+  const hinzufuegen = (anzahl: number) => {
+    if (!auswahl || activeRef.current !== st || !pool.some(e => e.id === auswahl.id)) return;
+    const erweitert = addItem(st.session, auswahl);
+    if (erweitert === st.session) return;
+    const neu = erweitert.items[erweitert.items.length - 1];
+    if (!applyEdit(setItemSets(erweitert, neu.id, anzahl))) return;
+    setAuswahl(null);
+    tap();
+    toast(`${auswahl.name} hinzugefügt.`);
+  };
+
   const restMark = "var(--accent)";
   const verschiebung = besetztId ? besetzt(st, besetztId, byId, equip, geschont) : null;
   const vorziehen = () => {
@@ -1204,6 +1295,7 @@ export function SessionRunner() {
           currentIndex={st.currentIndex}
           remainMin={remainMin}
           onExit={() => setExitOpen(true)}
+          onAdd={!isExam && !uhrAktiv ? () => setErgaenzen(true) : undefined}
           onOverview={() => { if (!uhrOffen()) setOverviewOpen(true); }}
         />
       </div>
@@ -1264,6 +1356,8 @@ export function SessionRunner() {
         onPrev={goPrev}
         onNext={goNext}
         onZusatzsatz={!rest ? zusatzsatz : undefined}
+        onKorrektur={index => { if (!uhrOffen()) setKorrektur({ id: item.id, index }); }}
+        feedback={!rest && rat ? atlas : undefined}
         onWeight={(i, val) => setFieldEffort(item.id, i, "weight", val)}
         onReps={(i, oldVal, val) => onReps(item.id, i, oldVal, val)}
         onRir={(i, val) => setFieldEffort(item.id, i, "rir", val)}
@@ -1271,34 +1365,7 @@ export function SessionRunner() {
         onCardioMinutes={(minuten) => setField(item.id, 0, "reps", minuten)}
       />
 
-      <AtlasPanel
-        ex={ex}
-        item={item}
-        sets={sets}
-        presc={p}
-        record={recordMap.get(ex.id) ?? null}
-        readiness={scale}
-        weightStep={aktuelleStufe}
-        lastPerf={curLp}
-        isExam={isExam}
-        motivateOn={settings.coachMotivation !== false}
-        voiceOn={!!settings.voiceCues}
-        override={
-          coachCall && coachCall.itemId === item.id
-            ? {
-                text: coachCall.say,
-                actionLabel: coachCall.adjustment
-                  ? coachCall.adjustment.kind === "weight"
-                    ? `Auf ${String(coachCall.adjustment.value).replace(".", ",")} kg`
-                    : rest
-                      ? `+${coachCall.adjustment.value} s Pause`
-                      : undefined
-                  : undefined,
-                onApply: applyCoach,
-              }
-            : null
-        }
-      />
+      {!rest && !rat && atlas}
 
       {/* Was danach kommt — gestrichelt, nur Info; „Weiter“ springt dorthin. */}
       {nextExName && !imPaar && (
@@ -1351,6 +1418,13 @@ export function SessionRunner() {
             endsAt={rest.endsAt}
             total={rest.total}
             anpassung={rest.anpassung}
+            atlas={rat ? atlas : null}
+            onKorrektur={() => setKorrektur({ id: rest.itemId, index: rest.setIdx })}
+            gewicht={ziel ? {
+              weniger: weniger && weniger < ziel.kg ? () => uebernehmen(weniger) : undefined,
+              mehr: () => uebernehmen(stufeHoch(ziel.kg, aktuelleStufe)),
+              paar: kurzhantelAnzahl(ex) === 2,
+            } : undefined}
             set={restSet}
             timed={restEx?.unit === "Sek"}
             setNo={restSet ? workSetNo(st.entries[rest.itemId] ?? [], rest.setIdx) : 0}
@@ -1373,6 +1447,32 @@ export function SessionRunner() {
           />
         )}
       </div>
+
+      {korrektur && korrekturEx && original && (
+        <SatzKorrektur
+          satz={original}
+          titel={original.warmup ? "Aufwärmsatz korrigieren" :
+            `Satz ${workSetNo(st.entries[korrektur.id], korrektur.index)} korrigieren`}
+          gewicht={!!korrekturEx.weighted}
+          zeit={korrekturEx.unit === "Sek"}
+          stufe={stufeFuerUebung(korrekturEx, prescCtx)}
+          hantelpaar={kurzhantelAnzahl(korrekturEx) === 2}
+          onClose={() => setKorrektur(null)}
+          onSave={berichtigen}
+        />
+      )}
+      {ergaenzen && (
+        <ExercisePicker open currentId="" pool={pool} onClose={() => setErgaenzen(false)}
+          onPick={id => {
+            setErgaenzen(false);
+            setAuswahl(pool.find(e => e.id === id) ?? null);
+          }}
+        />
+      )}
+      {auswahl && (
+        <ErgaenzungSheet stand={st} ex={auswahl}
+          onClose={() => setAuswahl(null)} onAdd={hinzufuegen} />
+      )}
 
       <BesetztSheet
         open={besetztId != null}

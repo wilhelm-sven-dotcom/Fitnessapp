@@ -58,7 +58,8 @@ export const LIVE_RULES = [
   "RIR heißt „Reps in Reserve“: wie viele Wiederholungen nach dem Satz noch möglich gewesen wären. „12 Wdh, RIR 1“ ist ein harter, guter Satz.",
   "say ist deine Ansage. Sie steht in der Pause in einer kleinen Sprechblase und wird auf Wunsch vorgelesen, darum höchstens zwei kurze Sätze. Du kannst dich auf frühere Sätze oder Übungen der Einheit beziehen.",
   "Die Einheit darf länger dauern. Respektiere freiwillige Zusatzsätze. Keine Zeitwarnungen, kein Drängen und keine Kürzungen aus Zeitgründen. Richte Pausen nach Anstrengung und Erholung.",
-  "adjustment ist ein Eingriff und bleibt null, solange die Zahlen ihn nicht klar begründen. weight setzt das Gewicht des nächsten offenen Satzes dieser Übung (in kg, höchstens 10 Prozent vom eben bewegten Gewicht entfernt). rest verlängert die laufende Pause um 15 bis 120 Sekunden. Anhaltspunkte: RIR 0 und Ziel verfehlt spricht für weniger Gewicht. Viel Luft (RIR 3 oder mehr) nahe am Bestwert spricht für mehr. Im Zweifel zählt Sicherheit mehr als ein Rekord.",
+  "Maßgeblich sind die aktuellen Einträge inklusive aller Korrekturen und ergänzten Übungen. Beziehe deren Belastung ein. Halte die Rückmeldung unter 110 Zeichen.",
+  "adjustment bleibt null, solange die Zahlen keinen Eingriff begründen. weight ändert nur den nächsten offenen Satz dieser Übung um eine Gewichtsstufe. Steigere nur bei erreichtem oberen Wiederholungsziel und RIR ab 3, maximal 10 Prozent. Bei Überlastung eher reduzieren. rest verlängert die laufende Pause um 15 bis 120 Sekunden.",
 ].join("\n\n");
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.trim().slice(0, n) : "");

@@ -73,6 +73,8 @@ export function ExerciseStage({
   onPrev,
   onNext,
   onZusatzsatz,
+  onKorrektur,
+  feedback,
   onWeight,
   onReps,
   onRir,
@@ -105,6 +107,8 @@ export function ExerciseStage({
   onPrev: () => void;
   onNext: () => void;
   onZusatzsatz?: () => void;
+  onKorrektur: (idx: number) => void;
+  feedback?: React.ReactNode;
   onWeight: (i: number, val: string) => void;
   onReps: (i: number, oldVal: string, val: string) => void;
   onRir: (i: number, val: number) => void;
@@ -128,7 +132,7 @@ export function ExerciseStage({
   const timed = ex.unit === "Sek";
 
   const activeSetIdx = sets.findIndex((s) => !s.warmup && (s.reps === "" || s.reps == null));
-  const effActive = editIdx ?? activeSetIdx;
+  const effActive = editIdx != null && !sets[editIdx]?.reps ? editIdx : activeSetIdx;
   const work = sets.filter((s) => !s.warmup);
   const done = work.filter(isFilled).length;
   const alleErledigt = !cardio && activeSetIdx < 0;
@@ -326,6 +330,7 @@ export function ExerciseStage({
       {item.why && done === 0 && (
         <p className="mt-2 text-sm leading-snug text-muted">{item.why}</p>
       )}
+      {feedback && <div className="mt-2">{feedback}</div>}
 
       {cardio ? (
         <div className="mt-3 rounded-card border-dick border-rand bg-surface-1 p-4">
@@ -371,7 +376,7 @@ export function ExerciseStage({
               const label = s.warmup ? "Aufwärmen" : `Satz ${++workIdx}`;
               const filled = s.reps !== "" && s.reps != null;
               const state: "active" | "done" | "upcoming" =
-                i === effActive ? "active" : filled ? "done" : "upcoming";
+                filled ? "done" : i === effActive ? "active" : "upcoming";
               return (
                 // Die Position nur beim Satzwechsel messen und animieren.
                 // Einzelne Ziffern im Eingabefeld ändern die Reihenfolge nicht.
@@ -397,7 +402,7 @@ export function ExerciseStage({
                     onReps={(oldVal, val) => onReps(i, oldVal, val)}
                     onRir={(val) => onRir(i, val)}
                     onIntensity={(val) => onIntensity(i, val)}
-                    onActivate={() => setEditIdx(i)}
+                    onActivate={() => filled ? onKorrektur(i) : setEditIdx(i)}
                     onDeactivate={() => setEditIdx((k) => (k === i ? null : k))}
                     recordLabel={recordLabel}
                     isRecord={beatsRecord(ex, s, record ?? null)}

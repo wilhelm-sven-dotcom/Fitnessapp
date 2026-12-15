@@ -1,0 +1,86 @@
+import { firstOpenWorkSet, type ActiveSessionState } from "@/lib/active-session";
+import { fmtGewicht } from "@/lib/format";
+import { liveCoachGewicht, stufeHoch, stufeRunter } from "@/lib/progression";
+import { isFilled } from "@/lib/stats";
+import type { Exercise, SetEntry } from "@/lib/types";
+
+export interface SatzFeedback {
+  text: string;
+  /** Gewicht für genau den nächsten offenen Arbeitssatz. */
+  vorschlag?: number;
+  ziel?: { index: number; kg: number };
+}
+
+/** Sofort aus den gespeicherten Werten berechnen, auch nach Korrektur oder
+ * Neuladen. Bei Lücken und beim Stationswechsel keine fremde Last ändern. */
+export function satzFeedback(
+  ex: Exercise,
+  sets: SetEntry[],
+  index: number,
+  stufe: number,
+  opts: { schonen: boolean; pruefung: boolean; wechsel: boolean; rekord: boolean },
+): SatzFeedback | null {
+  const s = sets[index];
+  if (!s || s.warmup || !isFilled(s) || ex.pattern === "cardio") return null;
+  const n = Number(s.reps);
+  const zuWenig = n < ex.repLow;
+  const oben = n >= ex.repHigh;
+  const limit = s.rir === 0 || s.intensity === 5;
+  const wert = n + (ex.unit === "Sek" ? " s" : " Wdh.");
+  const einheit = ex.unit === "Sek" ? "s" : "Wdh.";
+  const bilanz = zuWenig ? `Unter dem Ziel von ${ex.repLow} ${einheit}` :
+    n > ex.repHigh ? `Über dem Ziel von ${ex.repHigh} ${einheit}` : `${wert} im Zielbereich.`;
+  if (opts.pruefung) return { text: limit ? "Am Limit. Erhole dich vor dem nächsten Versuch." : `${wert} für den Krafttest erfasst.` };
+  if (ex.unit === "Sek")
+    return { text: limit ? "Am Limit. Verkürze bei Bedarf die Haltezeit." : bilanz };
+  if (ex.id === "assisted_chin" || ex.id === "assisted_dip")
+    return { text: limit || zuWenig ? "Mehr Gegengewicht erleichtert die Bewegung." : bilanz };
+
+  const last = Number(s.weight);
+  const next = firstOpenWorkSet(sets);
+  const kg = Number(sets[next]?.weight || s.weight);
+  const ziel = ex.weighted && ex.unit === "Wdh" && next === index + 1 && !opts.wechsel &&
+    !sets.slice(next).some(isFilled) && Number.isFinite(kg) && kg > 0 &&
+    Number.isFinite(last) && last > 0 ? { index: next, kg } : undefined;
+  const leichter = limit || (zuWenig && (s.rir == null || s.rir <= 1));
+  const schwerer = !opts.schonen && oben && s.rir != null && s.rir >= 3;
+  const kandidat = leichter ? stufeRunter(last, stufe) : schwerer ? stufeHoch(last, stufe) : last;
+  const schritt = ziel && liveCoachGewicht(last, kandidat, stufe);
+  // Bei großen Hantelsprüngen erst die Ausführung festigen. Bereits
+  // eingestellte leichtere Folgesätze bei Erschöpfung respektieren.
+  if (ziel && schritt && leichter && schritt < ziel.kg) {
+    return { ziel, vorschlag: schritt,
+      text: limit ? "Keine Reserve mehr. Versuche eine Stufe weniger." : "Unter dem Ziel. Probiere eine Stufe weniger." };
+  }
+  if (ziel && schritt && schwerer && schritt <= last * 1.1 && ziel.kg >= last && schritt !== ziel.kg) {
+    return { ziel, vorschlag: schritt,
+      text: `${s.rir} in Reserve. Bei stabiler Technik steigern.` };
+  }
+  if (ziel && ziel.kg > last && !schwerer && Math.abs(last / stufe - Math.round(last / stufe)) < 1e-8)
+    return { ziel, vorschlag: last, text: limit ? "Am Limit. Nimm kein höheres Gewicht." :
+      `Bleib zunächst bei ${fmtGewicht(last)} kg.` };
+  if (limit) return { ziel, text: "Am Limit. Nimm dir Zeit zur Erholung." };
+  if (opts.schonen) return { ziel, text: "Heute ruhig trainieren und Kraft in Reserve lassen." };
+  if (opts.rekord) return { ziel, text: `Neuer Bestwert mit ${wert}!` };
+  if (ziel && !zuWenig && s.rir != null && s.rir <= 2 && ziel.kg === last)
+    return { ziel, text: `Ziel erreicht. Bleib bei ${fmtGewicht(last)} kg.` };
+  if (!oben && (s.rir ?? 0) >= 3 && next >= 0)
+    return { ziel, text: "Du hast Reserve. Versuche eine weitere kontrollierte Wiederholung." };
+  return { ziel, text: bilanz };
+}
+
+/** Eine Übernahme ändert nur den angezeigten Folgesatz. Die Uhr, alle
+ * bisherigen Einträge und spätere Zielgewichte bleiben unangetastet. */
+export function folgeGewicht(
+  st: ActiveSessionState, id: string, index: number, kg: number,
+): ActiveSessionState {
+  const saetze = st.entries[id];
+  if (st.phase !== "exercise" || st.session.items[st.currentIndex]?.id !== id ||
+      st.session.variant === "exam" || !Number.isFinite(kg) || kg <= 0 ||
+      !saetze?.[index] || firstOpenWorkSet(saetze) !== index || index < 1 ||
+      saetze[index - 1].warmup || !isFilled(saetze[index - 1]) ||
+      (st.rest && (st.rest.itemId !== id || st.rest.setIdx !== index - 1))) return st;
+  const neu = saetze.slice();
+  neu[index] = { ...saetze[index], weight: String(kg) };
+  return { ...st, entries: { ...st.entries, [id]: neu } };
+}
