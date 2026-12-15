@@ -164,6 +164,7 @@ export async function currentlyPlaying(token: string): Promise<NowPlaying | null
 
 export interface PlayerState {
   isPlaying: boolean;
+  deviceId: string | null;
   /** Lautstärke des aktiven Geräts (0–100) — null, wenn unbekannt. */
   volumePercent: number | null;
   /** Cast-/Connect-Geräte können Volume-Steuerung verweigern. */
@@ -175,17 +176,26 @@ export async function playerState(token: string): Promise<PlayerState | null> {
   try {
     const res = await fetch(`${SPOTIFY_API}/me/player`, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      keepalive: true,
     });
     if (res.status === 204 || !res.ok) return null; // kein aktives Gerät
     const d = (await res.json()) as {
       is_playing?: boolean;
-      device?: { volume_percent?: number | null; supports_volume?: boolean };
+      device?: {
+        id?: string | null;
+        volume_percent?: number | null;
+        supports_volume?: boolean;
+        is_restricted?: boolean;
+      };
     };
+    const level = d.device?.volume_percent;
     return {
       isPlaying: !!d.is_playing,
-      volumePercent:
-        typeof d.device?.volume_percent === "number" ? d.device.volume_percent : null,
-      supportsVolume: d.device?.supports_volume !== false,
+      deviceId: typeof d.device?.id === "string" ? d.device.id.trim() || null : null,
+      volumePercent: typeof level === "number" && Number.isInteger(level) &&
+        level >= 0 && level <= 100 ? level : null,
+      supportsVolume: d.device?.supports_volume === true && !d.device.is_restricted,
     };
   } catch {
     return null;
@@ -193,12 +203,12 @@ export async function playerState(token: string): Promise<PlayerState | null> {
 }
 
 /** Geräte-Lautstärke setzen (0–100). False bei Fehlschlag (kein Premium/Gerät). */
-export async function setVolume(token: string, percent: number): Promise<boolean> {
+export async function setVolume(token: string, percent: number, deviceId: string): Promise<boolean> {
+  if (!deviceId?.trim() || !Number.isInteger(percent) || percent < 0 || percent > 100) return false;
   try {
-    const p = Math.round(Math.min(100, Math.max(0, percent)));
     const res = await fetch(
-      `${SPOTIFY_API}/me/player/volume?volume_percent=${p}`,
-      { method: "PUT", headers: { Authorization: `Bearer ${token}` } },
+      `${SPOTIFY_API}/me/player/volume?volume_percent=${percent}&device_id=${encodeURIComponent(deviceId)}`,
+      { method: "PUT", headers: { Authorization: `Bearer ${token}` }, keepalive: true },
     );
     return res.ok || res.status === 204;
   } catch {

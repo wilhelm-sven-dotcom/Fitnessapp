@@ -1,65 +1,99 @@
 "use client";
 
 import { Pause, Play, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useTraining } from "@/components/providers/TrainingProvider";
+import { useCountdownSignal } from "@/components/session/RestCues";
 import { Pressable } from "@/components/ui/pressable";
+import { primeAudio } from "@/lib/beep";
 import { fmtClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+/** Das Ziel ist ein Signal, kein automatisch eingetragener Satz. Beim
+ *  Anhalten zählt die tatsächlich gehaltene Zeit. Ausdauerblöcke werden
+ *  weiterhin mit der selbst gewählten Dauer separat bestätigt. */
 export function TimedSet({
-  value,
+  value = "",
   onChange,
+  zielSek,
 }: {
-  value: string;
-  onChange: (v: string) => void;
+  value?: string;
+  onChange?: (v: string) => void;
+  zielSek: number;
 }) {
-  const [run, setRun] = useState(false);
+  const { settings } = useTraining();
+  const [start, setStart] = useState<number | null>(null);
   const [el, setEl] = useState(Number(value) || 0);
-  const t0 = useRef(0);
+  const run = start != null;
+  const ziel = Number.isFinite(zielSek) ? Math.max(0, Math.round(zielSek)) : 0;
+  const rest = Math.max(0, ziel - el);
+  const fertig = ziel > 0 && rest === 0;
+  const schluss = run && ziel > 0 && rest <= 3;
 
   useEffect(() => {
-    if (!run) return;
-    t0.current = Date.now() - el * 1000;
-    const id = setInterval(
-      () => setEl(Math.round((Date.now() - t0.current) / 1000)),
-      250,
-    );
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run]);
+    if (start == null) return;
+    const tick = () => setEl(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+    const id = window.setInterval(tick, 150);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("pageshow", tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("pageshow", tick);
+    };
+  }, [start]);
+
+  useCountdownSignal(rest, "uebung", run && ziel > 0, !!settings.voiceCues);
 
   const toggle = () => {
-    if (run) {
-      setRun(false);
-      onChange(String(el));
+    if (start != null) {
+      const sek = Math.max(0, Math.floor((Date.now() - start) / 1000));
+      setEl(sek);
+      setStart(null);
+      if (sek > 0) onChange?.(String(sek));
     } else {
-      setRun(true);
+      primeAudio();
+      setStart(Date.now() - el * 1000);
     }
   };
   const reset = () => {
-    setRun(false);
+    setStart(null);
     setEl(0);
-    onChange("");
+    onChange?.("");
   };
-
+  const vorStart = !run && ziel > 0 && el === 0;
+  const status = vorStart
+    ? "Ziel"
+    : fertig
+      ? "Zeit erreicht"
+      : run && ziel
+        ? "Noch"
+        : onChange
+          ? "Gehalten"
+          : "Vergangen";
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <div
         role="timer"
-        aria-label="Gehaltene Zeit"
-        className="min-w-0 flex-1 rounded-card bg-surface-2 py-3 text-center font-mono text-2xl tabular-nums text-fg"
+        aria-label={status}
+        className={cn(
+          "min-w-0 flex-1 rounded-card py-2 text-center font-display text-2xl font-extrabold tabular-nums",
+          schluss ? "bg-sonne text-sonne-auf" : "bg-surface-2 text-fg",
+        )}
       >
-        {fmtClock(el)}
+        <span className="block font-body text-3xs font-bold">{status}</span>
+        {fmtClock(vorStart || (run && ziel && !fertig) ? rest : el)}
       </div>
       <Pressable
         onClick={toggle}
         aria-label={run ? "Stoppuhr anhalten" : "Stoppuhr starten"}
         className={cn(
-          "flex h-11 w-11 shrink-0 items-center justify-center rounded-card focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
+          "flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-card px-3 text-sm font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
           run ? "bg-accent text-on-accent" : "bg-surface-2 text-accent-ink",
         )}
       >
-        {run ? <Pause size={18} strokeWidth={2.5} /> : <Play size={18} strokeWidth={2.5} />}
+        {run ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}
+        {run ? (onChange ? "Eintragen" : "Halt") : el ? "Weiter" : "Start"}
       </Pressable>
       <Pressable
         onClick={reset}

@@ -170,7 +170,7 @@ export function GuideSheet({
   };
 
   const geraet = geraetVon(ex);
-  const modelleHier = modelle ?? (ex ? modelleFuer(ex, equip) : []);
+  const modelleHier = modelle?.length ? modelle : ex ? modelleFuer(ex, ort?.equip ?? equip) : [];
   const muskeln = ex && muscleOf(ex);
   return (
     <Sheet
@@ -203,9 +203,9 @@ export function GuideSheet({
           {(plan || tab === "anleitung") && (
             <>
               <UebungsBild
-                key={plan?.itemId ?? ex.id}
+                key={`${plan?.itemId ?? ""}-${ex.id}-${modelleHier[0]?.key ?? ""}`}
                 ex={ex}
-                modell={modelleHier[0]}
+                modelle={modelleHier}
                 animation={settings.zoetrope !== false}
               />
               {plan?.vergleich && !plan.aktualisiert && (

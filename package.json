@@ -10,6 +10,7 @@
     "test": "tsx --test --test-reporter=spec tests/*.test.ts",
     "smoke": "node scripts/smoke.mjs",
     "pruefe:trainer": "node scripts/pruefe-trainer.mjs",
+    "pruefe:geraete": "node scripts/pruefe-geraete.mjs",
     "pruefe:training": "node scripts/pruefe-training.mjs",
     "pruefe:zeit": "node scripts/pruefe-zeitbudget.mjs",
     "pruefe:ort": "node scripts/pruefe-ort.mjs",

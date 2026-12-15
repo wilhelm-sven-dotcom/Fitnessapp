@@ -37,6 +37,8 @@ export interface WarmupDrill {
   equipment?: EquipKey[];
   /** Im Studio zeigt der Player das konkrete Gerät mit LF1-Nummer. */
   modell?: Modell;
+  /** Übung zum konkreten Gerät, unabhängig von der Kennung des Drills. */
+  uebungId?: string;
   /** Figure key in `FIG` to animate. Defaults to the drill `id` when omitted. */
   figure?: string;
   /** Animations-Tempo im Player (ms pro Zyklus) — Default 2600. */
@@ -442,6 +444,7 @@ function studioAufwaermen(
       : ex.weighted ? "Wähle einen sehr leichten Widerstand." : "Beginne mit kleinen Bewegungen.";
     return [{
       id: `studio-${modell.key}-${id}`,
+      uebungId: id,
       modell,
       equipment: [modell.key],
       name: cardio ? modell.deutsch : ex.name,

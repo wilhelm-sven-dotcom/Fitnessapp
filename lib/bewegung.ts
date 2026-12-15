@@ -1,9 +1,9 @@
 import type { Pattern } from "@/lib/types";
+import { FEINE_BEWEGUNGEN, FEINE_KREISE } from "@/lib/bewegungsphasen";
 
 /**
  * Bewegungsbilder (`public/bewegung/`): je Übung bzw. Aufwärmübung eine Datei
- * mit vier Phasen nebeneinander (Start, zwei Zwischenschritte, Umkehrpunkt),
- * geschnitten aus den ChatGPT-Rastern (siehe README dort). Die App spielt sie
+ * mit vier, 13 oder 16 Phasen nebeneinander (siehe README dort). Die App spielt sie
  * als Bewegung ab (`components/bewegung/BewegungsBild.tsx`). Übungen ohne
  * Bild zeigen weiter die Phasenfigur.
  *
@@ -11,6 +11,7 @@ import type { Pattern } from "@/lib/types";
  * Neues Bild: Dateien ablegen und die Kennung hier eintragen.
  */
 const MIT_BEWEGUNG: ReadonlySet<string> = new Set([
+  ...FEINE_BEWEGUNGEN,
   // Zuhause (Z)
   "goblet",
   "walking_lunge",
@@ -22,7 +23,7 @@ const MIT_BEWEGUNG: ReadonlySet<string> = new Set([
   "lateral",
   "crunch",
   "calf_raise_bw",
-  // Zuhause, Teil 1: Beine und Hüfte (Z12 bis Z34; Z17, Z19, Z22 fehlen noch)
+  // Zuhause, Teil 1: Beine und Hüfte (Z12 bis Z34)
   "squat_bw",
   "squat_bar",
   "front_squat",
@@ -58,7 +59,7 @@ const MIT_BEWEGUNG: ReadonlySet<string> = new Set([
   "arnold_press",
   "push_press",
   "ohp_kb",
-  // Zuhause, Teil 3: Ziehen und Arme (Z49 bis Z71; Z60 fehlt noch)
+  // Zuhause, Teil 3: Ziehen und Arme (Z49 bis Z71)
   "row1",
   "ringrow",
   "band_row",
@@ -81,7 +82,7 @@ const MIT_BEWEGUNG: ReadonlySet<string> = new Set([
   "bench_dips",
   "wrist_curl",
   "reverse_curl",
-  // Zuhause, Teil 4: Schultern und Rumpf (Z72 bis Z90; Z88 fehlt noch)
+  // Zuhause, Teil 4: Schultern und Rumpf (Z72 bis Z90)
   "face_pull",
   "band_lateral",
   "reverse_fly_db",
@@ -155,7 +156,7 @@ const MIT_BEWEGUNG: ReadonlySet<string> = new Set([
  * über, also Folge 1-2-3-4 statt hin und zurück. Hin und zurück liefe die
  * Kurbel rückwärts.
  */
-const IM_KREIS: ReadonlySet<string> = new Set(["bike_easy", "hip_circles", "shoulder_circles", "around_world"]);
+const IM_KREIS: ReadonlySet<string> = new Set(["bike_easy", "hip_circles", "shoulder_circles", "around_world", ...FEINE_KREISE]);
 
 /**
  * Katalog-Übungen, die genau so aussehen wie eine Aufwärmübung mit Bild, und
@@ -184,14 +185,24 @@ export function imKreis(id: string | null | undefined): boolean {
   return hatBewegung(id) && IM_KREIS.has(bildId(id as string));
 }
 
-/** URL des Bewegungsbilds oder null. `klein` = Phasen je 360 × 240 (Kachel
- *  auf der Trainingskarte), sonst je 720 × 480. */
+export function bildanzahl(id: string): 4 | 13 | 16 {
+  if (!FEINE_BEWEGUNGEN.has(bildId(id))) return 4;
+  return imKreis(id) ? 16 : 13;
+}
+
+/** Die vier manuellen Haltepunkte liegen bei Kreisbewegungen je ein Viertel auseinander. */
+export function phasenPosition(id: string, phase: number): number {
+  return bildanzahl(id) === 16 ? phase * 4 / 15 : phase / 3;
+}
+
+/** URL des Bewegungsbilds oder null. `klein` halbiert die Breite
+ *  jeder Phase für die Trainingskarte (252 bzw. 360 Pixel). */
 export function bewegungUrl(id: string | null | undefined, klein = false): string | null {
   if (!hatBewegung(id)) return null;
   return `/bewegung/${bildId(id as string)}${klein ? "-klein" : ""}.webp?v=${BEWEGUNG_STAND}`;
 }
 
-/** URL des Vorschaubilds für Listen (Phase 3, quadratisch, 132 × 132) oder null. */
+/** URL des Vorschaubilds für Listen (quadratisch, 132 × 132) oder null. */
 export function bewegungMiniUrl(id: string | null | undefined): string | null {
   if (!hatBewegung(id)) return null;
   return `/bewegung/${bildId(id as string)}-mini.webp?v=${BEWEGUNG_STAND}`;

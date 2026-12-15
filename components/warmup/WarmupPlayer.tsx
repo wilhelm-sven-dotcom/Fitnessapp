@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/Button";
 import { Pressable } from "@/components/ui/pressable";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { EASE_OUT } from "@/lib/motion";
-import { beep, beepEnd, beepStart, primeAudio, setCueVolume as setBeepCueVolume } from "@/lib/beep";
+import { beep, primeAudio, setCueVolume as setBeepCueVolume, TON_STUFEN } from "@/lib/beep";
+import { useCountdownSignal } from "@/components/session/RestCues";
 import { hatBewegung } from "@/lib/bewegung";
 import { katalogNr, modellBild } from "@/lib/life-fitness";
 import { useOffline } from "@/lib/use-offline";
@@ -21,8 +22,7 @@ import type { WarmupDrill } from "@/lib/warmup";
 
 const SWITCH_SEC = 5;
 /** Umschaltbare Signalton-Stufen (zyklisch per Tap im Player). */
-const VOL_LEVELS = [0.5, 1, 2, 3];
-const VOL_LABEL: Record<number, string> = { 0.5: "Leise", 1: "Normal", 2: "Laut", 3: "Max" };
+const VOL_LABEL = Object.fromEntries(TON_STUFEN.map(({ value, label }) => [value, label]));
 
 function vibrate(p: number | number[]) {
   if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(p);
@@ -33,7 +33,6 @@ export function WarmupPlayer({
   voiceOn,
   onClose,
   onFinished,
-  onCountdown,
 }: {
   drills: WarmupDrill[];
   voiceOn: boolean;
@@ -41,9 +40,6 @@ export function WarmupPlayer({
   /** Reached the done screen and confirmed — a completed warm-up, unlike
    *  an early exit via „Beenden" (which stays plain onClose). */
   onFinished?: () => void;
-  /** Feuert am Anfang des Schluss-Countdowns (Drill: 5 s, Wechsel: 3 s) —
-   *  der Runner senkt darüber die Musik (Spotify-Ducking). */
-  onCountdown?: (kind: "drill" | "switch") => void;
 }) {
   const total = drills.length;
   const [index, setIndex] = useState(0);
@@ -74,11 +70,11 @@ export function WarmupPlayer({
   // Signalton-Lautstärke direkt im Player durchschalten — mit sofortigem
   // Ton-Feedback in der NEUEN Lautstärke (Modul direkt setzen, dann persistieren).
   const cycleCueVolume = () => {
-    primeAudio();
-    const i = VOL_LEVELS.indexOf(cueVol);
-    const next = VOL_LEVELS[(i + 1) % VOL_LEVELS.length];
+    const i = TON_STUFEN.findIndex(({ value }) => value === cueVol);
+    const next = TON_STUFEN[(i + 1) % TON_STUFEN.length].value;
     setBeepCueVolume(next);
     setCueVolume(next);
+    primeAudio();
     beep();
   };
 
@@ -115,25 +111,8 @@ export function WarmupPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, done]);
 
-  // Akustik: Drill — Tick in den letzten 5 s, gesprochenes „drei/zwei/eins"
-  // (Gym-Modus), Doppelton abwärts am Ende. Wechsel — Tick in den letzten
-  // 3 s, Doppelton AUFWÄRTS bei 0: die nächste Übung startet, ohne aufs
-  // Display zu schauen. Beeps bewusst ungated, nur die Stimme hängt an
-  // voiceOn. Der beepStart hängt am beobachtbaren left===0-Render der
-  // Wechsel-Phase — der Transition-Effekt unten schaltet erst danach um.
-  useEffect(() => {
-    if (paused || done) return;
-    if (phase === "drill") {
-      if (left === 5) onCountdown?.("drill");
-      if (left <= 5 && left > 0) beep();
-      if (voiceOn && left <= 3 && left >= 1) speak(["", "eins", "zwei", "drei"][left]);
-      if (left === 0) beepEnd();
-    } else {
-      if (left === 3) onCountdown?.("switch");
-      if (left <= 3 && left > 0) beep();
-      if (left === 0) beepStart();
-    }
-  }, [left, paused, done, phase, voiceOn, onCountdown]);
+  // Ein Wechsel schließt aufsteigend ab, das Übungsende absteigend.
+  useCountdownSignal(left, phase === "drill" ? "aufwaermen" : "wechsel", !paused && !done, voiceOn);
 
   // Countdown; bei 0: Drill → 5-s-Wechselpause → nächster Drill (bzw. Done).
   useEffect(() => {
@@ -145,7 +124,6 @@ export function WarmupPlayer({
           starte(SWITCH_SEC);
         } else {
           setDone(true);
-          vibrate([60, 40, 60]);
           if (voiceOn) speak("Aufwärmen fertig. Los geht's.", { interrupt: true });
         }
       } else {
@@ -300,9 +278,20 @@ export function WarmupPlayer({
         >
           {showing.modell ? (
             <figure className="mb-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={modellBild(showing.modell)} alt=""
-                className="mx-auto h-[clamp(6rem,22dvh,14rem)] w-60 max-w-full rounded-card border-dick border-rand bg-white object-contain p-2" />
+              <div className="mx-auto flex w-[min(84vw,26rem)] items-center gap-1 overflow-hidden rounded-card border-dick border-rand bg-white">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={modellBild(showing.modell)} alt={`Originalfoto · ${showing.modell.label}`}
+                  className="h-[clamp(5rem,16dvh,10rem)] min-w-0 flex-1 object-contain p-1" />
+                {showing.uebungId && hatBewegung(showing.uebungId) && (
+                  <div className="aspect-bild w-[62%] shrink-0">
+                    <BewegungsBild
+                      id={showing.uebungId}
+                      steht={paused || settings.zoetrope === false}
+                      titel={`Bewegung: ${showing.name}`}
+                    />
+                  </div>
+                )}
+              </div>
               <figcaption className="mt-2 text-sm font-bold text-muted">
                 {katalogNr(showing.modell)} · {showing.modell.label}
               </figcaption>
@@ -367,7 +356,9 @@ export function WarmupPlayer({
             {switching ? "Position wechseln — gleich weiter" : showing.cue}
           </p>
         </motion.div>
-        <p className={cn("mt-6 font-display text-readout-lg font-extrabold leading-none tabular-nums text-fg", showing.modell && "mb-auto")}>
+        <p role="timer" className={cn("mt-6 font-display text-readout-lg font-extrabold leading-none tabular-nums",
+          !paused && left <= 3 ? "rounded-card bg-sonne px-4 text-sonne-auf" : "text-fg",
+          showing.modell && "mb-auto")}>
           {left}
         </p>
       </div>

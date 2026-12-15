@@ -8,6 +8,7 @@ import { useGeraetFoto } from "@/components/geraete/GeraetBild";
 import { GeraetZeichnung } from "@/components/geraete/GeraetZeichnung";
 import { PhasenFigur } from "@/components/phasen/PhasenFigur";
 import { SetRow } from "@/components/workout/SetRow";
+import { TimedSet } from "@/components/workout/TimedSet";
 import { Button } from "@/components/ui/Button";
 import { Sticker } from "@/components/ui/Sticker";
 import { Pressable } from "@/components/ui/pressable";
@@ -114,9 +115,8 @@ export function ExerciseStage({
   const foto = useGeraetFoto(geraet);
   // Ohne eigenes Foto: das mitgelieferte Bild (kleine Datei) als Kachel.
   const bild = foto ? null : modell ? modellBild(modell) : geraetBildUrl(geraet, true);
-  // Bewegungsbild als Kachel rechts — außer ein eigenes Gerätefoto füllt die
-  // Karte (das hat Vorrang, wie bisher).
-  const bewegt = !cardio && !foto && hatBewegung(ex.id);
+  // Auch Zeitgeräte und Stationen mit eigenem Hintergrund zeigen den Ablauf.
+  const bewegt = hatBewegung(ex.id);
   const timed = ex.unit === "Sek";
 
   const activeSetIdx = sets.findIndex((s) => !s.warmup && (s.reps === "" || s.reps == null));
@@ -233,12 +233,15 @@ export function ExerciseStage({
         {/* Bewegungsbild als Kachel rechts; erledigt oder mit Figuren aus
             steht es still. */}
         {bewegt && (
-          <div
-            aria-hidden
-            className="pointer-events-none relative aspect-bild w-28 shrink-0 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
+          <Pressable
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={modell ? `Originalfoto und Bewegung für ${ex.name}` : `Bewegung für ${ex.name}`}
+            onClick={onOpenGuide}
+            className="relative aspect-bild w-28 shrink-0 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
           >
-            <BewegungsBild id={ex.id} klein steht={alleErledigt || zoetropOn === false} />
-          </div>
+            <BewegungsBild id={ex.id} klein steht={alleErledigt || cardioDone || zoetropOn === false} />
+          </Pressable>
         )}
         {/* Gerät ohne eigenes Foto: das mitgelieferte Bild als Kachel
             rechts, sonst die Zeichnung in Weiß auf Blau. */}
@@ -273,7 +276,11 @@ export function ExerciseStage({
           onClick={onOpenGuide}
           className="flex min-h-11 items-center gap-2 rounded-pill border-dick border-rand bg-surface-1 px-4 font-display text-sm font-extrabold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
         >
-          <BookOpen size={18} aria-hidden /> Anleitung
+          {modell ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="-ml-2 h-9 w-10 rounded-inner bg-white object-contain p-0.5" alt="" src={modellBild(modell)} />
+          ) : <BookOpen size={18} aria-hidden />}
+          Anleitung
         </Pressable>
         {onSwap && (
           <Pressable
@@ -319,6 +326,11 @@ export function ExerciseStage({
                 value={minuten} onChange={(e) => setMinuten(e.target.value.replace(/\D/g, ""))} />
             </label>
           )}
+          {!cardioDone && Number(minuten) > 0 && (
+            <div className="mb-3">
+              <TimedSet key={minuten} zielSek={Number(minuten) * 60} />
+            </div>
+          )}
           <Button
             variant={cardioDone ? "secondary" : "primary"}
             size="lg"
@@ -351,7 +363,7 @@ export function ExerciseStage({
                     dumbbellCount={kurzhantelAnzahl(ex)}
                     state={state}
                     ghostWeight={s.warmup ? undefined : ghostWeight}
-                    ghostReps={s.warmup ? undefined : ghostReps}
+                    ghostReps={s.warmup && !timed ? undefined : ghostReps}
                     weightStep={weightStep}
                     alignWeightToStep={activeGym?.nurLifeFitness && !istHantelUebung(ex)}
                     zielLabel={zielLabel}

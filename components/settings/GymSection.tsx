@@ -1,7 +1,10 @@
 "use client";
 
-import { Volume2 } from "lucide-react";
-import { beepStart, primeAudio } from "@/lib/beep";
+import { Square, Volume2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { primeAudio, setCueVolume as setBeepCueVolume, stoppeToene, TON_STUFEN } from "@/lib/beep";
+import { useCountdown } from "@/lib/use-countdown";
+import { useCountdownSignal } from "@/components/session/RestCues";
 import { Button } from "@/components/ui/Button";
 import { Kicker } from "@/components/ui/Kicker";
 import { Segment } from "@/components/ui/Segment";
@@ -14,6 +17,7 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 export function GymSection() {
   const {
     settings,
+    spotify,
     nurStudio,
     has,
     disabledExercises,
@@ -22,6 +26,20 @@ export function GymSection() {
     setBikeWarmup,
     setKeepAwake,
   } = useTraining();
+  const [probeBis, setProbeBis] = useState<number | null>(null);
+  const [tonFehlt, setTonFehlt] = useState(false);
+  const stufe = settings.cueVolume ?? 1;
+  const rest = useCountdown(probeBis);
+  useCountdownSignal(rest, "probe", probeBis != null, !!settings.voiceCues);
+
+  useEffect(() => {
+    if (probeBis == null) return;
+    const timer = window.setTimeout(() => setProbeBis(null), probeBis - Date.now() + 850);
+    return () => {
+      window.clearTimeout(timer);
+      stoppeToene();
+    };
+  }, [probeBis]);
 
   return (
     <section className="mb-4 rounded-card border-dick border-rand bg-surface-1 p-5">
@@ -33,7 +51,7 @@ export function GymSection() {
           checked={!!settings.voiceCues}
           onChange={setVoiceCues}
           label="Sprach-Ansagen"
-          hint="Sagt den Pausen-Countdown und neue Rekorde an — freihändig im Gym. Browser muss Sprachausgabe unterstützen."
+          hint="Zählt die letzten drei Sekunden mit und sagt neue Rekorde an. Benötigt Sprachausgabe im Browser."
         />
         {nurStudio && (!has("bike") || disabledExercises.includes("block_bike")) ? (
           <p className="text-sm text-muted">
@@ -56,34 +74,54 @@ export function GymSection() {
           hint="Der Bildschirm bleibt wach, solange die App offen ist — kein Sperrbildschirm im Gym, auch zwischen den Übungen."
         />
         <div>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-fg">Signalton-Lautstärke</p>
             <Button
               variant="secondary"
+              disabled={!stufe}
               onClick={() => {
-                primeAudio();
-                beepStart();
+                if (probeBis != null) {
+                  setProbeBis(null);
+                  return;
+                }
+                setBeepCueVolume(stufe);
+                const ok = primeAudio();
+                setTonFehlt(!ok);
+                if (ok) setProbeBis(Date.now() + 4000);
               }}
               className="px-3 py-1.5 text-xs"
             >
-              <Volume2 size={14} />
-              Probehören
+              {probeBis == null ? (
+                <><Volume2 size={14} aria-hidden /> Probehören</>
+              ) : (
+                <><Square size={14} aria-hidden /> Stopp <span role="timer">{rest > 3 ? "" : rest || "Ende"}</span></>
+              )}
             </Button>
           </div>
           <p className="mb-2 mt-0.5 text-xs leading-relaxed text-muted">
-            Countdown-Töne im Aufwärmen und beim Sprungtest — lauter stellen, wenn nebenbei Musik läuft.
+            Drei ansteigende Doppeltöne kündigen das Ende einer Übung oder Pause an.
+            Zum Schluss hörst du drei fallende Töne. Mit Kopfhörern bitte leise starten.
           </p>
           <Segment
             label="Signalton-Lautstärke"
-            options={[
-              { value: 0.5, label: "Leise" },
-              { value: 1, label: "Normal" },
-              { value: 2, label: "Laut" },
-              { value: 3, label: "Max" },
-            ]}
-            value={settings.cueVolume ?? 1}
-            onChange={setCueVolume}
+            className="[&_button]:px-0.5 [&_button]:text-xs"
+            options={TON_STUFEN}
+            value={stufe}
+            onChange={(v) => {
+              setProbeBis(null);
+              setBeepCueVolume(v);
+              setCueVolume(v);
+            }}
           />
+          <p role="status" className="mt-2 text-xs leading-relaxed text-muted">
+            {!stufe
+              ? "Töne und Ansagen sind aus."
+              : tonFehlt
+                ? "Dein Browser konnte den Ton nicht starten."
+                : spotify.configured
+                  ? "Die Töne funktionieren auch ohne Spotify-Verbindung. Unter Dienste kannst du die Musik beim Countdown kurz absenken lassen."
+                  : "Die Töne funktionieren auch ohne Spotify-Verbindung. Bei lauter Musik probiere die Stufe „Laut“."}
+          </p>
         </div>
       </div>
     </section>

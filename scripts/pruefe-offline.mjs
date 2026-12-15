@@ -251,6 +251,7 @@ try {
   // Bilder kommen ohne Netz aus dem Cache, auch mit Versions-Anhang (`?v=`).
   const bildOffline = await page.evaluate(async () => {
     const urls = ["/bewegung/goblet-klein.webp?v=1", "/bewegung/march_high.webp?v=1", "/momente/rekord.webp?v=1",
+      "/bewegung/seated_leg_curl.webp?v=1", "/bewegung/block_c_lauf-klein.webp?v=1", "/geraete/life-fitness/ss-slc.webp",
       "/geraete/m_beinpresse-klein.webp?v=1", "/geraete/life-fitness/ss-lp.webp"];
     const r = await Promise.all(urls.map((u) => fetch(u).then((x) => x.ok, () => false)));
     return r.every(Boolean);

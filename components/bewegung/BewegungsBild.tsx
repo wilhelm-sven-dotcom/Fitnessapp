@@ -1,11 +1,11 @@
 "use client";
 
-import { bewegungUrl, imKreis } from "@/lib/bewegung";
+import { bewegungUrl, bildanzahl, imKreis, phasenPosition } from "@/lib/bewegung";
 import { cn } from "@/lib/utils";
 
 /**
- * Eine Übung als Bewegung: vier Phasen aus EINER Datei, hart nacheinander in
- * der Folge 1-2-3-4-3-2, Kreisbewegungen (Kurbel, Hüfte, Arme) 1-2-3-4 (CSS
+ * Eine Übung aus einer Bildfolge mit vier manuellen Haltepunkten.
+ * Bei Wiederholungen hin und zurück, bei Kreisbewegungen nur vorwärts (CSS
  * `.bewegung` und `.bewegung-kreis` in globals.css, kein JS-Timer). Eine
  * Datei statt vier, damit beim Phasenwechsel nichts nachlädt und nichts
  * flackert.
@@ -19,6 +19,7 @@ export function BewegungsBild({
   id,
   klein,
   steht,
+  manuellGestartet,
   phase,
   titel,
   className,
@@ -29,6 +30,8 @@ export function BewegungsBild({
   klein?: boolean;
   /** Nicht bewegen, Phase 1 zeigen. */
   steht?: boolean;
+  /** Auch bei reduzierter Bewegung nur nach ausdrücklichem Antippen starten. */
+  manuellGestartet?: boolean;
   /** Für die manuelle Einzelbildansicht, 0 bis 3. */
   phase?: number;
   /** Text für Screenreader; ohne Titel ist das Bild Schmuck. */
@@ -37,20 +40,25 @@ export function BewegungsBild({
 }) {
   const url = bewegungUrl(id, klein);
   if (!url) return null;
+  const anzahl = bildanzahl(id);
   return (
     <div
       role={titel ? "img" : undefined}
       aria-label={titel}
       aria-hidden={titel ? undefined : true}
+      data-phasen={anzahl}
       className={cn(
         "bewegung h-full w-full",
         imKreis(id) && "bewegung-kreis",
+        anzahl > 4 && "bewegung-fein",
+        manuellGestartet && "bewegung-auf-wunsch",
         (steht || phase != null) && "bewegung-steht",
         className,
       )}
       style={{
         backgroundImage: `url("${url}")`,
-        backgroundPosition: phase == null ? undefined : `${phase * 100 / 3}% 0`,
+        backgroundSize: `${anzahl * 100}% 100%`,
+        backgroundPosition: phase == null ? undefined : `${phasenPosition(id, phase) * 100}% 0`,
       }}
     />
   );

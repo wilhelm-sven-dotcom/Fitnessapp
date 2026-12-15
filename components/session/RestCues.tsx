@@ -1,57 +1,76 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { beep, beepEnd } from "@/lib/beep";
+import { createContext, useContext, useEffect, useRef } from "react";
+import { beep, beepEnd, beepStart, getCueVolume, tonBereit } from "@/lib/beep";
+import { absenkDauer, countdownSchritt, type CountdownArt } from "@/lib/countdown";
+import { success } from "@/lib/haptics";
 import { useCountdown } from "@/lib/use-countdown";
-import { speak } from "@/lib/voice";
+import { isSpeechSupported, speak } from "@/lib/voice";
 
-/**
- * Die hörbare Seite der Satzpause: Tick in den letzten 3 s, Doppelton bei 0,
- * auf Wunsch Ansagen. iOS kennt kein `navigator.vibrate` — Audio ist dort das
- * einzige Ende-Signal. Beeps bewusst ungated (cueVolume regelt die
- * Lautstärke), nur die Stimme hängt an `voice`.
- *
- * Eigene Komponente ohne Ausgabe, damit der Sekundentakt NUR hier (und in der
- * Anzeige) rendert und nicht die ganze Trainingsseite. Die Töne hängen an der
- * Restzeit aus der Uhr: Springt sie nach einer Sperre mehrere Sekunden, gibt
- * es keine nachgeholten Ticks, nur einmal das Ende.
- */
-export function RestCues({
-  endsAt,
-  voice,
-  duckFor,
-}: {
-  endsAt: number;
-  voice: boolean;
-  /** Musik für `ms` leiser, damit Endton und Ansage durchkommen. */
-  duckFor: (ms: number) => void;
-}) {
-  const left = useCountdown(endsAt);
+/** Der gesamte Runner nutzt nur eine Spotify-Verbindung. Ohne diese
+ *  Verbindung funktioniert dieselbe Tonfolge vollständig lokal. */
+export const CountdownMusik = createContext<((ms: number) => void) | null>(null);
+
+export function useCountdownSignal(
+  rest: number,
+  art: CountdownArt,
+  aktiv: boolean,
+  stimme: boolean,
+) {
+  const musik = useContext(CountdownMusik);
   const vorher = useRef<number | null>(null);
+  const leiser = useRef(false);
 
   useEffect(() => {
     const war = vorher.current;
-    vorher.current = left;
-    // Erster Stand (Start oder Wiederaufnahme): nichts ansagen.
-    if (war == null || war === left) return;
-    if (left <= 0) {
-      if (war > 0) {
-        beepEnd();
-        if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(200);
-        if (voice) speak("Pause vorbei. Auf geht's.", { interrupt: true });
-      }
-      return;
+    vorher.current = aktiv ? rest : null;
+    const an = getCueVolume() > 0;
+    if (leiser.current && (!aktiv || !an || rest > 5)) {
+      musik?.(0);
+      leiser.current = false;
     }
-    // Nur der normale Sekundenschritt tickt — nach einem Sprung (Sperre,
-    // ±15 s) wären die Ticks zu spät oder falsch.
-    if (war - left !== 1) return;
-    if (left === 5) duckFor(7000);
-    if (left <= 3) beep();
-    if (voice) {
-      if (left === 10) speak("Noch zehn Sekunden");
-      else if (left <= 3) speak(["", "eins", "zwei", "drei"][left]);
+    if (!aktiv) return;
+    const ms = absenkDauer(war, rest, art);
+    if (
+      an &&
+      musik &&
+      ms > 0 &&
+      (tonBereit() || (stimme && art !== "wechsel" && isSpeechSupported()))
+    ) {
+      musik(ms);
+      leiser.current = true;
     }
-  }, [left, voice, duckFor]);
+    const signal = countdownSchritt(war, rest, art);
+    if (signal === "start" || signal === "ende") {
+      // Das Ende soll hörbar bleiben. Der Musik-Timer stellt nach dem
+      // Schlussklang selbst zurück, auch wenn direkt der nächste Drill folgt.
+      leiser.current = false;
+      if (art !== "probe") success();
+      if (!an) return;
+      if (signal === "start") beepStart();
+      else beepEnd();
+      if (stimme && art === "pause") speak("Pause vorbei.", { interrupt: true });
+      if (stimme && art === "uebung") speak("Zeit erreicht.", { interrupt: true });
+    } else if (signal === "tick" && an) {
+      beep(rest);
+      if (stimme && art !== "wechsel")
+        speak(["", "eins", "zwei", "drei"][rest], { interrupt: true });
+    } else if (signal === "zehn" && stimme && an) {
+      speak("Noch zehn Sekunden", { interrupt: true });
+    }
+  }, [rest, art, aktiv, stimme, musik]);
 
+  useEffect(
+    () => () => {
+      if (leiser.current) musik?.(0);
+    },
+    [musik],
+  );
+}
+
+/** Eigene Komponente, damit die Sekundenticks nicht die ganze Einheit rendern. */
+export function RestCues({ endsAt, voice }: { endsAt: number; voice: boolean }) {
+  const left = useCountdown(endsAt);
+  useCountdownSignal(left, "pause", true, voice);
   return null;
 }

@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { describe, test } from "node:test";
+import sharp from "sharp";
 import {
   BEWEGUNGEN,
   GLEICHE_BEWEGUNGEN,
@@ -14,10 +15,14 @@ import {
   MUSTER_BILD,
   bewegungMiniUrl,
   bewegungUrl,
+  bildanzahl,
+  phasenPosition,
   hatBewegung,
   imKreis,
 } from "@/lib/bewegung";
 import { LIB, MASCHINEN_KEYS } from "@/lib/exercises";
+import { FEINE_BEWEGUNGEN } from "@/lib/bewegungsphasen";
+import { LIFE_FITNESS, modellBild, modelleFuer } from "@/lib/life-fitness";
 import { geraetBildUrl } from "@/lib/geraete";
 import { momentUrl, type Moment } from "@/lib/momente";
 import { WARMUP_CATALOG } from "@/lib/warmup";
@@ -28,6 +33,30 @@ const datei = (url: string) => `public${url.split("?")[0]}`;
 describe("Bewegungsbilder", () => {
   const uebungen = new Set(LIB.map((e) => e.id));
   const drills = new Set(WARMUP_CATALOG.map((d) => d.id));
+
+  test("alle Übungen und alle Life-Fitness-Modelle haben einen Bewegungsablauf", () => {
+    for (const id of uebungen) assert.ok(hatBewegung(id), id);
+    for (const m of LIFE_FITNESS) {
+      assert.ok(existsSync(datei(modellBild(m))), m.key);
+      const passend = LIB.filter(e => modelleFuer(e, [m.key]).length);
+      assert.ok(passend.length && passend.every(e => hatBewegung(e.id)), m.label);
+    }
+  });
+
+  test("die Haltepunkte treffen ganze Bilder der neuen Kraft- und Ausdauerabläufe", async () => {
+    for (const id of FEINE_BEWEGUNGEN) {
+      const n = bildanzahl(id);
+      assert.equal(n, imKreis(id) ? 16 : 13, id);
+      for (const klein of [false, true]) {
+        const { width, height } = await sharp(datei(bewegungUrl(id, klein)!)).metadata();
+        assert.equal(width, height * 1.5 * n, id);
+        assert.ok(width <= 8192);
+      }
+      for (let i=0; i<4; i++) {
+        assert.equal((n-1)*phasenPosition(id, i), i*4, id);
+      }
+    }
+  });
 
   test("jede eingetragene Bewegung hat beide Dateien", () => {
     assert.ok(BEWEGUNGEN.length >= 50, `${BEWEGUNGEN.length} Bewegungen`);

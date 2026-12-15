@@ -1,13 +1,27 @@
 # Bewegungsbilder
 
-Je Übung bzw. Aufwärmübung eine Datei mit vier Phasen nebeneinander: Start,
-zwei Zwischenschritte, Umkehrpunkt. Die App spielt sie hart in der Folge
+Pro Übung bzw. Aufwärmübung gibt es eine Bildfolge. Die älteren Dateien
+enthalten vier Phasen nebeneinander. Die App spielt sie in der Folge
 1-2-3-4-3-2 ab (`components/bewegung/BewegungsBild.tsx`, CSS `.bewegung` in
 `app/globals.css`). Kreisbewegungen (Kurbel, Hüfte, Arme) laufen 1-2-3-4 durch,
 sonst liefe die Kurbel rückwärts; sie stehen in `IM_KREIS` (`lib/bewegung.ts`).
-Übungen ohne Bild zeigen weiter die Phasenfigur.
+Eigene Übungen ohne Bild zeigen weiter die Phasenfigur.
 
-## Dateien
+## Gezeichnete Abläufe
+
+Die 47 Ergänzungen in `scripts/figuren/` beschreiben die Sportler und die
+beweglichen Teile im Gerät über Gelenke und Kontaktpunkte. Kraftübungen
+haben 13 Bilder für Hin- und Rückweg. Zyklische Bewegungen haben 16 Bilder
+und laufen vorwärts. In der Anleitung halten die vier Tasten jeweils bei
+Bild 1, 5, 9 oder 13 an. Das Modellfoto wird separat geladen.
+
+Mit `node scripts/figuren/probe.mjs beine` erhältst du eine Vorschau in
+`/tmp/beine.png`. Mit `node scripts/figuren/erzeugen.mjs` entstehen die
+WebP-Dateien und `lib/bewegungsphasen.ts` neu. Die Bildbreite je Phase
+beträgt 504 oder 252 Pixel. Dadurch bleiben auch 16 Phasen unter 8192 Pixeln.
+Die Tests in `tests/bilder.test.ts` prüfen die Vollständigkeit und Bildmaße.
+
+## Dateien der älteren Viererfolgen
 
 - `<id>.webp`: vier Phasen je 720 × 480 (Übungsdetail, Aufwärmen)
 - `<id>-klein.webp`: vier Phasen je 360 × 240 (Kachel auf der Trainingskarte)

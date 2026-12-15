@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { LIB, STUDIO_EQUIP } from "@/lib/exercises";
+import { hatBewegung } from "@/lib/bewegung";
 import { hasFuer } from "@/lib/orte";
 import type { PlannedExercise } from "@/lib/session-model";
 import type { EquipKey } from "@/lib/types";
@@ -24,6 +25,7 @@ describe("Aufwärmen im Studiomodus", () => {
       const drills = studio(["lf:ss-lp", key], items, { bike: true });
       assert.equal(drills.length, 1);
       assert.equal(drills[0].modell?.key, key);
+      assert.ok(hatBewegung(drills[0].uebungId));
       assert.deepEqual(drills[0].equipment, [key]);
       assert.equal(drills[0].phase, "raise");
       assert.equal(drills[0].durationSec, 180);
@@ -46,6 +48,7 @@ describe("Aufwärmen im Studiomodus", () => {
     const equip: EquipKey[] = ["lf:pwr-row", "lf:ss-be", "lf:ss-lp"];
     const [erster] = studio(equip, items, { bike: true, backSafe: true });
     assert.equal(erster.modell?.key, "lf:ss-lp");
+    assert.equal(erster.uebungId, "leg_press");
     assert.equal(erster.phase, "activate");
     assert.equal(erster.durationSec, 60);
     const [ersatz] = studio(equip, items, { injuries: ["rücken", "knie"] });

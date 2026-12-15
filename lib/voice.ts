@@ -16,7 +16,7 @@ export function isSpeechSupported(): boolean {
 
 /** Speak a short German phrase. `interrupt` cancels anything still queued. */
 export function speak(text: string, opts: { interrupt?: boolean } = {}): void {
-  if (!isSpeechSupported()) return;
+  if (!isSpeechSupported() || getCueVolume() === 0) return;
   try {
     const synth = window.speechSynthesis;
     if (opts.interrupt) synth.cancel();

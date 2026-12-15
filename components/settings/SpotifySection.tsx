@@ -53,10 +53,10 @@ export function SpotifySection() {
           {/* Gehört zu Spotify, nicht zum Gym-Modus: ohne Verbindung gibt es
               nichts abzusenken. */}
           <Toggle
-            checked={settings.duckSpotify !== false}
+            checked={settings.duckSpotify === true}
             onChange={setDuckSpotify}
             label="Musik leiser bei Countdown"
-            hint="Senkt Spotify in den letzten Sekunden kurz ab und stellt danach zurück — braucht Premium und ein aktives Gerät."
+            hint="Senkt Spotify bei laufender Musik kurz ab und stellt danach die Lautstärke wieder her. Deine eigenen Änderungen bleiben erhalten. Benötigt Premium und ein steuerbares Gerät."
           />
           <Button variant="secondary" onClick={() => void spotify.disconnect()} aria-label="Spotify trennen">
             <LogOut size={16} aria-hidden /> Trennen

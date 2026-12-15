@@ -8,7 +8,7 @@ import { FinishFlow } from "@/components/session/FinishFlow";
 import { OverviewSheet } from "@/components/session/OverviewSheet";
 import { ProgressHeader } from "@/components/session/ProgressHeader";
 import { DockSlotContext } from "@/components/session/DockSlot";
-import { RestCues } from "@/components/session/RestCues";
+import { CountdownMusik, RestCues } from "@/components/session/RestCues";
 import { RestPanel } from "@/components/session/RestPanel";
 import { SupersatzStart, SupersatzStatus } from "@/components/session/SupersatzPanel";
 import { SessionEditSheet } from "@/components/home/SessionEditSheet";
@@ -308,6 +308,8 @@ export function SessionRunner() {
 
   /** Frisch starten: Tagesform-Skalierung einfrieren, Sätze vorbelegen. */
   const begin = (readiness?: Readiness, spare?: boolean) => {
+    // Beim Bestätigen des Check-ins auch auf Touchgeräten direkt freigeben.
+    primeAudio();
     const amOrt = todaySession && activeGym?.nurLifeFitness
       ? modellPlan(todaySession, activeGym, disabledExercises) : todaySession;
     const base = amOrt && schoneMuskeln(amOrt, allLib, geschont);
@@ -447,13 +449,9 @@ export function SessionRunner() {
 
   // Display-Wachhalten läuft jetzt app-weit in der AppShell (settings.keepAwake).
 
-  // Spotify beim Countdown kurz leiser (Pause + Aufwärmen) — inert ohne
-  // Verbindung; Restore übernimmt der Hook (Timer/Unmount).
-  const { duckFor } = useSpotifyDuck(settings.duckSpotify !== false);
-  const onWarmupCountdown = useCallback(
-    (kind: "drill" | "switch") => duckFor(kind === "drill" ? 7000 : 5000),
-    [duckFor],
-  );
+  // Spotify beim Countdown nur auf Wunsch kurz leiser (Pause, Aufwärmen,
+  // Halteübungen und Ausdauer). Der Hook stellt die Lautstärke wieder her.
+  const { duckFor } = useSpotifyDuck(settings.duckSpotify === true && settings.cueVolume !== 0);
 
   // Aufwärm-Drills: deterministisch je (Einheit, Tag) — Seed aus startedAt,
   // damit Reload und Re-Render exakt dieselbe Liste sehen (Rotation ohne
@@ -519,7 +517,7 @@ export function SessionRunner() {
   }, []);
 
   // Pausen-Countdown: hörbar ohne Blick aufs Display (Tick in den letzten
-  // 3 s, Doppelton bei 0) — siehe RestCues im Dock. Kein Auto-Unmount: das
+  // 3 s, fallender Dreiklang bei 0) — siehe RestCues im Dock. Kein Auto-Unmount: das
   // Dock bleibt als „Pause vorbei" stehen, bis der Nutzer weitermacht (+15 s
   // startet neu, Weiter räumt weg).
 
@@ -1014,17 +1012,18 @@ export function SessionRunner() {
       );
     }
     return (
-      <WarmupPlayer
-        key={drills[0].id}
-        drills={drills}
-        voiceOn={!!settings.voiceCues}
-        onCountdown={onWarmupCountdown}
-        onClose={toExercise}
-        onFinished={() => {
-          success();
-          toExercise();
-        }}
-      />
+      <CountdownMusik.Provider value={duckFor}>
+        <WarmupPlayer
+          key={drills[0].id}
+          drills={drills}
+          voiceOn={!!settings.voiceCues}
+          onClose={toExercise}
+          onFinished={() => {
+            success();
+            toExercise();
+          }}
+        />
+      </CountdownMusik.Provider>
     );
   }
 
@@ -1110,6 +1109,7 @@ export function SessionRunner() {
   const restMark = "var(--accent)";
 
   return (
+    <CountdownMusik.Provider value={duckFor}>
     <DockSlotContext.Provider value={rest ? null : slotEl}>
     {/* Der Inhalt bekommt so viel Auslauf, wie das Dock GEMESSEN hoch ist —
         ein fester Abstand lag daneben, sobald das Dock wuchs (Bewertung,
@@ -1270,7 +1270,6 @@ export function SessionRunner() {
             key={`${rest.itemId}:${rest.setIdx}`}
             endsAt={rest.endsAt}
             voice={!!settings.voiceCues}
-            duckFor={duckFor}
           />
         )}
         {rest ? (
@@ -1377,5 +1376,6 @@ export function SessionRunner() {
       </Sheet>
     </div>
     </DockSlotContext.Provider>
+    </CountdownMusik.Provider>
   );
 }

@@ -102,7 +102,8 @@ export function RestPanel({
             <motion.p
               animate={over && !reduce ? { scale: [1, 1.04, 1] } : undefined}
               transition={{ duration: 0.2, ease: "easeOut" }}
-              className="mt-1 origin-left font-display text-readout font-extrabold leading-none tabular-nums text-fg"
+              className={cn("mt-1 origin-left font-display text-readout font-extrabold leading-none tabular-nums",
+                left <= 3 ? "rounded-inner bg-sonne px-2 text-sonne-auf" : "text-fg")}
               aria-hidden
             >
               {over ? "Los" : fmtClock(left)}

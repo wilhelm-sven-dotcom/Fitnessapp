@@ -368,11 +368,27 @@ body {
   animation-name: bewegung-kreis;
   animation-duration: 1.6s;
 }
-.bewegung-steht {
+/* Je ein ganzer Bildschritt. Am Bewegungsende kurz halten. Für zyklische
+   Abläufe landet der letzte sichtbare Schritt genau bei Bild 16. */
+@keyframes geraete-wiederholung {
+  0%, 9% { background-position: 0% 0; }
+  91%, 100% { background-position: 100% 0; }
+}
+@keyframes geraete-runde {
+  from { background-position: 0% 0; }
+  to { background-position: 106.666667% 0; }
+}
+.bewegung-fein {
+  animation: geraete-wiederholung 1.45s steps(12, end) infinite alternate;
+}
+.bewegung-fein.bewegung-kreis {
+  animation: geraete-runde 1.8s steps(16, end) infinite;
+}
+.bewegung.bewegung-steht {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bewegung {
+  .bewegung:not(.bewegung-auf-wunsch) {
     animation: none;
   }
 }

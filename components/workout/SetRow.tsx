@@ -305,7 +305,7 @@ export function SetRow({
         </motion.p>
       )}
       {timed ? (
-        <TimedSet value={set.reps} onChange={(val) => onReps(set.reps, val)} />
+        <TimedSet value={set.reps} zielSek={Number(ghostReps)} onChange={(val) => onReps(set.reps, val)} />
       ) : (
         <div className="grid grid-cols-2 gap-2.5">
           {/* Gewicht: ± in weightStep-Schritten — Tastatur nur bei direktem

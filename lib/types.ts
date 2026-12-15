@@ -253,7 +253,7 @@ export interface AppSettings {
   lastExamDate?: string;
   /** Speak rest-timer countdown and PR cues aloud (Gym-Modus, hands-free). */
   voiceCues?: boolean;
-  /** Lautstärke der Signaltöne (Countdown/Ende) als Multiplikator 0.5–3;
+  /** Lautstärke der Signaltöne (Countdown/Ende) als Multiplikator 0–3;
    *  1 = Standard. Lauter stellen, wenn nebenbei Musik läuft. Default 1. */
   cueVolume?: number;
   /** Darstellung: „Archiv" (light, Default) · „Atelier" (dark) · Auto. */
@@ -300,7 +300,7 @@ export interface AppSettings {
   coachMotivation?: boolean;
   /** Keep the screen awake while a session is running (Screen Wake Lock, default on). */
   keepAwake?: boolean;
-  /** Spotify beim Countdown kurz leiser (default an; braucht Premium + aktives Gerät). */
+  /** Spotify nur auf Wunsch beim Countdown kurz leiser. Braucht Premium und ein aktives Gerät. */
   duckSpotify?: boolean;
   /** ATLAS plant die Woche per Claude-KI (default an; greift nur mit Server-Key). */
   aiPlanning?: boolean;

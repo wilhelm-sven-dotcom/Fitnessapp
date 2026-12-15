@@ -77,13 +77,13 @@ Muskeln (Wochenarbeit in vier Blaustufen).
 
 ## Weitere Features
 
-- **Bewegungsbilder** — 22 Studio-Übungen, alle Aufwärmübungen (24)
-  und 88 der 93 freien Übungen zeigen eine Illustration mit Person, die in vier
-  Phasen die Bewegung vormacht: groß im Übungsdetail und beim Aufwärmen, als
-  Kachel auf der Trainingskarte, als kleines Vorschaubild in den Listen (Heute,
-  Katalog). Weitere Übungen zeigen ein Gerätefoto oder die Phasenfigur
-  (`public/bewegung/README.md`, Prompt für die übrigen:
-  `docs/bewegungsbilder-prompt-zuhause.md`).
+- **Bewegungsbilder** — Alle 157 mitgelieferten Übungen und 24 Aufwärmübungen
+  zeigen einen Bewegungsablauf. Bei Life Fitness siehst du das Originalfoto
+  mit Modellnummer und eine Illustration der Ausführung. Das Foto lässt sich
+  vergrößern. Bei mehreren passenden Geräten blätterst du mit dem Pfeil durch
+  die Modelle. Die Animation gilt je Übung. Die vier Haltepunkte, Pause
+  und Wiedergabe funktionieren auch mit reduzierter Bewegung und offline.
+  Siehe `public/bewegung/README.md`.
 - **Steigerung** — doppelte Progression: Gewicht hoch, sobald alle Sätze die
   obere Wiederholungsgrenze schaffen und mindestens 1 in Reserve bleibt (oder
   bei 3 in Reserve). Entlastungs- und Test-Einheiten sind kein Ausgangswert.
@@ -96,7 +96,14 @@ Muskeln (Wochenarbeit in vier Blaustufen).
   geführtes Aufwärm-Programm.
 - **Satzpause** — Grundübungen 2:00, sonst 1:30; läuft aus der Uhr und stimmt
   auch nach Sperre oder Neuladen.
-- **Gym-Modus** — Sprach-Ansagen, Wake-Lock, Spotify-Now-Playing.
+- **Gym-Modus** — Unter **Einstellungen → Training** kannst du die
+  Lautstärke wählen und den Countdown probehören. Drei ansteigende
+  Doppeltöne kündigen das Ende von Pause, Haltezeit und Ausdauer an.
+  Drei fallende Töne markieren das Ziel. Einträge bestätigst du selbst.
+  Optional lässt sich unter **Dienste → Spotify** die Musik für den
+  Countdown absenken. Premium und ein steuerbares Gerät sind erforderlich.
+  Nach eigenen Änderungen oder einem Gerätewechsel hebt die App den Pegel
+  nicht an. Netzverlust oder Abbruch können die Wiederherstellung verhindern.
 - **Gewichtsstufe je Ort** — zuhause 1,25 kg, im Studio 5 kg: Vorschläge und
   die Plus-Minus-Tasten runden auf die Stufe des heutigen Orts.
 - **ATLAS-Server-API** (`/api/atlas/*`) — session (Plan), set (Reaktion auf
@@ -222,6 +229,7 @@ npm test         # Unit-Tests der Trainingslogik (tests/, node:test über tsx)
 npm run smoke    # End-to-End-Smoke gegen den Build (ohne API-Key = Fallback-Pfade)
 npm run pruefe:training   # misst im Fokus-Modus, was Strings nicht hergeben
 npm run pruefe:trainer    # Wochenziel, Erholung, Plateau, Supersatz und Monatscheck
+npm run pruefe:geraete    # Modellfotos, Bewegung, Zeitgerät, Pause und Web Audio
 npm run pruefe:zeit       # zählt ATLAS-Anfragen beim Umstellen der Trainingszeit
 npm run pruefe:ort        # Ortswahl Zuhause/Studio: Frage, Umschalten, Geräte
 npm run pruefe:offline    # ohne Netz: Seiten, Training, Neuladen, Update wartet im Training
@@ -229,7 +237,7 @@ npm run pruefe:daten      # Speichern, liegengebliebene Einheit, Löschen, Expor
 npm run pruefe:atlas      # ATLAS-Routen gegen eine nachgestellte Schnittstelle (kein Schlüssel nötig)
 npm run pruefe:bedienung  # jedes Bedienelement benannt und mindestens 44 px, Meldungen, Offline, Gewichtsstufe je Ort
 npm run tempo             # Rechenzeit mit 150 Einheiten im Verlauf, mit Grenzen
-npm run pruefe            # alle Prüfungen nacheinander (Ports 3199, 3198, 3197 und 3272)
+npm run pruefe            # alle Prüfungen nacheinander (Ports 3199, 3198, 3197, 3272 und 3281)
 npm run fotos -- --klein  # Bildschirmfotos nach .fotos/, mit --klein auch 375 × 667
 npm run messen            # wo Start-, Satz- und ATLAS-Eingabe liegen (JSON)
 npm run kontrast          # WCAG-Kontrast der Farb-Tokens, hell und dunkel

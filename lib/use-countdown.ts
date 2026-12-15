@@ -13,10 +13,13 @@ const rest = (endsAt: number | null) =>
  * (Timer schlafen dort) — beim Zurückkommen wird sofort nachgerechnet.
  */
 export function useCountdown(endsAt: number | null): number {
-  const [left, setLeft] = useState(() => rest(endsAt));
+  const [snapshot, setSnapshot] = useState(() => ({ endsAt, left: rest(endsAt) }));
 
   useEffect(() => {
-    const tick = () => setLeft(rest(endsAt));
+    const tick = () => {
+      const left = rest(endsAt);
+      setSnapshot((s) => (s.endsAt === endsAt && s.left === left ? s : { endsAt, left }));
+    };
     tick();
     if (endsAt == null) return;
     // 4 Hz: die Anzeige springt höchstens 250 ms nach der echten Sekunde um;
@@ -33,5 +36,6 @@ export function useCountdown(endsAt: number | null): number {
     };
   }, [endsAt]);
 
-  return left;
+  // Beim Start oder Verlängern nie den alten Wert (insbesondere 0) melden.
+  return snapshot.endsAt === endsAt ? snapshot.left : rest(endsAt);
 }
