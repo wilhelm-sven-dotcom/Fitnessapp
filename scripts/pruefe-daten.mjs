@@ -295,10 +295,19 @@ try {
       if (anfragen === 1) await p.getByLabel("Zeitbudget 45 Minuten").click({ timeout: 15000 });
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(antwort) });
     });
-    await p.goto(BASE + "/", { waitUntil: "networkidle" });
-    await p.waitForTimeout(800);
+    // Bei langsamer Hydrierung ist das Netz bereits vor dem ersten Abgleich
+    // kurz ruhig. Erst nach der simulierten Antwort den Zustand auslesen.
+    await Promise.all([
+      p.waitForResponse("**/api/strava"),
+      p.goto(BASE + "/", { waitUntil: "domcontentloaded" }),
+    ]);
+    await p.waitForFunction((ok) => {
+      const st = JSON.parse(localStorage.getItem("wilhelm-training-settings") || "{}");
+      return ok ? st.strava?.accessToken === "a2" : st.strava?.reauth === true;
+    }, antwort.ok);
     const st = JSON.parse(await p.evaluate(() => localStorage.getItem("wilhelm-training-settings")));
     await p.reload({ waitUntil: "networkidle" });
+    await p.getByLabel("Zeitbudget 45 Minuten").waitFor();
     await p.waitForTimeout(500);
     const nachNeuladen = anfragen;
     await c.close();

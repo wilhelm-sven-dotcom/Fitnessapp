@@ -1,5 +1,6 @@
 import { cardioAdvice } from "@/lib/cardio-advice";
 import type { FatigueState } from "@/lib/fatigue";
+import { datumsformat } from "@/lib/format";
 import { ENTLASTUNG_PROZENT, type PhaseState } from "@/lib/periodization";
 import { hoursSince, lastRide, weeklyCardio } from "@/lib/cardio";
 import { intensityLabel, kmLabel, sportLabel } from "@/lib/cardio-sport";
@@ -24,12 +25,7 @@ const BACK_DE: Record<TrafficLight, string> = {
 };
 const STATUS_DE = { under: "unter Ziel", in: "im Ziel", over: "über Ziel" } as const;
 
-function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-  });
-}
+const fmtDate = datumsformat({ day: "2-digit", month: "2-digit" });
 
 /** Die tatsächlich geplante nächste Einheit — exakt das, was der Athlet beim
  *  Trainingsstart sieht (inkl. KI-Wochenplan, Zeitbudget, Readiness). */

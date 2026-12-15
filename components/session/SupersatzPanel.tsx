@@ -15,7 +15,7 @@ export function SupersatzStart({
   onBereit,
   onTrennen,
 }: {
-  uebungen: { ex: Exercise; sets: SetEntry[] }[];
+  uebungen: { ex: Exercise; sets: SetEntry[]; onBesetzt?: () => void }[];
   onBereit: () => void;
   onTrennen: () => void;
 }) {
@@ -33,7 +33,7 @@ export function SupersatzStart({
           einzeln trainieren.
         </p>
       </div>
-      {uebungen.map(({ ex, sets }, i) => {
+      {uebungen.map(({ ex, sets, onBesetzt }, i) => {
         const warm = sets.filter((s) => s.warmup);
         return (
           <div className="rounded-inner bg-surface-2 p-3" key={ex.id}>
@@ -41,7 +41,13 @@ export function SupersatzStart({
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-pill bg-accent text-on-accent">
                 {i === 0 ? "A" : "B"}
               </span>
-              {ex.name}
+              <span className="min-w-0 flex-1 break-words">{ex.name}</span>
+              {onBesetzt && (
+                <Button aria-label={`Gerät besetzt · ${ex.name}`} aria-haspopup="dialog"
+                  variant="secondary" className="px-2 text-sm" onClick={onBesetzt}>
+                  Besetzt
+                </Button>
+              )}
             </p>
             <p className="mt-1.5 text-sm font-medium tabular-nums text-muted">
               {warm.length

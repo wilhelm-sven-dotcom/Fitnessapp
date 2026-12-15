@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { TrendChart } from "@/components/progress/TrendChart";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { KENNZAHL, fmtKennzahl, seriesFor } from "@/lib/exercise-series";
-import { fmtDate, fmtDateShort, fmtSatz } from "@/lib/format";
+import { fmtClock, fmtDate, fmtDateShort, fmtSatz } from "@/lib/format";
 import { isFilled, workSets } from "@/lib/stats";
 import { studioVerlauf, satzAnzahl, type FruehereSaetze } from "@/lib/lf-uebernahme";
 import type { Exercise, GymProfile } from "@/lib/types";
@@ -24,7 +24,7 @@ export function GuideVerlauf({ ex, ort }: { ex: Exercise; ort?: GymProfile | nul
   const uebernommen = verlauf?.uebernommen.filter((e) => e.ziel?.id === ex.id) ?? [];
   const serie = useMemo(() => seriesFor(log, ex.id), [log, ex.id]);
   const letzte = useMemo(() => {
-    const out: { date: string; text: string }[] = [];
+    const out: { date: string; text: string; pause?: number }[] = [];
     const neueste = [...log].sort(
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
     );
@@ -39,7 +39,8 @@ export function GuideVerlauf({ ex, ort }: { ex: Exercise; ort?: GymProfile | nul
           e.unit === "Min"
             ? `${st.reps} Min`
             : `${fmtSatz(st.weight, st.reps, e.unit === "Sek")}${rir}`;
-        out.push({ date: s.date, text });
+        const sek = st.pauseDavorSek;
+        out.push({ date: s.date, text, pause: sek && Number.isInteger(sek) && sek > 0 ? sek : undefined });
       }
       if (out.length >= 3) break;
     }
@@ -81,10 +82,19 @@ export function GuideVerlauf({ ex, ort }: { ex: Exercise; ort?: GymProfile | nul
                 className="flex items-baseline justify-between gap-3 border-t border-line-card py-2 first:border-0"
               >
                 <span className="text-sm text-muted">{fmtDate(l.date)}</span>
-                <span className="text-base font-semibold tabular-nums text-fg">{l.text}</span>
+                <span className="text-right text-base font-semibold tabular-nums text-fg">
+                  {l.text}
+                  {l.pause && <span className="block text-xs font-normal text-muted">{fmtClock(l.pause)} Pause davor</span>}
+                </span>
               </li>
             ))}
           </ul>
+          {ex.weighted && ex.unit === "Wdh" && letzte.some(l => l.pause) && (
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              „Pause beenden“ markiert den Start des nächsten Satzes. Trage auch deine
+              Reserve ein, damit der Trainer unterschiedlich lange Pausen vergleichen kann.
+            </p>
+          )}
         </div>
       )}
 

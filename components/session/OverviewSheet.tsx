@@ -22,6 +22,7 @@ export function OverviewSheet({
   session,
   allLib,
   entries,
+  zurueckgestellt,
   currentIndex,
   onJump,
   onEdit,
@@ -32,6 +33,7 @@ export function OverviewSheet({
   session: DailySession;
   allLib: Exercise[];
   entries: Record<string, SetEntry[]>;
+  zurueckgestellt?: string[];
   currentIndex: number;
   onJump: (index: number) => void;
   onEdit: () => void;
@@ -94,6 +96,11 @@ export function OverviewSheet({
                   finished ? "text-muted" : "font-medium text-fg",
                 )}
               >
+                {!finished && zurueckgestellt?.includes(it.id) && (
+                  <span className="block text-3xs font-bold text-accent-ink">
+                    {isCurrent ? "Zurück am Gerät" : "Zurückgestellt"}
+                  </span>
+                )}
                 {paar?.includes(it.id) && (
                   <span className="block text-3xs font-bold text-muted">
                     Supersatz {paar[0] === it.id ? "A" : "B"}

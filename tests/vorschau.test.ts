@@ -32,6 +32,22 @@ const opts = {
 };
 
 describe("Vorschau, Vorbelegung und Training", () => {
+  it("verzichtet bei Schonung auf Extrasätze und die schwere Prüfungsrampe", () => {
+    const exam = generateFallbackSession({ ...basis, variant: "exam" });
+    const schauen = (form: typeof NEUTRAL_SCALE, ruecken = false, regulaer = true) =>
+      planZumStart(exam, LIB, hasStudio, form, 45, ruecken, regulaer);
+    assert.ok(exam.items.length > 0);
+    assert.equal(schauen(NEUTRAL_SCALE).variant, "exam");
+    const leicht = schauen(scaleFor("low"));
+    assert.equal(leicht.variant, "normal");
+    assert.ok(leicht.items.every(it => it.sets === 2));
+    for (const s of [schauen(scaleFor("high"), true), schauen(scaleFor("high"), false, false)]) {
+      assert.equal(s.variant, "normal");
+      assert.equal(s.items[0].sets, exam.items[0].sets);
+    }
+    assert.equal(exam.variant, "exam");
+  });
+
   it("steigert an Life-Fitness-Maschinen von 100 auf 102,5 kg und rundet auch die Aufwärmsätze", () => {
     const weightStep = gewichtsstufe({ nurLifeFitness: true, weightStep: 5 }, { weightStep: 1.25 });
     const ctx = { ...opts, weightStep };

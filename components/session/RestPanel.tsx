@@ -3,7 +3,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "@/components/workout/Scale";
 import { Pressable } from "@/components/ui/pressable";
-import type { NextSetPreview } from "@/lib/active-session";
+import type { NextSetPreview, RestState } from "@/lib/active-session";
 import { fmtClock, fmtSatz } from "@/lib/format";
 import { useCountdown } from "@/lib/use-countdown";
 import { cn } from "@/lib/utils";
@@ -42,6 +42,7 @@ function naechstesTeile(n: NextSetPreview): { was: string; werte: string } {
 export function RestPanel({
   endsAt,
   total,
+  anpassung,
   set,
   timed,
   setNo,
@@ -56,6 +57,7 @@ export function RestPanel({
   /** Ende der Pause, Epoch-Millisekunden. */
   endsAt: number;
   total: number;
+  anpassung?: RestState["anpassung"];
   set: SetEntry | undefined;
   timed: boolean;
   setNo: number;
@@ -126,6 +128,13 @@ export function RestPanel({
             }}
           />
         </div>
+
+        {anpassung && (
+          <p className="mt-2 text-sm leading-snug text-muted">
+            <b className="text-fg">+{anpassung.plus} s zum Test.</b>{" "}
+            Mit längerer Pause sank deine Wiederholungszahl meist weniger. Vergleich aus {anpassung.tage} Einheiten.
+          </p>
+        )}
 
         {teile && (
           <div className="mt-3 flex min-h-11 items-center gap-3 rounded-inner border-dick border-dashed border-rand px-3 py-2">

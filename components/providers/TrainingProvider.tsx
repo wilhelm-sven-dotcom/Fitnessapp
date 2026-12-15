@@ -61,10 +61,11 @@ import { weeklyMuscleVolume, type MuscleVolume } from "@/lib/volume";
 import { trainingLevel } from "@/lib/achievements";
 import { mergeCloudLocal } from "@/lib/merge";
 import {
-  cleanEquip, ensureOrte, freierOrtsname, gewichtsstufe, hasFuer,
+  cleanEquip, ensureOrte, freierOrtsname, gewichtsstufe, hasFuer, ortSignatur,
   LF_GEWICHTSSTUFE, mitLifeFitnessModus, mitOrtsbezug, mitOrtsnamen, nurStudioOrt, ORT_STUDIO_ID,
 } from "@/lib/orte";
 import { modellPlan, passtZumStudio } from "@/lib/lf-uebernahme";
+import { eindeutigesModell } from "@/lib/life-fitness";
 import { availableExercises } from "@/lib/today-session";
 import { prTimeline } from "@/lib/records";
 import {
@@ -352,6 +353,7 @@ interface TrainingContextValue {
   setBudget: (min: number) => void;
   setVoiceCues: (on: boolean) => void;
   setCueVolume: (v: number) => void;
+  setKraftziele: (ziele: NonNullable<AppSettings["kraftziele"]>) => void;
   setTheme: (t: ThemePref) => void;
   setZoetrope: (on: boolean) => void;
   setSplash: (v: NonNullable<AppSettings["splash"]>) => void;
@@ -475,10 +477,13 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
   const [todaySession, setTodaySessionState] = useState<DailySession | null>(null);
   const [jumps, setJumps] = useState<JumpEntry[]>([]);
-  const [todayReadiness, setTodayReadiness] = useState<Readiness | null>(null);
-  // „Rücken heute schonen" — manueller Tages-Schalter (Session-scoped wie
-  // todayReadiness: nie persistiert, Reset bei Save/Discard).
-  const [backSpareToday, setBackSpareToday] = useState(false);
+  // Ein vorab ausgefüllter Check-in gilt bis zum Tageswechsel oder Abschluss.
+  // Eine bereits gestartete Einheit behält ihre eigene Momentaufnahme.
+  const [checkIn, setCheckIn] = useState<{ tag: string; wert: Readiness } | null>(null);
+  const [rueckenTag, setRueckenTag] = useState<string | null>(null);
+  const kalendertag = todayKey();
+  const todayReadiness = checkIn?.tag === kalendertag ? checkIn.wert : null;
+  const backSpareToday = rueckenTag === kalendertag;
   const [dismissed, setDismissed] = useState<string[]>([]);
 
   // Read every key from the local cache into state. Reused after a cloud pull.
@@ -1615,6 +1620,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       const s = state.session;
       const byId = new Map(allLib.map((e) => [e.id, e]));
       const exercises: SessionExercise[] = [];
+      const modellOrt = activeGym && (!s.ort || s.ort.sig === ortSignatur(activeGym, disabledExercises))
+        ? activeGym : null;
       for (const it of s.items) {
         const ex = byId.get(it.exerciseId);
         if (!ex) continue;
@@ -1623,6 +1630,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
             const out: SetEntry = { weight: x.weight, reps: x.reps };
             if (x.rir != null) out.rir = x.rir;
             if (x.intensity != null) out.intensity = x.intensity;
+            if (!x.warmup && Number.isInteger(x.pauseDavorSek) && (x.pauseDavorSek ?? 0) > 0)
+              out.pauseDavorSek = x.pauseDavorSek;
             if (x.warmup) out.warmup = true;
             return out;
           })
@@ -1634,6 +1643,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         // inflating streak/XP and corrupting the next prescription.
         if (!sets.some((x) => !x.warmup)) continue;
         const mapped: SessionExercise = { id: ex.id, name: ex.name, unit: ex.unit, sets };
+        const modell = modellOrt && eindeutigesModell(ex, modellOrt.equip);
+        if (modell) mapped.modell = modell;
         // Hilfsmittel-Notiz als Snapshot mitschreiben (was an dem Tag galt).
         const exNote = exerciseNotes[ex.id];
         if (exNote) mapped.note = exNote;
@@ -1642,8 +1653,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       if (!exercises.length) {
         // Nothing real was performed → don't log a session; still clear state.
         void storage.remove(KEYS.active);
-        setTodayReadiness(null);
-        setBackSpareToday(false);
+        setCheckIn(null);
+        setRueckenTag(null);
         return null;
       }
       // Die Einheit zählt für den Tag, an dem sie BEGANN: eine Einheit, die
@@ -1719,8 +1730,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       if (s.date === todayKey() && (!studio || passtZumStudio(s, studio, disabledExercises)))
         setTodaySession({ ...s, completedAt: new Date().toISOString() });
       void storage.remove(KEYS.active);
-      setTodayReadiness(null);
-      setBackSpareToday(false);
+      setCheckIn(null);
+      setRueckenTag(null);
       return summary;
     };
 
@@ -1743,8 +1754,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     // so a discarded workout isn't silently resumed or logged.
     const discardActive = () => {
       void storage.remove(KEYS.active);
-      setTodayReadiness(null);
-      setBackSpareToday(false);
+      setCheckIn(null);
+      setRueckenTag(null);
     };
 
     const deleteSession = async (realIdx: number) => {
@@ -1790,15 +1801,15 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       const next = [...body, m].sort(
         (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
       );
+      if (!await storage.setJSON(KEYS.body, next, { lokalErforderlich: true })) throw new Error("Speicher voll");
       setBody(next);
-      await storage.setJSON(KEYS.body, next);
     };
     const deleteBodyMetric = async (idx: number) => {
       const target = body[idx];
-      if (target?.photoId) void deletePhoto(target.photoId);
       const next = body.filter((_, i) => i !== idx);
+      if (!await storage.setJSON(KEYS.body, next, { lokalErforderlich: true })) throw new Error("Speicher voll");
       setBody(next);
-      await storage.setJSON(KEYS.body, next); // auch leer: siehe deleteSession
+      if (target?.photoId && !next.some(m => m.photoId === target.photoId)) void deletePhoto(target.photoId);
     };
 
     const exportData = async (): Promise<ExportEnvelope> => ({
@@ -1971,7 +1982,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       daysAgo,
       lastBackRed,
       backSpareToday,
-      setBackSpareToday,
+      setBackSpareToday: (an) => setRueckenTag(an ? todayKey() : null),
       backSafeActive,
       lastPerf,
       lastPerfRelated,
@@ -2008,6 +2019,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setBudget,
       setVoiceCues,
       setCueVolume,
+      setKraftziele: (kraftziele) => void updateSettings({ kraftziele }),
       setTheme,
       setZoetrope,
       setSplash,
@@ -2029,7 +2041,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setUserName,
       setAthleteProfile,
       completeOnboarding,
-      setReadiness: (r) => setTodayReadiness(r),
+      setReadiness: (wert) => setCheckIn({ tag: todayKey(), wert }),
       acceptDeload,
       acceptExam,
       dismissCard,

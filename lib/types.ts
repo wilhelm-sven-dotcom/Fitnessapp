@@ -142,6 +142,9 @@ export interface SetEntry {
   intensity?: number;
   /** Warm-up set — excluded from progression, volume and PR detection. */
   warmup?: boolean;
+  /** Vor diesem Satz gemessen, vom Eintrag des vorigen Satzes bis zum
+   *  Antippen von „Pause beenden“. Ohne bestätigte Pause fehlt der Wert. */
+  pauseDavorSek?: number;
 }
 
 export interface SessionExercise {
@@ -149,6 +152,8 @@ export interface SessionExercise {
   name: string;
   unit: Unit;
   sets: SetEntry[];
+  /** Einziges passendes Modell laut Studioauswahl, sofern eindeutig. */
+  modell?: ModellKey;
   /** Hilfsmittel-/Ausführungs-Notiz (z. B. „Unterstützungsband") — Snapshot des
    *  Werts aus `exerciseNotes` beim Speichern, damit History + Coach sehen, was
    *  an dem Tag galt. */
@@ -192,12 +197,16 @@ export interface BodyMetric {
   waistCm?: number;
   /** Progress photo — blob in IndexedDB (and Supabase Storage when synced). */
   photoId?: string;
+  /** Vom Nutzer gewählte Perspektive. Bei älteren Bildern unbekannt. */
+  photoView?: "front" | "left" | "right" | "back";
 }
 
 export interface Readiness {
   sleep: 1 | 2 | 3;
   energy: 1 | 2 | 3;
   back: 1 | 2 | 3;
+  /** Allgemeiner Muskelkater im Check-in. 0 = keiner, 1 = leicht, 2 = stark. */
+  soreness?: 0 | 1 | 2;
   score: number; // 0..1
 }
 
@@ -240,7 +249,16 @@ export interface IconConfig {
   imageId?: string;
 }
 
+/** Ein persönliches Arbeitsgewicht pro Übung und Trainingsort. */
+export interface Kraftziel {
+  ortId: string;
+  exId: string;
+  kg: number;
+  wdh: number;
+}
+
 export interface AppSettings {
+  kraftziele?: Kraftziel[];
   /** Target session length in minutes. */
   timeBudgetMin: number;
   /** Master switch for daily readiness autoregulation. */

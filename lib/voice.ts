@@ -1,9 +1,8 @@
 /**
  * Hands-free Gym-Modus: Sprachausgabe über die Web Speech API. Jeder
  * Browserzugriff ist abgesichert, damit die App ohne Sprachausgabe
- * unverändert läuft (Aufrufer prüfen `isSpeechSupported`). Die frühere
- * Spracheingabe (Satz per Stimme eintragen) hatte keine Oberfläche mehr und
- * ist entfernt.
+ * unverändert läuft (Aufrufer prüfen `isSpeechSupported`). Für die Eingabe
+ * nutzt SatzDiktat die Gerätetastatur und prüft den Text in lib/satzdiktat.ts.
  */
 
 import { getCueVolume } from "@/lib/beep";

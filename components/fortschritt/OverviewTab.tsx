@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Monatscheck } from "@/components/fortschritt/Monatscheck";
 import { LevelSheet } from "@/components/progress/LevelSheet";
+import { Kraftziele } from "@/components/progress/Kraftziele";
 import { MiniKurve } from "@/components/progress/MiniKurve";
 import { PhaseCard } from "@/components/progress/PhaseCard";
 import { RecordsBoard } from "@/components/progress/RecordsBoard";
@@ -133,16 +134,19 @@ export function OverviewTab() {
 
   if (log.length === 0) {
     return (
-      <EmptyState
-        bild="uebersicht-leer"
-        title="Noch nichts zu zeigen"
-        description="Trainiere ein paar Einheiten. Dann stehen hier Level, Rekorde und der Verlauf jeder Übung."
-        action={
-          <Button onClick={() => router.push("/")}>
-            <Play size={16} strokeWidth={2.5} aria-hidden /> Erste Einheit starten
-          </Button>
-        }
-      />
+      <div className="space-y-4">
+        <Kraftziele />
+        <EmptyState
+          bild="uebersicht-leer"
+          title="Noch nichts zu zeigen"
+          description="Trainiere ein paar Einheiten. Dann stehen hier Level, Rekorde und der Verlauf jeder Übung."
+          action={
+            <Button onClick={() => router.push("/")}>
+              <Play size={16} strokeWidth={2.5} aria-hidden /> Erste Einheit starten
+            </Button>
+          }
+        />
+      </div>
     );
   }
 
@@ -189,6 +193,7 @@ export function OverviewTab() {
         </Pressable>
       </div>
 
+      <Kraftziele />
       <Monatscheck log={log} allLib={allLib} phase={phase} />
 
       {/* Volumen mit Zeitraum: Woche bzw. Monat als Balken, die laufende voll. */}

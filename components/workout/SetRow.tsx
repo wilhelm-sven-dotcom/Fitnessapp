@@ -5,6 +5,7 @@ import { Check, Minus, Plus, Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "./Scale";
+import { SatzDiktat } from "./SatzDiktat";
 import { TimedSet } from "./TimedSet";
 import { useDockSlot } from "@/components/session/DockSlot";
 import { Button } from "@/components/ui/Button";
@@ -56,6 +57,8 @@ const inputClass =
  *  „Satz eintragen“ wandert per Portal ins Dock des Trainings. */
 export function SetRow({
   label,
+  exerciseName,
+  weighted,
   isWarmup,
   unit,
   set,
@@ -68,6 +71,7 @@ export function SetRow({
   zielLabel,
   lastLabel,
   vorschlag,
+  onUhrAktiv,
   onWeight,
   onReps,
   onRir,
@@ -78,6 +82,8 @@ export function SetRow({
   isRecord,
 }: {
   label: string;
+  exerciseName: string;
+  weighted: boolean;
   isWarmup: boolean;
   unit: Unit;
   set: SetEntry;
@@ -101,6 +107,7 @@ export function SetRow({
   lastLabel?: string | null;
   /** Vorschlag mit Grund („Vorschlag 22,5 kg × 9 · mehr als letztes Mal“). */
   vorschlag?: string;
+  onUhrAktiv?: (aktiv: boolean) => void;
   onWeight: (val: string) => void;
   onReps: (oldVal: string, val: string) => void;
   onRir: (val: number) => void;
@@ -180,15 +187,14 @@ export function SetRow({
     if (reps === "") return null;
     return { weight: w !== "" && w != null ? w : (ghostWeight ?? ""), reps };
   };
-  const oneTap = () => {
-    const v = oneTapValues();
-    if (!v) return;
+  const eintragen = (v: { weight: string; reps: string }) => {
     window.clearTimeout(commitTimerW.current);
     window.clearTimeout(commitTimerR.current);
     if (v.weight !== set.weight) onWeight(v.weight);
     setW(v.weight);
     setR(v.reps);
     onReps(set.reps, v.reps);
+    onDeactivate?.();
   };
 
   const zeile =
@@ -262,18 +268,27 @@ export function SetRow({
   const v = oneTapValues();
   const knopf =
     oneTapReady && v ? (
-      <Button
-        data-testid="satz-protokollieren"
-        size="lg"
-        full
-        onClick={oneTap}
-        className="touch-manipulation whitespace-nowrap text-lg"
-      >
-        <Check size={20} strokeWidth={2.5} className="shrink-0" aria-hidden />
-        {/* Wird es eng, kürzt sich das Wort, nie die Werte. */}
-        <span className="min-w-0 truncate">Satz eintragen</span>
-        <span className="shrink-0 tabular-nums">· {fmtSatz(v.weight, v.reps, false)}</span>
-      </Button>
+      <div className="flex items-stretch gap-2">
+        <Button
+          data-testid="satz-protokollieren"
+          size="lg"
+          onClick={() => eintragen(v)}
+          className="min-w-0 flex-1 touch-manipulation gap-1.5 px-2 py-1 text-base"
+        >
+          <Check size={19} strokeWidth={2.5} className="shrink-0" aria-hidden />
+          <span className="flex flex-wrap items-center justify-center gap-x-1.5">
+            <span>Satz eintragen</span>
+            <span className="tabular-nums">{fmtSatz(v.weight, v.reps, false)}</span>
+          </span>
+        </Button>
+        <SatzDiktat
+          uebung={exerciseName}
+          satz={label}
+          gewichtNoetig={weighted || Number(w) > 0}
+          jeHantel={dumbbellCount === 2}
+          eintragen={eintragen}
+        />
+      </div>
     ) : null;
 
   return (
@@ -305,7 +320,7 @@ export function SetRow({
         </motion.p>
       )}
       {timed ? (
-        <TimedSet value={set.reps} zielSek={Number(ghostReps)} onChange={(val) => onReps(set.reps, val)} />
+        <TimedSet value={set.reps} zielSek={Number(ghostReps)} onUhrAktiv={onUhrAktiv} onChange={(val) => onReps(set.reps, val)} />
       ) : (
         <div className="grid grid-cols-2 gap-2.5">
           {/* Gewicht: ± in weightStep-Schritten — Tastatur nur bei direktem

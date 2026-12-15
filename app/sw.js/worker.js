@@ -1,7 +1,7 @@
 // Offline-Service-Worker — die Vorlage. `route.ts` daneben liefert sie als
 // `/sw.js` aus und setzt beim Bauen eine Zeile davor:
 //
-//   const BAU = { v: "<Kennung>", dateien: ["/_next/static/…", "/geraete/…", "/bewegung/…", "/momente/…"] };
+//   const BAU = { v: "<Kennung>", dateien: ["/_next/static/…", "/geraete/…", "/bewegung/…", "/momente/…"], bildHash: {…} };
 //
 // `dateien` sind ALLE Skripte, Styles, Schriften und Bilder (Geräte,
 // Bewegungen, Momente) dieses Builds, `v` ist ein Fingerabdruck davon. Ein neuer Build ergibt also ein
@@ -75,8 +75,26 @@ function vorladen() {
   return laedtVor;
 }
 
+// Ein Update darf unveränderte Studio- und Bewegungsbilder ohne Netz übernehmen.
+// Die Dateinamen bleiben auch bei einem neuen Motiv gleich. Deshalb prüfen wir
+// die tatsächlichen Bytes im alten Cache, auch beim ersten Update älterer Apps.
+async function altesBild(cacheName, pfad, soll) {
+  if (!cacheName || !soll) return null;
+  try {
+    const res = await caches.match(pfad, { cacheName, ignoreSearch: true });
+    if (res?.status !== 200) return null;
+    const digest = await crypto.subtle.digest("SHA-256", await res.clone().arrayBuffer());
+    if (btoa(String.fromCharCode(...new Uint8Array(digest))) === soll) return res;
+  } catch {
+    // Bei Lesefehlern wie beim ersten Besuch aus dem Netz laden.
+  }
+  return null;
+}
+
 async function ladeAlles() {
   const cache = await caches.open(CACHE);
+  const alt = (await caches.keys()).reverse().find((k) => k.startsWith("spotter-") && k !== CACHE);
+  const vorhanden = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
   const bekannt = new Set(BAU.dateien);
   await Promise.all(
     SEITEN.map(async (pfad) => {
@@ -96,14 +114,16 @@ async function ladeAlles() {
       );
     }),
   );
-  await Promise.all(
-    BAU.dateien.map(async (pfad) => {
+  // Begrenzte Zahl gleichzeitiger Bildkopien auf dem Handy.
+  const offen = BAU.dateien.filter((pfad) => !vorhanden.has(pfad)).values();
+  async function nachladen() {
+    for (const pfad of offen) {
       // Skripte und Styles sind Pflicht, Schriften und Bilder nicht (die Seite
       // fällt auf die Systemschrift bzw. die Zeichnung zurück).
       const pflicht = /\.(?:js|css)$/.test(pfad);
       try {
-        if (await cache.match(pfad)) return;
-        const res = await fetch(pfad, {
+        const bild = await altesBild(alt, pfad, BAU.bildHash[pfad]);
+        const res = bild ?? await fetch(pfad, {
           credentials: "same-origin",
           cache: pfad.startsWith("/_next/static/") ? "default" : "no-cache",
         });
@@ -112,8 +132,9 @@ async function ladeAlles() {
       } catch (e) {
         if (pflicht) throw e;
       }
-    }),
-  );
+    }
+  }
+  await Promise.all(Array.from({ length: 16 }, nachladen));
 }
 
 self.addEventListener("install", (event) => {
@@ -145,7 +166,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      await Promise.all(keys.filter((k) => k.startsWith("spotter-") && k !== CACHE).map((k) => caches.delete(k)));
       await self.clients.claim();
     })(),
   );

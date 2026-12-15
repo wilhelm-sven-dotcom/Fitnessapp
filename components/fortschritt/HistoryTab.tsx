@@ -33,7 +33,7 @@ import {
   sportLabel,
   type Sport,
 } from "@/lib/cardio-sport";
-import { fmtDate, fmtSatz, isoWeek } from "@/lib/format";
+import { fmtClock, fmtDate, fmtSatz, isoWeek } from "@/lib/format";
 import { sessionVolume } from "@/lib/stats";
 import { plattenNummern } from "@/lib/platte";
 import { weekStartMon } from "@/lib/zeit";
@@ -372,7 +372,12 @@ export function HistoryTab() {
                         <p className="text-sm tabular-nums text-muted">
                           {(ex.sets ?? [])
                             .filter((st) => !st.warmup)
-                            .map((st) => ex.unit === "Min" ? `${st.reps} Min` : fmtSatz(st.weight, st.reps, ex.unit === "Sek"))
+                            .map((st) => {
+                              if (ex.unit === "Min") return `${st.reps} Min`;
+                              const sek = st.pauseDavorSek;
+                              const pause = sek && Number.isInteger(sek) && sek > 0 ? `${fmtClock(sek)} Pause · ` : "";
+                              return pause + fmtSatz(st.weight, st.reps, ex.unit === "Sek");
+                            })
                             .join(" · ") || "–"}
                         </p>
                       </div>

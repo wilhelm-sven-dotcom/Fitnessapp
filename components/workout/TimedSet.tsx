@@ -15,10 +15,12 @@ import { cn } from "@/lib/utils";
 export function TimedSet({
   value = "",
   onChange,
+  onUhrAktiv,
   zielSek,
 }: {
   value?: string;
   onChange?: (v: string) => void;
+  onUhrAktiv?: (aktiv: boolean) => void;
   zielSek: number;
 }) {
   const { settings } = useTraining();
@@ -29,6 +31,15 @@ export function TimedSet({
   const rest = Math.max(0, ziel - el);
   const fertig = ziel > 0 && rest === 0;
   const schluss = run && ziel > 0 && rest <= 3;
+
+  // Ein Gerätewechsel würde die gestoppte, noch nicht bestätigte
+  // Ausdauerzeit verlieren. Bei Halteübungen trägt „Eintragen“ sie ein.
+  const offen = run || (!onChange && el > 0);
+  useEffect(() => {
+    if (!offen || !onUhrAktiv) return;
+    onUhrAktiv(true);
+    return () => onUhrAktiv(false);
+  }, [offen, onUhrAktiv]);
 
   useEffect(() => {
     if (start == null) return;

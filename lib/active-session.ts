@@ -39,11 +39,15 @@ export interface ActiveSessionState {
   backSafe: boolean;
   /** Das Aufwärmen des Paars wurde gemeinsam bestätigt. */
   supersatzBereit?: boolean;
+  /** Bis zum nächsten Eintrag an der Station. Nur im laufenden Training. */
+  zurueckgestellt?: string[];
   backTraffic?: TrafficLight | null;
   note?: string;
   /** Laufende Satzpause — gehört zum Live-Stand, damit sie ein Neuladen
    *  übersteht. */
   rest?: RestState;
+  /** Nur im aktiven Training. Erst ein passender Folgesatz bestätigt die Messung. */
+  pauseGemessen?: { itemId: string; setIdx: number; bis: number; sek: number };
   schemaVersion: 1;
 }
 
@@ -59,6 +63,9 @@ export interface RestState {
   endsAt: number;
   /** Geplante Länge in Sekunden (für „von 1:30“ und den Balken). */
   total: number;
+  /** Für die Messung getrennt führen, da ±15 s das Ende verschieben kann. */
+  beginn?: number;
+  anpassung?: { plus: 15 | 30; tage: number };
 }
 
 /** Eine Pause, die länger als das vorbei ist, zeigt nach dem Neuladen niemand
@@ -78,7 +85,12 @@ function gueltigePause(r: unknown, paar?: DailySession["supersatz"]): RestState 
   // Im Supersatz wartet nach Ablauf der Wechsel zur Partnerübung. Auch bei
   // längerer Bildschirmsperre bleibt er bis zur Bestätigung erreichbar.
   if (Date.now() - (x.endsAt as number) > REST_STALE_MS && !(Array.isArray(paar) && paar.includes(x.itemId))) return undefined;
-  return { itemId: x.itemId, setIdx: x.setIdx as number, endsAt: x.endsAt as number, total: x.total as number };
+  const pause: RestState = { itemId: x.itemId, setIdx: x.setIdx as number, endsAt: x.endsAt as number, total: x.total as number };
+  if (Number.isFinite(x.beginn)) pause.beginn = x.beginn;
+  const a = x.anpassung;
+  if (a && (a.plus === 15 || a.plus === 30) && Number.isInteger(a.tage) && a.tage >= 6)
+    pause.anpassung = a;
+  return pause;
 }
 
 /** Länger unterbrochen als das ist keine Pause mehr, sondern ein Abbruch. */
@@ -121,12 +133,16 @@ async function leseAktiv(): Promise<{ state: ActiveSessionState; alt: boolean } 
     void storage.remove(KEYS.active);
     return null;
   }
-  const { rest: gespeichertePause, ...ohnePause } = raw;
+  const { rest: gespeichertePause, zurueckgestellt, ...ohnePause } = raw;
+  const spaeter = Array.isArray(zurueckgestellt)
+    ? raw.session.items.filter(it => zurueckgestellt.includes(it.id)).map(it => it.id)
+    : [];
   const rest = alt ? undefined : gueltigePause(gespeichertePause, raw.session.supersatz);
   return {
     alt,
     state: {
       ...ohnePause,
+      ...(spaeter.length ? { zurueckgestellt: spaeter } : {}),
       ...(rest ? { rest } : {}),
       currentIndex: Math.max(
         0,
@@ -152,11 +168,14 @@ export async function ladeTrainingsstand(studio?: GymProfile | null, disabled: s
 /** Pause ab jetzt um `sek` verlängern bzw. (negativ) kürzen. Eine abgelaufene
  *  Pause startet bei „+“ neu ab jetzt; gekürzt wird nie unter jetzt. */
 export function shiftRest(r: RestState, sek: number, now = Date.now()): RestState {
+  // Ab manueller Korrektur stimmt die Begründung der vorgeschlagenen Zeit nicht mehr.
+  const uhr = { ...r };
+  delete uhr.anpassung;
   if (sek >= 0) {
-    return { ...r, endsAt: Math.max(now, r.endsAt) + sek * 1000, total: r.total + sek };
+    return { ...uhr, endsAt: Math.max(now, r.endsAt) + sek * 1000, total: r.total + sek };
   }
   return {
-    ...r,
+    ...uhr,
     endsAt: Math.max(now, r.endsAt + sek * 1000),
     total: Math.max(15, r.total + sek),
   };
@@ -225,6 +244,17 @@ export function planZumStart(
   backSafe: boolean,
   supersatzErlaubt = true,
 ): DailySession {
+  // Dieselbe Erholungssperre gilt für zusätzliche Sätze, schwere
+  // Prüfungsrampen und Supersätze. Eine Reduktion bleibt wirksam.
+  const schonen = backSafe || !supersatzErlaubt || scale.cap || scale.loadMult < 1;
+  if (schonen && scale.setDelta > 0) scale = { ...scale, setDelta: 0 };
+  if (schonen && basis.variant === "exam") {
+    basis = {
+      ...basis, variant: "normal", name: "Krafttraining", focus: "Technik",
+      briefing: "Den Krafttest verschieben wir. Trainiere heute kontrolliert mit Reserve.",
+      items: basis.items.map(it => ({ ...it, why: "Heute ohne schweren Testsatz.", intro: "" })),
+    };
+  }
   const erlaubt = supersatzErlaubt && budgetMin > 0 && budgetMin <= SUPERSATZ_BUDGET_MIN &&
     !backSafe && !scale.cap && scale.loadMult >= 1;
   basis = ordneSupersatz(eindeutigerPlan(basis), allLib, erlaubt);

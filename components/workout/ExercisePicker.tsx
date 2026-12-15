@@ -30,7 +30,9 @@ export function ExercisePicker({
   const [vorschau, setVorschau] = useState<Exercise | null>(null);
   const [suche, setSuche] = useState("");
   const wort = suche.trim().toLowerCase();
-  const alleTreffer = pool.flatMap((opt) => {
+  // Während einer Eingabe sind mehrere Picker für Tausch oder Ergänzung
+  // gemountet. Modelle und Verlauf erst beim tatsächlichen Öffnen lesen.
+  const alleTreffer = !open ? [] : pool.flatMap((opt) => {
     const alle = modelleFuer(opt, equip);
     const modell = wort ? alle.find((m) => modellSuche(m, wort)) : alle[0];
     if (wort && !modell && ![opt.name, opt.tag].some((t) => t.toLowerCase().includes(wort)))

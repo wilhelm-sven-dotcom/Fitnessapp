@@ -56,8 +56,9 @@ const SEED = {
 };
 
 /** Seite mit gesetztem Seed öffnen; `route` bedient /api/atlas/session. */
-async function seite(route, warten = "networkidle", seed = SEED) {
+async function seite(route, warten = "networkidle", seed = SEED, testUhr = false) {
   const pg = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  if (testUhr) await pg.clock.install();
   await pg.addInitScript((s) => {
     localStorage.setItem("wilhelm-training-settings", JSON.stringify(s));
   }, seed);
@@ -81,19 +82,25 @@ const zeitKlick = async (pg, min) =>
       contentType: "application/json",
       body: JSON.stringify({ ok: false }),
     });
-  });
+  }, "networkidle", SEED, true);
   await pg.waitForTimeout(2500); // Start-Compose abwarten
+  // Die 800 ms zwischen zwei Eingaben müssen auch auf einem ausgelasteten
+  // Testrechner 800 ms bleiben. Playwright wartet beim Klick zusätzlich auf
+  // Layout, Animationen und Sichtbarkeit, teils länger als das Zeitfenster.
+  await pg.clock.pauseAt(new Date(Date.now() + 2000));
   const nachStart = anfragen;
   for (const min of [20, 30, 45, 60, 90]) {
     await zeitKlick(pg, min);
-    await pg.waitForTimeout(800); // normales Tipptempo
+    await pg.clock.fastForward(800);
   }
+  pruefe(anfragen === nachStart, "A · noch keine Anfrage während der Zeitwahl");
+  await pg.clock.resume();
   await pg.waitForTimeout(3000);
   const durchKlicks = anfragen - nachStart;
   pruefe(durchKlicks === 1, `A · fünf Zeit-Klicks → ${durchKlicks} Anfrage(n), erwartet 1`);
   // Die Einheit selbst muss sofort auf das neue Budget reagiert haben.
-  const txt = await pg.locator("body").innerText();
-  pruefe(/90/.test(txt), "A · das zuletzt gewählte Budget steht in der Karte");
+  pruefe((await pg.getByLabel("Zeitbudget 90 Minuten").getAttribute("aria-pressed")) === "true",
+    "A · das zuletzt gewählte Budget steht in der Karte");
   await pg.close();
 }
 

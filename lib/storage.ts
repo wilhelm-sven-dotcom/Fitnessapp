@@ -211,10 +211,13 @@ export const storage = {
    *  gespeichert (Speicher voll). Dann meldet sich die App von selbst
    *  (`SPEICHER_VOLL`) — außer mit `still`, wenn der Aufrufer das Ergebnis
    *  selbst behandelt. */
-  async setJSON<T>(key: string, value: T, opts: { still?: boolean } = {}): Promise<boolean> {
+  async setJSON<T>(key: string, value: T, opts: { still?: boolean; lokalErforderlich?: boolean } = {}): Promise<boolean> {
     const str = JSON.stringify(value);
     const ok = await schreibe(key, str);
     if (!ok && !opts.still) meldeVoll();
+    // Bei einer Fotoänderung darf eine lokal abgebrochene Transaktion
+    // auch in der Cloud keine fehlenden Fotos oder gelöschten Einträge erzeugen.
+    if (!ok && opts.lokalErforderlich) return false;
     // Auch dann in die Cloud, wenn lokal kein Platz war: gerade dann zählt
     // die Kopie. No-op ohne Cloud; ohne Anmeldung oder Netz wird nachgereicht.
     void cloudPush(key, str);

@@ -7,7 +7,6 @@ import { GeraetBild } from "@/components/geraete/GeraetBild";
 import { PhasenFigur } from "@/components/phasen/PhasenFigur";
 import { Kicker } from "@/components/ui/Kicker";
 import { Pressable } from "@/components/ui/pressable";
-import { Sprechblase } from "@/components/ui/Sprechblase";
 import { WishBar } from "@/components/home/WishBar";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { GuideSheet } from "@/components/workout/GuideSheet";
@@ -229,12 +228,12 @@ export function SessionCard({
       {/* Übungen: Nummer als Kachel in der Regionsfarbe, Figur in Tinte,
           Schema · Muskel, Gewicht rechts. */}
       <section className="overflow-hidden rounded-card border-dick border-rand bg-surface-1 shadow-hart">
-        <div className="px-4 pb-2 pt-3.5">
+        <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
           <h2 className="font-display text-lg font-extrabold leading-tight text-fg">
-            {session.name}
+            Deine Übungen
           </h2>
-          <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-accent-ink">
-            <BookOpen size={16} aria-hidden /> Übung antippen für die Anleitung
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-accent-ink">
+            <BookOpen className="shrink-0" size={15} aria-hidden /> Für Anleitung antippen
           </p>
         </div>
         {supersatzSlot}
@@ -341,12 +340,7 @@ export function SessionCard({
         }
       />
 
-      {/* ATLAS sagt, warum heute diese Einheit — als Sprechblase. */}
-      {session.briefing && <Sprechblase>{session.briefing}</Sprechblase>}
-
-      <p className="px-1 text-sm text-muted">
-        {locked ? "Die Einheit läuft." : "Zuerst kommt das Aufwärmen."}
-      </p>
+      {locked && <p className="px-1 text-sm text-muted">Die Einheit läuft.</p>}
 
       {/* Umbauen — eine Zeile, darunter der Wunsch an ATLAS. */}
       {!locked && (

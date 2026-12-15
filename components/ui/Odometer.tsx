@@ -1,7 +1,7 @@
 "use client";
 
 import { useReducedMotion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 /**
  * Ruhiges Zählwerk: beim Mount steht sofort der fertige Wert (kein Hochrollen
@@ -54,10 +54,10 @@ export function Odometer({
     if (value !== first.current) setLive(true);
   }, [value]);
 
-  const text = value.toLocaleString("de-DE", {
+  const text = useMemo(() => value.toLocaleString("de-DE", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  });
+  }), [value, decimals]);
 
   if (!live || reduce) {
     return <span className={className}>{text}</span>;

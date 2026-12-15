@@ -1,14 +1,13 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { CheckCircle2, ChevronRight, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Gauge, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { StreakCalendar } from "@/components/progress/StreakCalendar";
 import { OffeneEinheit } from "@/components/home/OffeneEinheit";
 import { OrtFrage } from "@/components/home/OrtFrage";
 import { SessionCard } from "@/components/home/SessionCard";
-import { SessionEditSheet } from "@/components/home/SessionEditSheet";
 import { StartDock } from "@/components/home/StartDock";
 import { MuskelErholung } from "@/components/home/MuskelErholung";
 import { PlateauHinweis } from "@/components/home/PlateauHinweis";
@@ -27,6 +26,8 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { athletePersona, effectiveProfile } from "@/lib/athlete";
 import { homeChips } from "@/lib/coaching";
 import { tap } from "@/lib/haptics";
+import { primeAudio } from "@/lib/beep";
+import { tagesformText } from "@/lib/readiness";
 import {
   ladeTrainingsstand,
   planZumStart,
@@ -52,6 +53,10 @@ import { toast } from "@/lib/toast";
 import { requestAtlasSession, type AtlasFehler } from "@/lib/today-session";
 import { cn } from "@/lib/utils";
 
+const ReadinessGate = dynamic(() => import("@/components/workout/ReadinessGate").then(m => m.ReadinessGate));
+const SessionEditSheet = dynamic(() => import("@/components/home/SessionEditSheet").then(m => m.SessionEditSheet));
+const StreakCalendar = dynamic(() => import("@/components/progress/StreakCalendar").then(m => m.StreakCalendar));
+
 export default function HomePage() {
   const router = useRouter();
   const reduce = useReducedMotion();
@@ -75,6 +80,7 @@ export default function HomePage() {
     setBudget,
     coach,
     todayReadiness,
+    setReadiness,
     readinessScale,
     allLib,
     acceptDeload,
@@ -107,15 +113,8 @@ export default function HomePage() {
   // Zykluswoche aus der Periodisierung.
   const plattenNr = plattenNummer(log);
   const plattenDatum = fmtPlatteDatum(now);
-  // Überschrift „Mittwoch. Brust & Schultern sind dran.“: Wochentag und der
-  // Fokus der Einheit (Teil nach „·“, sonst der ganze Name).
-  const wochentag = now.toLocaleDateString("de-DE", { weekday: "long" });
-  const einheitName = todaySession ? schoneMuskeln(todaySession, allLib, geschont).name : "";
-  const fokus = einheitName.includes(" · ")
-    ? einheitName.split(" · ").slice(1).join(" · ")
-    : einheitName;
-  const mehrzahl = /\s(&|und)\s|,/.test(fokus);
-
+  const [checkIn, setCheckIn] = useState(false);
+  const [wochenOffen, zeigeWochen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [composing, setComposing] = useState(false);
   /** Warum die letzte KI-Anfrage nichts lieferte — die Karte sagt es. */
@@ -397,8 +396,12 @@ export default function HomePage() {
 
   // Eine selbst bearbeitete Liste nur für heute filtern. Die Übung kehrt
   // bei Freigabe zurück, solange der Nutzer die Liste nicht ändert.
-  const erholterPlan = useMemo(() => bereinigt && schoneMuskeln(bereinigt, allLib, geschont),
-    [bereinigt, allLib, geschont]);
+  const erholterPlan = useMemo(() => {
+    if (!bereinigt || sessionLocked) return bereinigt;
+    const basis = schoneMuskeln(bereinigt, allLib, geschont);
+    if (!backSafeActive || basis.variant === "reset") return basis;
+    return schoneRuecken(basis, allLib, has, heuteDeaktiviert).session;
+  }, [bereinigt, allLib, geschont, sessionLocked, backSafeActive, has, heuteDeaktiviert]);
 
   // Der Check-in kann den Plan noch ändern. Eine laufende Einheit hat
   // ihre Tagesform und alle manuellen Änderungen schon übernommen.
@@ -417,6 +420,7 @@ export default function HomePage() {
     [resolved, plan, allLib]);
 
   const start = () => {
+    primeAudio();
     // Ab jetzt keine späte KI-Antwort mehr übernehmen — der Runner friert
     // seine eigene Fassung ein.
     runningRef.current = true;
@@ -452,7 +456,7 @@ export default function HomePage() {
     tap();
     const next = !backSpareToday;
     setBackSpareToday(next);
-    if (!running && todaySession && !todaySession.completedAt)
+    if (!running && todaySession && !todaySession.completedAt && !todaySession.edited)
       compose({ wish: todaySession.wish, backSafe: lastBackRed || next });
   };
 
@@ -492,14 +496,23 @@ export default function HomePage() {
   );
 
   const actionCards = coach.filter((c) => (c.severity !== "info" || c.action) && !(activeGym?.nurLifeFitness && c.action === "back-reset"));
+  const formEinstellen = settings.autoregOn && !running && !frageOffen && !liegt && !sessionLocked;
+  const fokus = plan?.name.split(" · ").slice(1).join(" · ") || plan?.name;
+  const bereich = plan?.name.includes(" · ") ? plan.name.split(" · ")[0] : "";
+  const hinweis = plan?.source === "fallback" && plan.variant === "normal"
+    ? plan.items.find(it => it.why?.includes("Wochenziel") || it.why?.includes("Tage nicht dran"))?.why
+    : undefined;
+  const grund = !running && todaySession?.variant === "exam" && plan?.variant === "normal" ? plan.briefing
+    : deloadActive ? phase.focus
+    : running ? "Setze dein Training beim nächsten offenen Satz fort."
+    : backSafeActive ? "Die Vorschläge berücksichtigen heute deinen Rücken."
+    : geschont.length ? "Heute bleiben die von dir geschonten Muskeln außen vor."
+    : todayReadiness && readinessScale.cap ? "Wegen deiner Tagesform ist die Belastung heute geringer."
+    : hinweis || plan?.briefing || plan?.items.find(it => it.why)?.why;
 
   return (
     <div className="relative">
-      {/* Kopf „spotter“: Kicker + Datum, dann der Kumpel spricht —
-          „Mittwoch. Brust & Schultern sind dran.“ (Fokus aus dem Namen der
-          Einheit, in Sonne markiert); EINE Bestandszeile (Nummer, Übungen,
-          Sätze, Minuten). */}
-      <header className="mb-4">
+      <header className="mb-3">
         <div className="flex items-baseline justify-between gap-2 text-3xs font-bold text-muted">
           <span className="truncate">{studio ? `${studio.name} · ${studio.studioHanteln ? "Geräte & Hanteln" : "Life Fitness"}` : "Deine Einheit heute"}</span>
           <span className="whitespace-nowrap tabular-nums">{plattenDatum}</span>
@@ -509,22 +522,20 @@ export default function HomePage() {
             "Wo trainierst du heute?"
           ) : !todaySession ? (
             "Einheit wird zusammengestellt …"
-          ) : !todaySession.items.length ? (
-            "Dein Training heute"
           ) : todaySession.completedAt ? (
             <>
-              {wochentag}.{" "}
               <mark className="box-decoration-clone rounded-kachel border-dick border-rand bg-sonne px-1.5 text-sonne-auf">
                 Geschafft.
               </mark>
             </>
+          ) : !plan?.items.length ? (
+            "Dein Training heute"
           ) : (
             <>
-              {wochentag}.<br />
+              {bereich && <span className="mb-1 block text-base text-fg">{bereich}</span>}
               <mark className="box-decoration-clone rounded-kachel border-dick border-rand bg-sonne px-1.5 text-sonne-auf">
                 {fokus}
-              </mark>{" "}
-              {mehrzahl ? "sind" : "ist"} dran.
+              </mark>
             </>
           )}
         </h1>
@@ -533,6 +544,18 @@ export default function HomePage() {
             Einheit {plattenNr} · {plan.items.length} {plan.items.length === 1 ? "Übung" : "Übungen"} · {saetzeGesamt} {saetzeGesamt === 1 ? "Satz" : "Sätze"} ·{" "}
             {estimatedMin} Min
           </p>
+        )}
+        {grund && !!plan?.items.length && !frageOffen && !todaySession?.completedAt && !liegt && (
+          <div className="mt-2 text-sm leading-snug text-fg">
+            {grund.length > 150 ? (
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 font-semibold text-accent-ink">
+                  Warum dieser Plan?
+                </summary>
+                {grund}
+              </details>
+            ) : <p>{grund}</p>}
+          </div>
         )}
       </header>
 
@@ -620,7 +643,38 @@ export default function HomePage() {
       )}
 
       {!frageOffen && !todaySession?.completedAt && !liegt && (
-        <MuskelErholung erholung={erholung} onChange={setErholungsWahl} disabled={!!running} />
+        <div className="mb-3 flex divide-x divide-line-card overflow-hidden rounded-inner border border-line-card bg-surface-1">
+          {formEinstellen && (
+            <Pressable
+              type="button"
+              onClick={() => setCheckIn(true)}
+              aria-haspopup="dialog"
+              aria-label={todayReadiness ? "Tagesform ändern" : "Tagesform prüfen"}
+              className="flex min-h-14 w-full min-w-0 flex-col items-start gap-1 px-3 py-2.5 text-left focus-visible:ring-inset"
+            >
+              <span className="flex w-full items-center gap-1.5 font-display text-sm font-extrabold leading-tight">
+                <Gauge size={16} aria-hidden className="shrink-0 text-accent-ink" /> Tagesform
+                <ChevronRight className="ml-auto shrink-0 text-muted" size={16} aria-hidden />
+              </span>
+              <span className={cn("text-xs leading-snug", todayReadiness ? "text-muted" : "font-bold text-accent-ink")}>
+                {todayReadiness ? tagesformText(todayReadiness) : "Jetzt prüfen"}
+              </span>
+            </Pressable>
+          )}
+          <MuskelErholung kompakt erholung={erholung} onChange={setErholungsWahl} disabled={!!running} />
+        </div>
+      )}
+      {formEinstellen && checkIn && (
+        <ReadinessGate
+          open
+          vorab
+          onClose={() => setCheckIn(false)}
+          onSubmit={(werte, schonen) => {
+            setReadiness(werte);
+            setBackSpareToday(schonen);
+            setCheckIn(false);
+          }}
+        />
       )}
 
       {/* Die heutige Einheit — das eine Herzstück der Seite. */}
@@ -696,7 +750,7 @@ export default function HomePage() {
 
       {!frageOffen && !running && !liegt && <PlateauHinweis />}
 
-      {deloadActive && !frageOffen && (
+      {deloadActive && !frageOffen && (!plan?.items.length || todaySession?.completedAt) && (
         <p role="status" className="mb-4 text-sm leading-relaxed text-muted">
           <strong className="text-fg">Entlastungswoche aktiv.</strong> {phase.focus}
         </p>
@@ -704,13 +758,10 @@ export default function HomePage() {
 
       {actionCards.length > 0 && (
         <div className="mb-4 space-y-2">
-          {/* Wegwischen einer Karte gleitet, statt zu springen — Nachbarn
-              rücken per Layout-FLIP (transform, GPU) nach. */}
           <AnimatePresence initial={false}>
             {actionCards.map((c) => (
               <motion.div
                 key={c.kind + (c.exId ?? "")}
-                layout={reduce ? false : true}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97 }}
                 transition={SPRING.panel}
               >
@@ -737,7 +788,20 @@ export default function HomePage() {
       )}
 
       {!frageOffen && <WochenLeiste log={log} />}
-      <StreakCalendar log={log} />
+      {log.length > 0 && (
+        <>
+          <Pressable
+            type="button"
+            aria-expanded={wochenOffen}
+            className="mb-2 flex min-h-12 w-full items-center gap-2 rounded-pill px-3 text-sm font-semibold text-fg"
+            onClick={() => zeigeWochen(!wochenOffen)}
+          >
+            <CalendarDays size={16} aria-hidden /> Die letzten fünf Wochen
+            <ChevronDown size={16} aria-hidden className={cn("ml-auto", wochenOffen && "rotate-180")} />
+          </Pressable>
+          {wochenOffen && <StreakCalendar log={log} />}
+        </>
+      )}
 
       {/* Zeit + Start über der Tab-Leiste — nie während der Ortsfrage (erst
           wählen, dann komponieren) und nicht für eine erledigte Einheit. */}
@@ -757,7 +821,7 @@ export default function HomePage() {
           />
         )}
 
-      {todaySession && (
+      {todaySession && editing && (
         <SessionEditSheet
           open={editing}
           onClose={() => setEditing(false)}

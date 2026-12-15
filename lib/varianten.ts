@@ -61,9 +61,7 @@ interface Auswahl {
   wish?: string;
 }
 
-/** Erst Ort, Schonung und Suche filtern. Unter den passenden Varianten haben
- *  explizite Wünsche und zuletzt am Ort genutzte Stationen Vorrang. */
-export function eineJeBewegung(pool: Exercise[], opts: Auswahl = {}): Exercise[] {
+function letzteStationen(opts: Auswahl): Map<string, number> {
   const zuletzt = new Map<string, number>();
   for (const s of opts.log ?? []) {
     if (
@@ -79,9 +77,18 @@ export function eineJeBewegung(pool: Exercise[], opts: Auswahl = {}): Exercise[]
       if (zeit > (zuletzt.get(ex.id) ?? 0)) zuletzt.set(ex.id, zeit);
     }
   }
+  return zuletzt;
+}
+
+/** Erst Ort, Schonung und Suche filtern. Unter den passenden Varianten haben
+ *  explizite Wünsche und zuletzt am Ort genutzte Stationen Vorrang. */
+export function eineJeBewegung(pool: Exercise[], opts: Auswahl = {}): Exercise[] {
+  // Ohne zwei Varianten derselben Bewegung braucht es keinen Log-Scan.
+  let zuletzt: Map<string, number> | undefined;
   const wunsch = opts.wish?.toLowerCase();
   const nummern = wunsch?.match(/\b\d{3}\b/g);
   const rang = (e: Exercise) => {
+    zuletzt ??= letzteStationen(opts);
     const modelle = modelleFuer(e, opts.equip ?? []);
     const genannt =
       wunsch?.includes(e.name.toLowerCase()) ||

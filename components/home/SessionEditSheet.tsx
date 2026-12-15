@@ -56,15 +56,15 @@ export function SessionEditSheet({
   );
 
   const addPool = useMemo(
-    () => addPoolFor(session, allLib, has, disabledExercises),
-    [session, allLib, has, disabledExercises],
+    () => adding ? addPoolFor(session, allLib, has, disabledExercises) : [],
+    [adding, session, allLib, has, disabledExercises],
   );
 
   return (
     <>
       <Sheet open={open} onClose={onClose} title="Einheit bearbeiten">
         <div className="space-y-2">
-          {session.items.map((it, i) => {
+          {open && session.items.map((it, i) => {
             const ex = byId.get(it.exerciseId);
             if (!ex) return null;
             const done = doneSetsFor?.(it.id) ?? 0;

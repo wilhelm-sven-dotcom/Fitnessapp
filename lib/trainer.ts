@@ -20,7 +20,8 @@ import type { CardioLevel } from "@/lib/coaching";
 import { stufeHoch } from "@/lib/progression";
 import { technikTipp } from "@/lib/technik";
 import { fmtGewicht, fmtKg, fmtPct, isoWeek } from "@/lib/format";
-import { projectionTargets } from "@/lib/projection-targets";
+import { stufeFuerUebung } from "@/lib/active-session";
+import { gespeicherteZiele, kraftreihen, zielstand, zielUebung } from "@/lib/kraftziel";
 import type { FatigueState } from "@/lib/fatigue";
 import type { PhaseState } from "@/lib/periodization";
 import { band, type ReadinessScale } from "@/lib/readiness";
@@ -520,18 +521,19 @@ function watchFor(input: TrainerInput): WatchSignal[] {
 
   const out: WatchSignal[] = [last, phaseSig, balance, serie, cardio];
 
-  // Prognose: nur wenn die Top-Kernübung auf Kurs ist — kein Fantasie-Datum.
-  const proj = projectionTargets(log, input.allLib, {
-    weightStep: input.settings.weightStep,
-    hantelStep: input.hantelStep,
-    max: 1,
-    ref: input.ref,
-  })[0];
-  if (proj && proj.state === "kurs" && proj.etaKw != null) {
-    out.push({
+  // Dasselbe persönliche Arbeitsgewicht wie im Fortschritt. Keine geschätzte
+  // Einwiederholungsleistung als naheliegendes Trainingsgewicht ausgeben.
+  const ziel = gespeicherteZiele(input.settings).find(z =>
+    z.ortId === input.settings.activeGymId && input.allLib.some(e => e.id === z.exId && zielUebung(e)));
+  const ex = ziel && input.allLib.find(e => e.id === ziel.exId);
+  if (ziel && ex && !ex.custom && schontMuskeln(ex, input.geschont)) {
+    const daten = kraftreihen(log, ziel.ortId, new Set([ex.id]), input.ref);
+    const schritt = stufeFuerUebung(ex, { weightStep: input.settings.weightStep, hantelStep: input.hantelStep });
+    const stand = zielstand(daten.get(ex.id) ?? [], ziel, schritt, phase, input.ref);
+    if (stand.wochen || stand.erreicht) out.push({
       id: "prognose",
-      label: "Prognose",
-      value: `${fmtKg(proj.targetKg)} kg ≈ KW ${proj.etaKw}`,
+      label: "Kraftziel",
+      value: `${ex.name} · ${fmtGewicht(ziel.kg)} kg × ${ziel.wdh} · ${stand.hinweis}`,
       tone: "ok",
     });
   }

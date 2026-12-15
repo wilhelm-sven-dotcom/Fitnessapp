@@ -11,15 +11,18 @@ import { cn } from "@/lib/utils";
  * der Blob lädt oder fehlt. Einzige Foto-Anzeige-Komponente der App.
  */
 export function PhotoImg({ id, className }: { id: string; className?: string }) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [foto, setFoto] = useState<{ id: string; url: string | null } | null>(null);
+  const url = foto?.id === id ? foto.url : null;
   useEffect(() => {
     let active = true;
     let obj: string | null = null;
-    void fetchPhoto(id).then((blob) => {
-      if (!active || !blob) return;
-      obj = URL.createObjectURL(blob);
-      setUrl(obj);
-    });
+    void fetchPhoto(id)
+      .catch(() => null)
+      .then((blob) => {
+        if (!active) return;
+        obj = blob ? URL.createObjectURL(blob) : null;
+        setFoto({ id, url: obj });
+      });
     return () => {
       active = false;
       if (obj) URL.revokeObjectURL(obj);
@@ -29,7 +32,11 @@ export function PhotoImg({ id, className }: { id: string; className?: string }) 
   if (!url) {
     return (
       <div className={cn("flex items-center justify-center bg-surface-2", className)}>
-        <Camera size={18} className="text-faint" />
+        <Camera
+          size={18}
+          className="text-faint"
+          aria-label={foto?.id === id ? "Foto nicht verfügbar" : "Foto lädt"}
+        />
       </div>
     );
   }

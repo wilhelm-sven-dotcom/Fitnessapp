@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { MyologieFigur } from "@/components/phasen/MyologieFigur";
 import { MuscleBalanceCard } from "@/components/progress/MuscleBalanceCard";
 import { MuscleVolumeBars } from "@/components/progress/MuscleVolumeBars";
+import { Muskeltrends } from "@/components/progress/Muskeltrends";
 import { Card } from "@/components/ui/Card";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { muskelStufen, type MyologieStufe } from "@/lib/heat";
@@ -61,6 +62,7 @@ export function MyologieTab() {
         </div>
       </Card>
 
+      <Muskeltrends />
       {muscleVolumes.some((m) => m.sets > 0) && <MuscleVolumeBars data={muscleVolumes} />}
 
       <MuscleBalanceCard muscleVolumes={muscleVolumes} prevMuscleVolumes={prevMuscleVolumes} />

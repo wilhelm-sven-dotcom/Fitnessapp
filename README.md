@@ -43,7 +43,21 @@ blättern durch den Plan, ohne eine Einheit zu starten. Die Anleitung zeigt
 das heutige Ziel, die Ausführung, Technikhinweise, deine Notiz und ggf. ein
 passendes Gerätemodell. Bewegungen lassen sich anhalten und in vier Bildern
 ansehen. Beim Bearbeiten und Tauschen öffnet das Buchsymbol die Anleitung.
-Der Check-in kann den Vorschlag beim Start noch an die Tagesform anpassen.
+Über **Tagesform** kannst du den Plan vor dem Start an Schlaf, Energie,
+Rücken und Muskelkater anpassen. Wer den Check-in schon bestätigt hat,
+springt beim Start direkt zum Aufwärmen. Der Check-in gilt für diesen
+Tag und wird beim Abschließen oder Verwerfen zurückgesetzt. Bei starker
+Erschöpfung, Schonung oder Wiedereinstieg gibt es keine zusätzlichen Sätze.
+
+**Apple Health** ist eine optionale lokale Dateiübernahme im Check-in.
+Wähle die entpackte Health-Datei `export.xml` oder einen datierten
+Kurzbefehle-Auszug wie
+`{"datum":"2026-03-19","schlafMin":320,"ruhepuls":58,"aktivMinGestern":20}`
+mit dem heutigen Datum. Die App liest die Datei auf dem Gerät. Erst
+nach deiner Bestätigung werden vorgeschlagene Check-in-Stufen übernommen.
+Nur diese Stufen behandelt die App wie eine manuelle Eingabe. Die
+Messwerte werden weder gespeichert noch versendet. Es gibt keine laufende
+HealthKit-Verbindung.
 
 **Training (`/workout`)** — folgt der Einstellung Hell oder Dunkel: Check-in
 (Tagesform) → geführtes Aufwärmen → eine Übung nach der anderen (mit
@@ -56,6 +70,20 @@ sofort auf die protokollierten Sätze. Mit Server-Key kann eine KI-Reaktion
 im Anschluss Gewicht oder Pause vorschlagen. Bei Entlastung, Wiedereinstieg
 und maximaler Anstrengung bleiben die lokalen Hinweise sichtbar. Ein neuer Rekord bekommt
 seinen eigenen Moment samt teilbarem Poster.
+
+- **Gerät besetzt** zieht eine geeignete andere Übung aus dem aktuellen
+  Plan vor und merkt sich die offene Station. Auch nach dem Neuladen
+  bleiben Satzdaten und Markierung erhalten.
+- **Diktat** öffnet bei Wiederholungssätzen ein Feld für die Diktierfunktion
+  der Tastatur. Sprich etwa „Zehn Wiederholungen mit 60 Kilo“. Erst nach
+  Bestätigung werden die erkannten Zahlen übernommen. Die App fordert
+  keinen Mikrofonzugriff an. Die Diktierfunktion gehört zum Betriebssystem.
+- **Satzpausen** werden vom Satzeintrag bis „Pause beenden“ gemessen
+  und beim Folgesatz derselben Übung festgehalten. Bei mindestens sechs
+  vergleichbaren Trainingstagen mit unterschiedlicher Pausenlänge kann
+  der Trainer testweise 15 oder 30 Sekunden ergänzen. Ein gleichzeitiger
+  Leistungsanstieg belegt keine Ursache. Bei wenig Zeit, Supersätzen und
+  Schonung bleibt die reguläre Pause. Alte Pausenzeiten werden nicht geschätzt.
 
 **ATLAS (`/coach`)** — Missions-Status, Tages-Direktive, Wochen-Rückblick
 (deterministisch sofort, ATLAS-Fassung gestreamt) und der Chat mit
@@ -74,6 +102,18 @@ Rekorde, Volumen je Woche, Verläufe je Übung als Liste mit Mini-Kurve), Verlau
 (Timeline für Kraft **und** Ausdauer inkl. Strava-Importe, jede Einheit mit
 Mini-Phasenband), Körper (Gewicht, Bauchumfang, Vorher/Nachher-Fotos) und
 Muskeln (Wochenarbeit in vier Blaustufen).
+
+**Kraftziel festlegen** in der Übersicht berücksichtigt den Trainingsort,
+die Wiederholungen und die Gewichtsstufe. Ab vier vergleichbaren Tagen
+über mindestens drei Wochen kann ein steigender Verlauf ein Zeitfenster
+liefern. Meilensteine zeigen erreichte Leistungen. Unter **Muskeln** siehst
+du die Leistungsentwicklung je Hauptmuskel anhand der jeweiligen Übungen.
+Daraus lässt sich keine Veränderung der Muskelmasse ablesen.
+
+**Fotovergleich** unter Körper bevorzugt Aufnahmen derselben Ansicht.
+Start, etwa vier Wochen und das letzte Paar sind wählbar. Der tatsächliche
+Abstand steht unter dem Bild. Über A und B lässt sich die Auswahl ändern.
+Fotos werden erst beim Eintragen gespeichert und bei Anmeldung synchronisiert.
 
 ## Weitere Features
 
@@ -104,8 +144,8 @@ Muskeln (Wochenarbeit in vier Blaustufen).
   Countdown absenken. Premium und ein steuerbares Gerät sind erforderlich.
   Nach eigenen Änderungen oder einem Gerätewechsel hebt die App den Pegel
   nicht an. Netzverlust oder Abbruch können die Wiederherstellung verhindern.
-- **Gewichtsstufe je Ort** — zuhause 1,25 kg, im Studio 5 kg: Vorschläge und
-  die Plus-Minus-Tasten runden auf die Stufe des heutigen Orts.
+- **Gewichtsstufe je Ort** — In der Life-Fitness-Vorlage sind die Maschinen
+  auf 2,5 kg eingestellt. Hanteln folgen ihrer eigenen Gewichtsstufe.
 - **ATLAS-Server-API** (`/api/atlas/*`) — session (Plan), set (Reaktion auf
   einen Satz), debrief, chat, briefing (Textströme), status (Stand und
   Selbsttest). Ein gemeinsamer Aufruf (`lib/atlas/call.ts`), gecachtes
@@ -162,7 +202,9 @@ Modell antwortet, wie schnell, und woran es sonst hängt.
 
 **Service Worker.** `/sw.js` entsteht beim Bauen: `app/sw.js/route.ts` stellt
 vor die Logik (`worker.js`) die Liste aller Skripte, Styles, Schriften und
-Bilder (Geräte, Bewegungen, Momente) des Builds samt Fingerabdruck. Der Worker lädt beim Installieren
+Bilder (Geräte, Bewegungen, Momente) des Builds samt Fingerabdruck. Bei Updates
+übernimmt die App Bilder aus dem letzten Cache, wenn ihre SHA-256-Prüfsumme
+mit der neuen Version übereinstimmt. Der Worker lädt beim Installieren
 diese Liste und die sechs Hauptseiten vor; fehlt etwas, bleibt der bisherige
 Worker im Amt. Seitenaufrufe gehen zuerst ins Netz, höchstens 3 s, dann kommt
 die vorgeladene Seite; `/api/` fasst der Worker nie an. Ein neuer Build
@@ -229,7 +271,12 @@ npm test         # Unit-Tests der Trainingslogik (tests/, node:test über tsx)
 npm run smoke    # End-to-End-Smoke gegen den Build (ohne API-Key = Fallback-Pfade)
 npm run pruefe:training   # misst im Fokus-Modus, was Strings nicht hergeben
 npm run pruefe:trainer    # Wochenziel, Erholung, Plateau, Supersatz und Monatscheck
-npm run pruefe:geraete    # Modellfotos, Bewegung, Zeitgerät, Pause und Web Audio
+npm run pruefe:geraete    # Modellfotos, Bewegung, Zeitgerät, Diktat und Web Audio
+npm run pruefe:tagesform  # Check-in, Health-Datei und Vorschau
+npm run pruefe:besetzt    # Reihenfolge, Wiederaufnahme und Rückkehr
+npm run pruefe:lernpausen # angepasste und gemessene Satzpausen
+npm run pruefe:kraftziel  # Prognose, Meilenstein, Gerätewechsel und Muskeltrends
+npm run pruefe:fotos      # lokale Entwürfe, Blickwinkel und Vergleich
 npm run pruefe:zeit       # zählt ATLAS-Anfragen beim Umstellen der Trainingszeit
 npm run pruefe:ort        # Ortswahl Zuhause/Studio: Frage, Umschalten, Geräte
 npm run pruefe:offline    # ohne Netz: Seiten, Training, Neuladen, Update wartet im Training
@@ -237,7 +284,7 @@ npm run pruefe:daten      # Speichern, liegengebliebene Einheit, Löschen, Expor
 npm run pruefe:atlas      # ATLAS-Routen gegen eine nachgestellte Schnittstelle (kein Schlüssel nötig)
 npm run pruefe:bedienung  # jedes Bedienelement benannt und mindestens 44 px, Meldungen, Offline, Gewichtsstufe je Ort
 npm run tempo             # Rechenzeit mit 150 Einheiten im Verlauf, mit Grenzen
-npm run pruefe            # alle Prüfungen nacheinander (Ports 3199, 3198, 3197, 3272 und 3281)
+npm run pruefe            # alle Prüfungen nacheinander (Ports 3197–3199, 3272, 3281, 3295–3299)
 npm run fotos -- --klein  # Bildschirmfotos nach .fotos/, mit --klein auch 375 × 667
 npm run messen            # wo Start-, Satz- und ATLAS-Eingabe liegen (JSON)
 npm run kontrast          # WCAG-Kontrast der Farb-Tokens, hell und dunkel

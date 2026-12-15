@@ -237,8 +237,60 @@ async function training(cardio) {
     "OK   3–2–1 und Schlussklang in laufendem Web Audio",
     cardio ? "am Zeitgerät" : "in der Satzpause",
   );
+  if (!cardio) await diktat(pg);
   assert.deepEqual(fehler, []);
   await ctx.close();
+}
+
+// Das Betriebssystem liefert nach einem Tastaturdiktat normalen Eingabetext.
+// Wir prüfen genau diesen Übergang, ohne Zugriff auf ein Mikrofon.
+async function diktat(pg) {
+  await button(pg, "Pause beenden").click();
+  await pg.setViewportSize({ width: 320, height: 568 });
+  const start = button(pg, "Satz diktieren");
+  await start.waitFor();
+  const passt = async (el) => {
+    const r = await el.boundingBox();
+    assert.ok(r && r.x >= 0 && r.x + r.width <= 320 && r.width >= 44 && r.height >= 44);
+    assert.ok(await el.evaluate((e) => e.scrollWidth <= e.clientWidth));
+  };
+  await passt(pg.getByTestId("stage-order").locator(".bewegung").first());
+  await passt(pg.getByTestId("satz-protokollieren"));
+  await passt(start);
+  const saetze = () => pg.evaluate(() => {
+    const a = JSON.parse(localStorage.getItem("wilhelm-training-active"));
+    return a.entries[a.session.items[a.currentIndex].id].filter((s) => !s.warmup && s.reps);
+  });
+  const vorher = await saetze();
+  assert.equal(vorher.length, 1);
+  const dialog = pg.getByRole("dialog", { name: "Satz diktieren" });
+  const feld = dialog.getByRole("textbox");
+  const ok = button(dialog, "Satz bestätigen und eintragen");
+  await start.click();
+  await feld.waitFor();
+  await passt(feld);
+  await passt(ok);
+  await feld.fill("10 oder 12 mit 60 Kilo");
+  assert.ok(await ok.isDisabled());
+  await feld.fill("Zehn Wiederholungen mit 60 Kilo");
+  await feld.press("Enter");
+  assert.ok(await ok.isEnabled());
+  await pg.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(await saetze(), vorher);
+  await start.click();
+  assert.equal(await feld.inputValue(), "");
+  const eingabe = "Zwölf Wiederholungen mit 27,5 Kilo";
+  await feld.fill(eingabe);
+  await dialog.getByText("12 Wdh · 27,5 kg", { exact: true }).waitFor();
+  await ok.click();
+  await pg.getByRole("region", { name: "Satzpause" }).waitFor();
+  const jetzt = await saetze();
+  assert.equal(jetzt.length, 2);
+  assert.equal(jetzt[1].reps, "12");
+  assert.equal(jetzt[1].weight, "27.5");
+  assert.ok(await pg.evaluate((text) => !JSON.stringify(localStorage).includes(text), eingabe));
+  console.log("OK   Diktat bei 320 px, Abbruch, Bestätigung und Satzpause ohne gespeicherten Diktattext");
 }
 
 async function probe() {

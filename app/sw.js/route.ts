@@ -77,8 +77,13 @@ export async function GET() {
   const hash = createHash("sha256").update(quelle);
   for (const f of build) hash.update(f);
   // Bilder tragen keinen Hash im Namen: ihr Inhalt zählt mit.
-  for (const f of bildDateien) hash.update(path.relative(ordner("public"), f)).update(await readFile(f));
-  const bau = { v: hash.digest("hex").slice(0, 12), dateien: [...build, ...bilder] };
+  const bildHash: Record<string, string> = {};
+  for (const [i, f] of bildDateien.entries()) {
+    const digest = createHash("sha256").update(await readFile(f)).digest("base64");
+    bildHash[bilder[i]] = digest;
+    hash.update(bilder[i]).update(digest);
+  }
+  const bau = { v: hash.digest("hex").slice(0, 12), dateien: [...build, ...bilder], bildHash };
 
   return new Response(`const BAU = ${JSON.stringify(bau)};\n${quelle}`, {
     headers: {

@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLeistenHoehe } from "@/components/layout/useLeistenHoehe";
 import { AtlasPanel } from "@/components/session/AtlasPanel";
+import { BesetztSheet } from "@/components/session/BesetztSheet";
 import { ExerciseStage } from "@/components/session/ExerciseStage";
 import { FinishFlow } from "@/components/session/FinishFlow";
 import { OverviewSheet } from "@/components/session/OverviewSheet";
@@ -67,8 +69,10 @@ import {
   type DailySession,
 } from "@/lib/session-model";
 import { modellPlan } from "@/lib/lf-uebernahme";
+import { besetzt, station } from "@/lib/besetzt";
 import { ortSignatur } from "@/lib/orte";
 import { estimateRemainingMin } from "@/lib/session-time";
+import { lernePause, ohnePausenmessung, pauseBestaetigt, starteSatzpause } from "@/lib/lernpausen";
 import { aktiverSupersatz, ordneSupersatz, supersatzErsparnisSek, supersatzVorschlag } from "@/lib/supersaetze";
 import { schoneMuskeln } from "@/lib/tagesplan";
 import { isFilled, workSets } from "@/lib/stats";
@@ -100,6 +104,35 @@ interface LiveCoachCall {
 const istFeld = (t: EventTarget | null) =>
   t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
 
+/** Die Tastatur beeinflusst nur die Sichtbarkeit der Satzleiste. Beim
+ * Fokussieren bleiben Karte, Übungslisten und Trainer unverändert. */
+function TrainingsRahmen({ children }: { children: React.ReactNode }) {
+  const [tippt, setTippt] = useState(false);
+  const rahmen = useRef<HTMLDivElement>(null);
+  // Beim Entfernen eines fokussierten Feldes feuert nicht jedes iPhone Blur.
+  useEffect(() => {
+    const feld = document.activeElement;
+    setTippt(istFeld(feld) && !!rahmen.current?.contains(feld));
+  }, [children]);
+  return (
+    <div
+      ref={rahmen}
+      data-testid="session-root"
+      className={cn("space-y-3", tippt && "[&>.satzleiste]:invisible")}
+      style={{ paddingBottom: "calc(var(--satz-h, 0px) + 12px)" }}
+      onFocus={(e) => {
+        // Diktat in einem separaten Portal liegt außerhalb dieses Rahmens.
+        if (istFeld(e.target) && e.currentTarget.contains(e.target)) setTippt(true);
+      }}
+      onBlur={(e) => {
+        if (istFeld(e.target)) setTippt(false);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Kosten-Deckel: mehr Live-Reaktionen braucht keine Einheit. */
 const COACH_CALL_CAP = 40;
 
@@ -117,6 +150,7 @@ export function SessionRunner() {
   const {
     todaySession,
     activeGym,
+    equip,
     nurStudio,
     setTodaySession,
     allLib,
@@ -155,28 +189,9 @@ export function SessionRunner() {
   // nur das Archiv; nach dem Save wäre die eigene Studie schon der Rekord).
   const [completeSieger, setCompleteSieger] = useState<SiegerTafel | null>(null);
   /** Gemessene Höhe des Docks (0 = leer) — siehe Wirt unten. */
-  const [dockH, setDockH] = useState(0);
+  const dockRef = useLeistenHoehe("--satz-h");
   /** Ziel für „Satz eintragen“ (Portal aus der Satzkarte). */
   const [slotEl, setSlotEl] = useState<HTMLDivElement | null>(null);
-  /** Ein Eingabefeld hat den Fokus → Dock ausblenden (iOS-Tastatur). */
-  const [tippt, setTippt] = useState(false);
-  const dockObs = useRef<ResizeObserver | null>(null);
-  // Der Wirt existiert nur in der Übungs-Phase: Callback-Ref misst bei jedem
-  // (Re-)Mount neu und räumt beim Abbau auf — der Inhalt darüber bekommt so
-  // immer genau die Dock-Höhe als Auslauf.
-  const dockRef = useCallback((el: HTMLDivElement | null) => {
-    dockObs.current?.disconnect();
-    dockObs.current = null;
-    if (!el) {
-      setDockH(0);
-      return;
-    }
-    const melde = () => setDockH(Math.round(el.getBoundingClientRect().height));
-    melde();
-    const ro = new ResizeObserver(melde);
-    ro.observe(el);
-    dockObs.current = ro;
-  }, []);
   // Kopf-Kondensation: erst wenn der Sentinel überscrollt ist, bekommt der
   // haftende Fortschrittskopf Glass + Hairline (sonst nackte Zeile im Inhalt).
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -186,6 +201,8 @@ export function SessionRunner() {
   const [exitOpen, setExitOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
+  const [besetztId, setBesetztId] = useState<string | null>(null);
+  const [uhrAktiv, setUhrAktiv] = useState(false);
 
   // Refs für Handler, die frischen State brauchen, ohne pro Render neu zu binden.
   const activeRef = useRef<ActiveSessionState | null>(null);
@@ -209,6 +226,11 @@ export function SessionRunner() {
   );
 
   const commit = (st: ActiveSessionState | null) => {
+    const alt = activeRef.current;
+    if (st && alt && (st.phase !== alt.phase ||
+      st.session.items[st.currentIndex]?.id !== alt.session.items[alt.currentIndex]?.id)) {
+      st = ohnePausenmessung(st);
+    }
     activeRef.current = st;
     setActive(st);
     if (st) void persistActiveState(st);
@@ -218,8 +240,8 @@ export function SessionRunner() {
     if (cur) commit(fn(cur));
   };
 
-  // Die Satzpause lebt im Live-Stand (übersteht ein Neuladen) und trägt nur
-  // ihre ENDZEIT. Der Sekundentakt läuft in RestPanel und RestCues — diese
+  // Die Satzpause lebt mit ihrer Endzeit im Live-Stand (übersteht ein
+  // Neuladen). Der Sekundentakt läuft in RestPanel und RestCues — diese
   // Seite rendert dadurch nicht mehr jede Sekunde neu.
   const rest = active?.rest ?? null;
   const setRest = (
@@ -299,12 +321,13 @@ export function SessionRunner() {
 
   // Schnell-Tausch: Pool für das aktuelle Item (geteilte Politik mit dem
   // Edit-Sheet — same-pattern zuerst, deaktivierte Übungen raus).
-  const stagePool = useMemo(() => {
-    if (!active || active.phase !== "exercise") return [];
-    const it = active.session.items[active.currentIndex];
-    if (!it || doneSetsFor(active, it.id) > 0) return [];
-    return swapPoolFor(active.session, it.id, allLib, has, heuteDeaktiviert);
-  }, [active, allLib, has, heuteDeaktiviert]);
+  // Eine einzelne Ziffer im Gewicht verändert das Angebot nicht.
+  const tauschPlan = active?.session;
+  const platz = active?.phase === "exercise" ? active.session.items[active.currentIndex] : null;
+  const tauschId = active && platz && !doneSetsFor(active, platz.id) ? platz.id : null;
+  const stagePool = useMemo(() => tauschPlan && tauschId
+    ? swapPoolFor(tauschPlan, tauschId, allLib, has, heuteDeaktiviert)
+    : [], [tauschPlan, tauschId, allLib, has, heuteDeaktiviert]);
 
   /** Frisch starten: Tagesform-Skalierung einfrieren, Sätze vorbelegen. */
   const begin = (readiness?: Readiness, spare?: boolean) => {
@@ -337,7 +360,7 @@ export function SessionRunner() {
     // rückenkritische Übungen jetzt getauscht. Bisher änderte der Check-in
     // nur das Aufwärmen.
     let basis = known;
-    if (backSafe && base.variant !== "reset" && base.variant !== "exam") {
+    if (backSafe && base.variant !== "reset") {
       const schon = schoneRuecken(known, allLib, has, heuteDeaktiviert);
       // schoneRuecken erhält die letzte Übung im Plan, damit der Nutzer
       // sie bearbeiten kann. Eine kritische Übung dann nicht automatisch starten.
@@ -487,13 +510,6 @@ export function SessionRunner() {
     return () => obs.disconnect();
   }, [boot, complete, active?.phase]);
 
-  // Fällt ein fokussiertes Feld weg (Satz eingetragen → nächste Karte), feuert
-  // nicht jeder Browser ein Blur — nach jedem Zustandswechsel nachsehen,
-  // sonst bliebe das Dock unsichtbar.
-  useEffect(() => {
-    setTippt(istFeld(document.activeElement));
-  }, [active]);
-
   // Deep-Link / PWA-Relaunch mitten ins Training: ohne User-Geste bleibt der
   // AudioContext suspended und die Pausen-Beeps wären stumm. Der ERSTE Tap
   // irgendwo entsperrt Audio + Speech (gleiches Muster wie im WarmupPlayer).
@@ -536,7 +552,23 @@ export function SessionRunner() {
         field === "weight" && typeof val === "string"
           ? cascadeWeight(cur, i, val)
           : cur.map((s, j) => (j === i ? { ...s, [field]: val } : s));
-      return { ...st, entries: { ...st.entries, [itemId]: next } };
+      if (field === "reps" && !val) {
+        st = ohnePausenmessung(st);
+        for (const j of [i, i + 1]) {
+          if (next[j]?.pauseDavorSek != null) {
+            next[j] = { ...next[j] };
+            delete next[j].pauseDavorSek;
+          }
+        }
+      }
+      const zurueck = field === "reps" && !cur[i].warmup && !cur[i].reps && !!val;
+      return {
+        ...st,
+        entries: { ...st.entries, [itemId]: next },
+        zurueckgestellt: zurueck
+          ? st.zurueckgestellt?.filter(id => id !== itemId)
+          : st.zurueckgestellt,
+      };
     });
   };
 
@@ -589,7 +621,7 @@ export function SessionRunner() {
     if (set.reps === "" || set.reps == null) return;
     // Beim Wechsel gehört der nächste Satz zur anderen Übung. Die lokale
     // Rückmeldung bleibt beim gerade bewegten Gewicht der richtigen Station.
-    if (partnerIndex(st, itemId, byId) != null) return;
+    if (partnerIndex(st, itemId, byId) != null || st.rest?.anpassung) return;
     // Bei maximaler Anstrengung und Entlastung bleibt der lokale, auf
     // diese Situation abgestimmte Hinweis im Panel.
     if (set.rir === 0 || set.intensity === 5 || scale.cap || scale.loadMult < 1 || pause) return;
@@ -700,7 +732,8 @@ export function SessionRunner() {
     setCoachCall(null);
     // Beim Gerätewechsel muss der Übungsname samt Bild zu sehen sein,
     // auch wenn vorher für eine Korrektur nach unten gescrollt wurde.
-    if (activeRef.current?.session.supersatz) window.scrollTo(0, 0);
+    if (activeRef.current?.session.supersatz || activeRef.current?.zurueckgestellt?.length)
+      window.scrollTo(0, 0);
   }, [active?.currentIndex]);
 
   const onReps = (itemId: string, i: number, oldVal: string, val: string) => {
@@ -729,17 +762,26 @@ export function SessionRunner() {
     }
     // Direkt vorm Pausenstart wecken — der Countdown tönt dann auch aus Timern.
     primeAudio();
+    setBesetztId(null);
     const pauseSek = satzpauseSek(st, itemId, ex, byId);
-    setRest({
-      itemId,
-      setIdx: i,
-      endsAt: Date.now() + pauseSek * 1000,
-      total: pauseSek,
-    });
+    const normal = (!st.session.variant || st.session.variant === "normal") &&
+      !st.session.supersatz?.includes(itemId) && !st.backSafe && !pause && !phase.returning &&
+      !phase.due && !scale.cap && scale.loadMult >= 1 && (settings.timeBudgetMin ?? 45) > 30 &&
+      activeGym && (!st.session.ort || st.session.ort.sig === ortSignatur(activeGym, disabledExercises));
+    const plus = normal
+      ? lernePause(log, ex, activeGym, exerciseNotes[ex.id], st.entries[itemId], i)
+      : undefined;
+    commit(starteSatzpause(st, itemId, i, pauseSek, plus));
     scheduleCoachCall(itemId, i);
   };
 
   /* ── Navigation ── */
+
+  const uhrOffen = () => {
+    if (!uhrAktiv) return false;
+    toast("Bestätige die Zeit oder setze die Stoppuhr zurück, bevor du wechselst.");
+    return true;
+  };
 
   const nextOpenIndex = (): number | null => {
     const st = activeRef.current;
@@ -747,6 +789,7 @@ export function SessionRunner() {
   };
 
   const goNext = () => {
+    if (uhrOffen()) return;
     tap();
     const st = activeRef.current;
     if (st?.rest && st.session.items[st.currentIndex]?.id === st.rest.itemId &&
@@ -763,6 +806,7 @@ export function SessionRunner() {
   };
 
   const goPrev = () => {
+    if (uhrOffen()) return;
     tap();
     patch((s) => ({ ...s, currentIndex: Math.max(0, s.currentIndex - 1) }));
   };
@@ -799,6 +843,7 @@ export function SessionRunner() {
       currentIndex: movedTo >= 0 ? movedTo : Math.max(0, Math.min(next.items.length - 1, st.currentIndex)),
       rest: replaced.some((it) => it.id === st.rest?.itemId) ? undefined : pause,
       supersatzBereit: getrennt ? undefined : st.supersatzBereit,
+      zurueckgestellt: st.zurueckgestellt?.filter(id => !replaced.some(t => t.id === id)),
       entries: reconcileEntries(st.entries, st.session, next, prefillOpts(next.variant)),
     });
     // Heute-Karte spiegelt die real trainierte Fassung.
@@ -1069,7 +1114,7 @@ export function SessionRunner() {
   };
   const angebot = overviewOpen && !paar && !rest && !st.backSafe && supersatzErlaubt && !scale.cap && scale.loadMult >= 1
     ? supersatzVorschlag(st.session, byId, settings.timeBudgetMin, geschont) : undefined;
-  const vorschlag = angebot && angebot.every(id => doneSetsFor(st, id) === 0) ? {
+  const vorschlag = angebot && angebot.every(id => doneSetsFor(st, id) === 0 && !st.zurueckgestellt?.includes(id)) ? {
     name: items.filter(it => angebot.includes(it.id)).map(it => byId.get(it.exerciseId)?.name).join(" + "),
     starten: () => {
       const session = ordneSupersatz({ ...st.session, supersatz: angebot }, byId, true);
@@ -1107,6 +1152,18 @@ export function SessionRunner() {
   const restEx = restItem ? byId.get(restItem.exerciseId) : undefined;
 
   const restMark = "var(--accent)";
+  const verschiebung = besetztId ? besetzt(st, besetztId, byId, equip, geschont) : null;
+  const vorziehen = () => {
+    // Ein inzwischen eingetragener Satz (z.B. nach Blur) hat Vorrang.
+    if (!verschiebung || activeRef.current !== st || uhrOffen()) return;
+    tap();
+    cancelCoachCall();
+    setCoachCall(null);
+    setBesetztId(null);
+    commit(verschiebung.stand);
+    window.scrollTo(0, 0);
+    toast(`Danach zurück zu ${verschiebung.spaeter.name}.`);
+  };
 
   return (
     <CountdownMusik.Provider value={duckFor}>
@@ -1114,17 +1171,7 @@ export function SessionRunner() {
     {/* Der Inhalt bekommt so viel Auslauf, wie das Dock GEMESSEN hoch ist —
         ein fester Abstand lag daneben, sobald das Dock wuchs (Bewertung,
         „Als Nächstes“), und verdeckte dann die Satzliste. */}
-    <div
-      data-testid="session-root"
-      className="space-y-3"
-      style={dockH > 0 ? { paddingBottom: dockH + 12 } : undefined}
-      onFocus={(e) => {
-        if (istFeld(e.target)) setTippt(true);
-      }}
-      onBlur={(e) => {
-        if (istFeld(e.target)) setTippt(false);
-      }}
-    >
+    <TrainingsRahmen>
       <div ref={sentinelRef} aria-hidden className="-mb-3 h-px" />
       {/* Der Kopf haftet beim Scrollen: Full-bleed über -mx-5 (AppShell wrappt
           in px-5), z-20 unter dem Dock (30) und Sheets (50). */}
@@ -1140,7 +1187,7 @@ export function SessionRunner() {
           currentIndex={st.currentIndex}
           remainMin={remainMin}
           onExit={() => setExitOpen(true)}
-          onOverview={() => setOverviewOpen(true)}
+          onOverview={() => { if (!uhrOffen()) setOverviewOpen(true); }}
         />
       </div>
 
@@ -1151,6 +1198,7 @@ export function SessionRunner() {
           uebungen={items.filter(it => paar.includes(it.id)).map(it => ({
             ex: byId.get(it.exerciseId)!,
             sets: st.entries[it.id] ?? [],
+            onBesetzt: !rest && station(byId.get(it.exerciseId)!, equip) ? () => setBesetztId(it.id) : undefined,
           }))}
           onBereit={() => patch(s => ({
             ...s,
@@ -1168,6 +1216,11 @@ export function SessionRunner() {
           onTrennen={trennen}
         />
       )}
+      {st.zurueckgestellt?.includes(item.id) && !itemDone(ex, sets) && (
+        <p role="status" className="rounded-inner bg-surface-2 px-3 py-2 text-sm font-bold text-fg">
+          Zurück am Gerät · {doneSetsFor(st, item.id) ? "Offene Sätze fortsetzen" : "Ist die Station jetzt frei?"}
+        </p>
+      )}
       <ExerciseStage
         key={`${item.id}:${item.exerciseId}`}
         ex={ex}
@@ -1183,8 +1236,11 @@ export function SessionRunner() {
         weightStep={aktuelleStufe}
         zoetropOn={settings.zoetrope !== false}
         onOpenGuide={() => setGuideOpen(true)}
+        onUhrAktiv={setUhrAktiv}
+        uhrAktiv={uhrAktiv}
+        onBesetzt={!isExam && !rest && openLeft > 1 && !uhrAktiv ? () => setBesetztId(item.id) : undefined}
         onSwap={
-          !isExam && ex.pattern !== "cardio" && stagePool.some((e) => e.id !== ex.id)
+          !isExam && !uhrAktiv && ex.pattern !== "cardio" && stagePool.some((e) => e.id !== ex.id)
             ? () => setSwapOpen(true)
             : undefined
         }
@@ -1264,7 +1320,7 @@ export function SessionRunner() {
       {/* Das Dock: EIN Wirt unten — Pause ODER „Satz eintragen“ (kommt
           per Portal aus der Satzkarte). Beim Tippen in ein Feld unsichtbar:
           die iOS-Tastatur schiebt feste Elemente sonst mitten ins Bild. */}
-      <div ref={dockRef} className={cn("fixed inset-x-0 bottom-0 z-30", tippt && "invisible")}>
+      <div ref={dockRef} className="satzleiste fixed inset-x-0 bottom-0 z-30">
         {rest && (
           <RestCues
             key={`${rest.itemId}:${rest.setIdx}`}
@@ -1276,6 +1332,7 @@ export function SessionRunner() {
           <RestPanel
             endsAt={rest.endsAt}
             total={rest.total}
+            anpassung={rest.anpassung}
             set={restSet}
             timed={restEx?.unit === "Sek"}
             setNo={restSet ? workSetNo(st.entries[rest.itemId] ?? [], rest.setIdx) : 0}
@@ -1287,7 +1344,7 @@ export function SessionRunner() {
             }
             onAdd={() => setRest((r) => (r ? shiftRest(r, 15) : r))}
             onSub={() => setRest((r) => (r ? shiftRest(r, -15) : r))}
-            onSkip={() => patch(s => nachPause(s, byId))}
+            onSkip={() => patch(s => nachPause(pauseBestaetigt(s), byId))}
           />
         ) : (
           <div
@@ -1298,12 +1355,20 @@ export function SessionRunner() {
         )}
       </div>
 
+      <BesetztSheet
+        open={besetztId != null}
+        vorschlag={verschiebung}
+        onClose={() => setBesetztId(null)}
+        onWeiter={vorziehen}
+      />
+
       <OverviewSheet
         open={overviewOpen}
         onClose={() => setOverviewOpen(false)}
         session={st.session}
         allLib={allLib}
         entries={st.entries}
+        zurueckgestellt={st.zurueckgestellt}
         currentIndex={st.currentIndex}
         onJump={(i) => patch((s) => ({ ...s, currentIndex: i }))}
         onEdit={() => setEditOpen(true)}
@@ -1374,7 +1439,7 @@ export function SessionRunner() {
           </>
         )}
       </Sheet>
-    </div>
+    </TrainingsRahmen>
     </DockSlotContext.Provider>
     </CountdownMusik.Provider>
   );

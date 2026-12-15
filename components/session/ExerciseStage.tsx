@@ -67,6 +67,9 @@ export function ExerciseStage({
   zoetropOn,
   onOpenGuide,
   onSwap,
+  onBesetzt,
+  onUhrAktiv,
+  uhrAktiv,
   onPrev,
   onNext,
   onWeight,
@@ -94,6 +97,9 @@ export function ExerciseStage({
   onOpenGuide: () => void;
   /** Schnell-Tausch der aktuellen Übung — nur gereicht, wenn erlaubt & Pool da. */
   onSwap?: () => void;
+  onBesetzt?: () => void;
+  onUhrAktiv: (aktiv: boolean) => void;
+  uhrAktiv: boolean;
   /** Wischen über den Übungskopf blättert zwischen Übungen. */
   onPrev: () => void;
   onNext: () => void;
@@ -142,7 +148,15 @@ export function ExerciseStage({
   // Ein Wort über 12 Zeichen („Schulterdrücken,“) passt in der breiten
   // Schrift nicht in eine Zeile — eine Stufe kleiner statt Silbentrennung.
   const langesWort = ex.name.split(/\s+/).some((w) => w.length > 12);
-  const cardioDone = !!sets[0] && sets[0].reps !== "" && sets[0].reps != null;
+  // Bei Kraftübungen kann schon der Aufwärmsatz an Position 0 stehen.
+  // Ein ausgefülltes erstes Feld beendet nur einen Ausdauerblock.
+  const cardioDone = cardio && !!sets[0] && sets[0].reps !== "" && sets[0].reps != null;
+  const verschiebbar = !alleErledigt && !cardioDone && onBesetzt &&
+    (modell || geraet || ex.req.some(k => ["bench", "pullup", "rings", "box", "machine"].includes(k)));
+  const aktion = cn(
+    "flex min-h-11 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 font-display text-sm font-extrabold text-fg",
+    verschiebbar ? "flex-auto gap-1 px-2" : "gap-2 px-4",
+  );
   const [minuten, setMinuten] = useState(() => String(sets[0]?.reps || item.repLow));
   const figur = figurFor(ex);
 
@@ -271,14 +285,14 @@ export function ExerciseStage({
         </Sticker>
       </motion.div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <Pressable
           onClick={onOpenGuide}
-          className="flex min-h-11 items-center gap-2 rounded-pill border-dick border-rand bg-surface-1 px-4 font-display text-sm font-extrabold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+          className={aktion}
         >
           {modell ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="-ml-2 h-9 w-10 rounded-inner bg-white object-contain p-0.5" alt="" src={modellBild(modell)} />
+            <img className="-ml-1 h-9 w-9 rounded-inner bg-white object-contain p-0.5" alt="" src={modellBild(modell)} />
           ) : <BookOpen size={18} aria-hidden />}
           Anleitung
         </Pressable>
@@ -286,9 +300,14 @@ export function ExerciseStage({
           <Pressable
             onClick={onSwap}
             aria-label={`${ex.name} tauschen`}
-            className="flex min-h-11 items-center gap-2 rounded-pill border-dick border-rand bg-surface-1 px-4 font-display text-sm font-extrabold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+            className={aktion}
           >
-            <ArrowLeftRight size={18} aria-hidden /> Tauschen
+            <ArrowLeftRight size={18} aria-hidden className={verschiebbar ? "hidden min-[380px]:block" : undefined} /> Tauschen
+          </Pressable>
+        )}
+        {verschiebbar && (
+          <Pressable className={aktion} aria-label="Gerät besetzt" aria-haspopup="dialog" onClick={onBesetzt}>
+            Besetzt
           </Pressable>
         )}
       </div>
@@ -321,14 +340,14 @@ export function ExerciseStage({
           {!cardioDone && (
             <label className="mb-3 flex items-center justify-between gap-2 text-sm font-bold">
               Dauer in Minuten
-              <input type="text" inputMode="numeric" maxLength={3}
+              <input type="text" inputMode="numeric" maxLength={3} readOnly={uhrAktiv}
                 className="h-11 w-20 rounded-inner border-dick border-rand bg-surface-1 text-center text-base tabular-nums"
                 value={minuten} onChange={(e) => setMinuten(e.target.value.replace(/\D/g, ""))} />
             </label>
           )}
           {!cardioDone && Number(minuten) > 0 && (
             <div className="mb-3">
-              <TimedSet key={minuten} zielSek={Number(minuten) * 60} />
+              <TimedSet key={minuten} zielSek={Number(minuten) * 60} onUhrAktiv={onUhrAktiv} />
             </div>
           )}
           <Button
@@ -352,11 +371,13 @@ export function ExerciseStage({
               const state: "active" | "done" | "upcoming" =
                 i === effActive ? "active" : filled ? "done" : "upcoming";
               return (
-                // layout="position" = reine Translation: beim Wechsel des
-                // offenen Satzes gleiten die Zeilen an ihre neuen Plätze.
-                <motion.div key={i} layout={reduce ? false : "position"} transition={SPRING.panel}>
+                // Die Position nur beim Satzwechsel messen und animieren.
+                // Einzelne Ziffern im Eingabefeld ändern die Reihenfolge nicht.
+                <motion.div key={i} layout={reduce ? false : "position"} layoutDependency={effActive} transition={SPRING.panel}>
                   <SetRow
                     label={label}
+                    exerciseName={ex.name}
+                    weighted={ex.weighted}
                     isWarmup={!!s.warmup}
                     unit={ex.unit}
                     set={s}
@@ -369,6 +390,7 @@ export function ExerciseStage({
                     zielLabel={zielLabel}
                     lastLabel={lastInline}
                     vorschlag={state === "active" && !s.warmup ? vorschlag : undefined}
+                    onUhrAktiv={onUhrAktiv}
                     onWeight={(val) => onWeight(i, val)}
                     onReps={(oldVal, val) => onReps(i, oldVal, val)}
                     onRir={(val) => onRir(i, val)}

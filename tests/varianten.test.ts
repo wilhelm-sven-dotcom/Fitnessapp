@@ -27,6 +27,18 @@ const ids = (s: DailySession) => s.items.map((it) => it.exerciseId);
 const plan = generateFallbackSession(opts);
 
 describe("Bewegungen im Studio", () => {
+  it("liest das Protokoll nur bei mehreren Varianten und höchstens einmal je Auswahl", () => {
+    let gelesen = 0;
+    const auswahl = { get log() { gelesen++; return []; } };
+    const liste = [ex("leg_press"), ex("hip_abduction")];
+    assert.deepEqual(eineJeBewegung([], auswahl), []);
+    assert.deepEqual(eineJeBewegung(liste, auswahl), liste);
+    assert.equal(gelesen, 0);
+    assert.deepEqual(eineJeBewegung([...liste, ex("linear_leg_press"), ex("leg_curl"), ex("seated_leg_curl")], auswahl),
+      [...liste, ex("leg_curl")]);
+    assert.equal(gelesen, 1);
+  });
+
   it("zeigt 24 Kraftbewegungen und 4 Zeitblöcke, ohne Übungen am Kombigerät zu verlieren", () => {
     const liste = eineJeBewegung(studio, opts);
     assert.equal(studio.length, 40);

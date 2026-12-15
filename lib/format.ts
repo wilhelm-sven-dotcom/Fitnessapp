@@ -1,19 +1,30 @@
 import { TAG_MS } from "@/lib/zeit";
 
-export const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("de-DE", {
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-  });
+/** Pro Schreibweise erst beim ersten Aufruf einen Formatierer anlegen.
+ * Im Verlauf zeigen bis zu Hunderte Zeilen ein Datum im selben Format. */
+export function datumsformat(optionen: Intl.DateTimeFormatOptions) {
+  let format: Intl.DateTimeFormat | undefined;
+  return (wert: string | Date) => {
+    const datum = typeof wert === "string" ? new Date(wert) : wert;
+    // Intl.format wirft bei ungültigen Importdaten, toLocaleDateString nicht.
+    if (!Number.isFinite(datum.getTime())) return datum.toString();
+    format ??= new Intl.DateTimeFormat("de-DE", optionen);
+    return format.format(datum);
+  };
+}
+
+export const fmtDate = datumsformat({
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+});
 
 /** Short date for charts/records: 15.06.24 */
-export const fmtDateShort = (iso: string) =>
-  new Date(iso).toLocaleDateString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-  });
+export const fmtDateShort = datumsformat({
+  day: "2-digit",
+  month: "2-digit",
+  year: "2-digit",
+});
 
 export function fmtClock(sec: number) {
   const m = Math.floor(sec / 60);

@@ -3,7 +3,8 @@
 import { Cloud, CloudOff, Settings, WifiOff } from "lucide-react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useLeistenHoehe } from "./useLeistenHoehe";
 import { NavSlotContext } from "./NavSlot";
 import { PressableLink } from "@/components/ui/PressableLink";
 import { Marke } from "@/components/brand/Marke";
@@ -36,35 +37,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Tab-Leiste + Platz darüber sind fest unten; der Inhalt bekommt GEMESSEN
   // so viel Auslauf (feste Abstände zu festen Docks sind verboten).
   const [navSlot, setNavSlot] = useState<HTMLDivElement | null>(null);
-  const [navH, setNavH] = useState(0);
-  const navObs = useRef<ResizeObserver | null>(null);
-  const navRef = useCallback((el: HTMLElement | null) => {
-    navObs.current?.disconnect();
-    navObs.current = null;
-    if (!el) {
-      setNavH(0);
-      return;
-    }
-    const melde = () => setNavH(Math.round(el.getBoundingClientRect().height));
-    melde();
-    const ro = new ResizeObserver(melde);
-    ro.observe(el);
-    navObs.current = ro;
-  }, []);
+  const navRef = useLeistenHoehe("--nav-h");
   const firstRun =
     !settings.onboarded && !cloud.email && log.length === 0 && body.length === 0;
   const offline = useOffline();
-
-  // Die gemessene Höhe von Leiste und Dock auch am Wurzelelement ablegen: der
-  // Toaster sitzt NEBEN der AppShell und richtet sich danach aus.
-  useEffect(() => {
-    const wurzel = document.documentElement;
-    if (!hideChrome && navH > 0) wurzel.style.setProperty("--nav-h", `${navH}px`);
-    else wurzel.style.removeProperty("--nav-h");
-    return () => {
-      wurzel.style.removeProperty("--nav-h");
-    };
-  }, [hideChrome, navH]);
 
   // Den Browser bitten, die Daten der App nicht von sich aus zu räumen
   // (Verlauf, Fotos, Offline-Cache). Fragt nicht nach und schadet nicht, wenn
@@ -148,11 +124,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <NavSlotContext.Provider value={hideChrome ? null : navSlot}>
             <main
               className="mx-auto max-w-md px-5 pb-28 pt-5"
-              style={
-                !hideChrome && navH > 0
-                  ? ({ paddingBottom: navH + 24, "--nav-h": `${navH}px` } as React.CSSProperties)
-                  : undefined
-              }
+              style={hideChrome ? undefined : { paddingBottom: "calc(var(--nav-h, 0px) + 24px)" }}
             >
               <PageTransition>{children}</PageTransition>
             </main>

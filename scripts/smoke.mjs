@@ -124,13 +124,15 @@ try {
   }
   console.log("OK kopf: Sicherheits-Header an Seite, Service Worker und API");
 
-  // ── 1 · Boot ohne Splash: Inhalt < 1,5 s nach DOM-Ready ──
+  // ── 1 · Boot ohne Splash: nach 1,5 s direkt auf die Ortsfrage warten.
+  // „Los geht’s“ darf hier bis zur Wahl gerade nicht erscheinen. ──
   step = "boot";
   const t0 = Date.now();
   await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
   await page.getByText("Deine Einheit heute", { exact: false }).first().waitFor({ timeout: 1500 }).catch(async () => {
-    await page.getByText("Los geht", { exact: false }).first().waitFor({ timeout: 3000 });
+    await page.getByText("Wo trainierst du heute?", { exact: true }).first().waitFor({ timeout: 3000 });
   });
+  if (await page.locator("#splash").isVisible()) throw new Error("Startbild trotz deaktivierter Einstellung");
   console.log(`OK boot: Inhalt nach ${Date.now() - t0} ms, kein Splash`);
 
   // ── 2 · Ortsfrage: zwei vorbelegte Orte → erst wählen, dann komponieren ──

@@ -23,22 +23,26 @@ function zusammenfassung(muskeln: Muscle[]) {
       ? [gruppe.name]
       : gruppe.muskeln.filter((m) => muskeln.includes(m)).map((m) => MUSCLE_LABEL[m]),
   );
-  return namen.length > 2 ? `${namen.slice(0, 2).join(", ")} + ${namen.length - 2}` : namen.join(", ");
+  return namen.length > 2
+    ? `${namen.slice(0, 2).join(", ")} + ${namen.length - 2}`
+    : namen.join(", ");
 }
 
 interface Props {
   erholung: Erholung;
   onChange: (wahl: ErholungsWahl) => void;
   disabled?: boolean;
+  kompakt?: boolean;
 }
 
-export function MuskelErholung({ erholung, onChange, disabled = false }: Props) {
+export function MuskelErholung({ erholung, onChange, disabled = false, kompakt = false }: Props) {
   const id = useId();
   const [offen, setOffen] = useState(false);
   const [entwurf, setEntwurf] = useState<ErholungsWahl>({});
   const wahl = disabled ? erholung.wahl : entwurf;
   const geaendert = erholung.muskeln.some(({ muscle }) => wahl[muscle] !== erholung.wahl[muscle]);
-  const geschont = (m: MuskelStatus) => wahl[m.muscle] ? wahl[m.muscle] === "schonen" : m.automatisch;
+  const geschont = (m: MuskelStatus) =>
+    wahl[m.muscle] ? wahl[m.muscle] === "schonen" : m.automatisch;
   const auswahl = erholung.muskeln.filter(geschont).map((m) => m.muscle);
   const vorschau = erholung.schonen.length
     ? `Heute schonen · ${zusammenfassung(erholung.schonen)}`
@@ -100,113 +104,155 @@ export function MuskelErholung({ erholung, onChange, disabled = false }: Props) 
         aria-describedby={id}
         aria-haspopup="dialog"
         aria-expanded={offen}
-        className="mb-3 flex min-h-12 w-full items-center gap-3 rounded-inner border border-line bg-surface-1 px-3 py-2 text-left"
+        className={
+          kompakt
+            ? "flex min-h-14 w-full min-w-0 flex-col items-start justify-start gap-1 px-3 py-2.5 text-left focus-visible:ring-inset"
+            : "mb-3 flex min-h-12 w-full items-center gap-3 rounded-inner border border-line bg-surface-1 px-3 py-2 text-left"
+        }
         onClick={() => {
           setEntwurf(erholung.wahl);
           setOffen(true);
         }}
       >
-        <span className={cn(
-          "grid h-8 w-8 shrink-0 place-items-center rounded-kachel border-dick border-rand",
-          erholung.schonen.length ? "bg-sonne text-sonne-auf" : "bg-surface-2 text-fg",
-        )}>
-          <Activity size={18} aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-display font-extrabold leading-tight text-fg">Muskelerholung</span>
-          <span id={id} className="block text-sm leading-snug text-muted">{vorschau}</span>
-        </span>
-        <ChevronRight className="shrink-0 text-muted" size={18} aria-hidden />
+        {kompakt ? (
+          <>
+            <span className="flex w-full items-center gap-1.5 font-display text-sm font-extrabold leading-tight">
+              <Activity aria-hidden size={16} className="shrink-0 text-accent-ink" /> Muskeln
+              <ChevronRight className="ml-auto shrink-0 text-muted" size={16} aria-hidden />
+            </span>
+            <span id={id} className="text-xs leading-snug text-muted">
+              {erholung.schonen.length || erholung.bereit.length ? vorschau : "Keine Schonung"}
+            </span>
+          </>
+        ) : (
+          <>
+            <span
+              className={cn(
+                "grid h-8 w-8 shrink-0 place-items-center rounded-kachel border-dick border-rand",
+                erholung.schonen.length ? "bg-sonne text-sonne-auf" : "bg-surface-2 text-fg",
+              )}
+            >
+              <Activity size={18} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display font-extrabold leading-tight text-fg">
+                Muskelerholung
+              </span>
+              <span id={id} className="block text-sm leading-snug text-muted">
+                {vorschau}
+              </span>
+            </span>
+            <ChevronRight className="shrink-0 text-muted" size={18} aria-hidden />
+          </>
+        )}
       </Pressable>
 
       {/* Auch im Check-in über dem vorhandenen Blatt und außerhalb seines Scrollbereichs öffnen. */}
-      {typeof document !== "undefined" && createPortal(
-        <Sheet open={offen} onClose={schliessen} title="Muskelerholung" footer={footer}>
-          <p className="text-sm leading-relaxed text-fg">
-            {disabled
-              ? "Während der Einheit kannst du die Auswahl nur ansehen."
-              : "Markiere die Muskeln, die du heute schonen möchtest. Fühlst du dich wieder fit, entferne den Haken. Morgen gilt wieder die Automatik."}
-          </p>
-          <details className="mt-1 text-sm leading-relaxed text-muted">
-            <summary className="min-h-11 cursor-pointer py-3 font-semibold text-accent-ink">
-              Wie entsteht die Empfehlung?
-            </summary>
-            <p>
-              Ab drei normalen Arbeitssätzen schlägt die App Schonung vor. Sätze mit wenig Reserve zählen
-              stärker, lockere Sätze und mitarbeitende Muskeln jeweils halb. Nach 24 Stunden nimmt
-              der Einfluss ab, nach 72 Stunden entfällt er.
+      {typeof document !== "undefined" &&
+        createPortal(
+          <Sheet open={offen} onClose={schliessen} title="Muskelerholung" footer={footer}>
+            <p className="text-sm leading-relaxed text-fg">
+              {disabled
+                ? "Während der Einheit kannst du die Auswahl nur ansehen."
+                : "Markiere die Muskeln, die du heute schonen möchtest. Fühlst du dich wieder fit, entferne den Haken. Morgen gilt wieder die Automatik."}
             </p>
-            <p className="mt-2">
-              Bei intensiven Läufen, Radfahrten oder Intervallen ab 20 Minuten schlägt die App für
-              24 Stunden Beinschonung vor. Deine Verletzungseinstellungen gelten weiterhin.
-            </p>
-          </details>
+            <details className="mt-1 text-sm leading-relaxed text-muted">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold text-accent-ink">
+                Wie entsteht die Empfehlung?
+              </summary>
+              <p>
+                Ab drei normalen Arbeitssätzen schlägt die App Schonung vor. Sätze mit wenig Reserve
+                zählen stärker, lockere Sätze und mitarbeitende Muskeln jeweils halb. Nach 24
+                Stunden nimmt der Einfluss ab, nach 72 Stunden entfällt er.
+              </p>
+              <p className="mt-2">
+                Bei intensiven Läufen, Radfahrten oder Intervallen ab 20 Minuten schlägt die App für
+                24 Stunden Beinschonung vor. Deine Verletzungseinstellungen gelten weiterhin.
+              </p>
+            </details>
 
-          {gruppen.map(({ name, muskeln }) => {
-            const liste = erholung.muskeln.filter((m) => muskeln.includes(m.muscle));
-            const alle = liste.every(geschont);
-            const gemeinsam = liste.length > 1 && liste.every(m => m.grund === liste[0].grund)
-              ? liste[0].grund : "";
-            return (
-              <section key={name} className="mt-2">
-                <div className="flex min-h-11 items-center justify-between gap-2">
-                  <h4 className="font-display text-lg font-extrabold">{name}</h4>
-                  {!disabled && liste.length > 1 && (
-                    <Pressable
-                      type="button"
-                      aria-label={`${name} ${alle ? "freigeben" : "schonen"}`}
-                      className="min-h-11 rounded-pill px-2 text-sm font-bold text-accent-ink"
-                      onClick={() => waehle(liste, !alle)}
-                    >
-                      {alle ? "Alle freigeben" : "Alle schonen"}
-                    </Pressable>
-                  )}
-                </div>
-                {gemeinsam && (
-                  <p className="mb-2 text-sm leading-snug text-muted" id={`${id}-${name}`}>
-                    {gemeinsam}
-                  </p>
-                )}
-                <div className="divide-y divide-line-card rounded-inner border border-line-card">
-                  {liste.map((m) => {
-                    const aktiv = geschont(m);
-                    const label = MUSCLE_LABEL[m.muscle];
-                    const hinweis = wahl[m.muscle] ? (aktiv ? "Deine Wahl" : "Freigegeben")
-                      : m.automatisch ? "Vorschlag" : "";
-                    return (
+            {gruppen.map(({ name, muskeln }) => {
+              const liste = erholung.muskeln.filter((m) => muskeln.includes(m.muscle));
+              const alle = liste.every(geschont);
+              const gemeinsam =
+                liste.length > 1 && liste.every((m) => m.grund === liste[0].grund)
+                  ? liste[0].grund
+                  : "";
+              return (
+                <section key={name} className="mt-2">
+                  <div className="flex min-h-11 items-center justify-between gap-2">
+                    <h4 className="font-display text-lg font-extrabold">{name}</h4>
+                    {!disabled && liste.length > 1 && (
                       <Pressable
-                        key={m.muscle}
                         type="button"
-                        disabled={disabled}
-                        aria-pressed={aktiv}
-                        aria-label={`${label} schonen`}
-                        aria-describedby={`${id}-${m.muscle}` + (gemeinsam ? ` ${id}-${name}` : "")}
-                        onClick={() => waehle([m], !aktiv)}
-                        className="flex min-h-12 w-full items-center gap-3 rounded-inner px-3 py-2 text-left"
+                        aria-label={`${name} ${alle ? "freigeben" : "schonen"}`}
+                        className="min-h-11 rounded-pill px-2 text-sm font-bold text-accent-ink"
+                        onClick={() => waehle(liste, !alle)}
                       >
-                        <span className={cn(
-                          "grid h-6 w-6 shrink-0 place-items-center rounded-kachel border-dick border-rand",
-                          aktiv ? "bg-accent text-on-accent" : "bg-surface-1",
-                        )}>
-                          {aktiv && <Check size={16} strokeWidth={3} aria-hidden />}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="font-semibold text-fg">{label}</span>
-                          <span id={`${id}-${m.muscle}`} className="text-sm leading-snug">
-                            {hinweis && <span className="ml-2 font-semibold text-accent-ink">{hinweis}</span>}
-                            {m.grund && !gemeinsam && <span className="mt-0.5 block text-muted">{m.grund}</span>}
-                          </span>
-                        </span>
+                        {alle ? "Alle freigeben" : "Alle schonen"}
                       </Pressable>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
-        </Sheet>,
-        document.body,
-      )}
+                    )}
+                  </div>
+                  {gemeinsam && (
+                    <p className="mb-2 text-sm leading-snug text-muted" id={`${id}-${name}`}>
+                      {gemeinsam}
+                    </p>
+                  )}
+                  <div className="divide-y divide-line-card rounded-inner border border-line-card">
+                    {liste.map((m) => {
+                      const aktiv = geschont(m);
+                      const label = MUSCLE_LABEL[m.muscle];
+                      const hinweis = wahl[m.muscle]
+                        ? aktiv
+                          ? "Deine Wahl"
+                          : "Freigegeben"
+                        : m.automatisch
+                          ? "Vorschlag"
+                          : "";
+                      return (
+                        <Pressable
+                          key={m.muscle}
+                          type="button"
+                          disabled={disabled}
+                          aria-pressed={aktiv}
+                          aria-label={`${label} schonen`}
+                          aria-describedby={
+                            `${id}-${m.muscle}` + (gemeinsam ? ` ${id}-${name}` : "")
+                          }
+                          onClick={() => waehle([m], !aktiv)}
+                          className="flex min-h-12 w-full items-center gap-3 rounded-inner px-3 py-2 text-left"
+                        >
+                          <span
+                            className={cn(
+                              "grid h-6 w-6 shrink-0 place-items-center rounded-kachel border-dick border-rand",
+                              aktiv ? "bg-accent text-on-accent" : "bg-surface-1",
+                            )}
+                          >
+                            {aktiv && <Check size={16} strokeWidth={3} aria-hidden />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="font-semibold text-fg">{label}</span>
+                            <span id={`${id}-${m.muscle}`} className="text-sm leading-snug">
+                              {hinweis && (
+                                <span className="ml-2 font-semibold text-accent-ink">
+                                  {hinweis}
+                                </span>
+                              )}
+                              {m.grund && !gemeinsam && (
+                                <span className="mt-0.5 block text-muted">{m.grund}</span>
+                              )}
+                            </span>
+                          </span>
+                        </Pressable>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </Sheet>,
+          document.body,
+        )}
     </>
   );
 }

@@ -204,10 +204,10 @@ export function Phasenband({
   useEffect(() => {
     const el = ref.current;
     if (!el || !hero) return;
-    const melde = () => setBreite(el.getBoundingClientRect().width);
-    melde();
-    const ro = new ResizeObserver(melde);
-    ro.observe(el);
+    const ro = new ResizeObserver(([eintrag]) => {
+      setBreite(eintrag.borderBoxSize?.[0]?.inlineSize ?? eintrag.contentRect.width);
+    });
+    ro.observe(el, { box: "border-box" });
     return () => ro.disconnect();
   }, [hero]);
   const alle = gruppen.flatMap((g) => g.kader);

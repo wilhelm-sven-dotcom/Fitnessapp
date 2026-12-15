@@ -104,11 +104,11 @@ export function JumpCheck({
 
   const bandText =
     result?.band === "high"
-      ? "über deinem Schnitt — heute viel Kraft"
+        ? "über deinem Schnitt"
       : result?.band === "low"
         ? "unter deinem Schnitt — heute eher schonen"
         : result?.band === "mid"
-          ? "auf deinem Schnitt — normal belastbar"
+            ? "auf deinem Schnitt"
           : "erste Messungen — dein Referenzwert entsteht";
 
   return (
@@ -128,8 +128,9 @@ export function JumpCheck({
       </div>
       {phase === "idle" && (
         <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          iPhone an die Brust, ein Strecksprung — die Sprunghöhe misst deine Tagesform
-          objektiv{baseline ? ` (dein Schnitt: ${baseline.toFixed(1).replace(".", ",")} cm)` : ""}.
+          Nur beschwerdefrei springen. Halte das Handy an die Brust und mache einen Strecksprung.
+          {baseline ? ` Dein Schnitt liegt bei ${baseline.toFixed(1).replace(".", ",")} cm.` : ""}
+          Die Sprunghöhe gibt einen Anhaltspunkt für deine Energie.
         </p>
       )}
       {phase === "measuring" && (

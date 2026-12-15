@@ -5,9 +5,19 @@ export type ReadinessBand = "low" | "mid" | "high";
 
 const norm = (v: number) => (v - 1) / 2; // 1→0, 2→0.5, 3→1
 
-/** Weighted readiness 0..1 — the back is weighted highest given Sven's history. */
-export function readinessScore(r: { sleep: number; energy: number; back: number }): number {
-  return 0.3 * norm(r.sleep) + 0.3 * norm(r.energy) + 0.4 * norm(r.back);
+/** Ein guter Schlaf gleicht starke Erschöpfung oder Rückenbeschwerden
+ * nicht aus. Leichter Muskelkater schließt zunächst nur Extrasätze aus.
+ * Die Einordnung ist eine Trainingsregel, kein medizinischer Messwert. */
+export function readinessScore(r: { sleep: number; energy: number; back: number; soreness?: number }): number {
+  const wert = 0.3 * norm(r.sleep) + 0.3 * norm(r.energy) + 0.4 * norm(r.back);
+  if (r.energy === 1 || r.back === 1 || r.soreness === 2) return Math.min(wert, 0.35);
+  return r.soreness === 1 ? Math.min(wert, 0.7) : wert;
+}
+
+export function tagesformText(r: Readiness | null): string {
+  if (!r) return "Tagesform noch offen.";
+  if (band(r.score) === "low") return "Heute leichter trainieren.";
+  return band(r.score) === "high" ? "Gute Tagesform." : "Normale Tagesform.";
 }
 
 export function band(score: number): ReadinessBand {
@@ -38,8 +48,7 @@ const STUFE = (v: unknown): v is 1 | 2 | 3 => v === 1 || v === 2 || v === 3;
 
 /**
  * Tagesform der jüngsten Einheit mit Check-in aus den letzten `tage` Tagen —
- * Vorbelegung des nächsten Check-ins („wie zuletzt“). null, wenn es keine
- * gibt oder die Werte unvollständig sind; dann startet der Check-in neutral.
+ * Vorschlag „wie zuletzt“ auf Wunsch. Ohne Auswahl startet der Check-in neutral.
  */
 export function lastReadiness(
   log: LoggedSession[],

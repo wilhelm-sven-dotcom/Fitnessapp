@@ -1,3 +1,4 @@
+import { datumsformat } from "@/lib/format";
 import type { LoggedSession } from "@/lib/types";
 
 /**
@@ -22,10 +23,13 @@ export function plattenNummern(log: LoggedSession[]): Map<LoggedSession, number>
   return new Map(sorted.map((s, i) => [s, i + 1]));
 }
 
+const wochentagKurz = datumsformat({ weekday: "short" });
+const monatKurz = datumsformat({ month: "short" });
+
 /** Katalogschild-Datum: „SO 17. AUG" — versal gesetzt via CSS. */
 export function fmtPlatteDatum(d: Date = new Date()): string {
-  const wd = d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
+  const wd = wochentagKurz(d).replace(".", "");
   const tag = d.getDate();
-  const monat = d.toLocaleDateString("de-DE", { month: "short" }).replace(".", "");
+  const monat = monatKurz(d).replace(".", "");
   return `${wd} ${tag}. ${monat}`;
 }

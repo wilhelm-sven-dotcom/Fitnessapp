@@ -21,7 +21,7 @@
  * Aufruf: npm run build && node scripts/pruefe-offline.mjs
  */
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -43,6 +43,7 @@ const pruefe = (ok, text) => {
 let modus = "an";
 /** Simuliert einen neuen Build: hängt etwas an die Kennung in `/sw.js`. */
 let swAnhang = "";
+const bildAbrufe = [];
 const haengend = new Set();
 const setzeModus = (m) => {
   modus = m;
@@ -58,6 +59,7 @@ const proxy = http.createServer((req, res) => {
     return;
   }
   const istWorker = (req.url ?? "").split("?")[0] === "/sw.js";
+  if (req.url?.endsWith(".webp")) bildAbrufe.push(req.url);
   const kopf = { ...req.headers };
   if (istWorker) delete kopf["accept-encoding"]; // Klartext, damit sich die Kennung ändern lässt
   const weiter = http.request(
@@ -296,6 +298,13 @@ try {
   await page.getByTestId("stage-order").waitFor({ timeout: 15000 });
   await page.waitForTimeout(800);
   const alt = Object.keys(await cacheInhalt())[0];
+  // Ein Bild im alten Cache hat noch den gleichen Pfad, aber falsche Bytes.
+  // Die übrigen Bilder sollen beim Update keine Netzabrufe mehr auslösen.
+  const motiv = [...drin].find((pfad) => pfad.startsWith("/geraete/life-fitness/"));
+  await page.evaluate(async ({ alt, motiv }) => {
+    await (await caches.open(alt)).put(motiv, new Response("veraltetes Bild"));
+  }, { alt, motiv });
+  bildAbrufe.length = 0;
   await machAlt();
   await marke();
   await neuerBuild("d");
@@ -305,6 +314,13 @@ try {
   await page.waitForTimeout(2500);
   pruefe(wartet && (await hatMarke()), "D · neuer Build ist geladen und wartet, das Training läuft ungestört weiter");
   pruefe(Object.keys(await cacheInhalt()).includes(alt), "D · der Cache des laufenden Builds bleibt, solange gewartet wird");
+  const korrekt = await page.evaluate(async ({ name, motiv, bytes }) => {
+    const bild = await caches.match(motiv, { cacheName: name });
+    return !!bild && (await bild.arrayBuffer()).byteLength === bytes;
+  }, { name: `${alt}d`, motiv, bytes: statSync(`public${motiv}`).size });
+  pruefe(korrekt && bildAbrufe.length === 1 && bildAbrufe[0] === motiv,
+    `D · nur das veraltete Bild neu geladen (${bildAbrufe.length} Bildabrufe)`);
+  bildAbrufe.length = 0;
 
   await page.getByLabel("Training beenden").click();
   await page.getByText("Zum Abschluss").first().click();
@@ -334,6 +350,7 @@ try {
   await neuerBuild("e");
   const nachE1 = await nurNochCache(`${alt}e`);
   await page.waitForTimeout(1500);
+  pruefe(bildAbrufe.length === 0, "E · unveränderte Bilder vollständig ohne Netz übernommen");
   pruefe(
     nachE1.ok && (await hatMarke()),
     `E · läuft im Fenster schon der neue Code, übernimmt der neue Build ohne Neuladen (${beschreibe(nachE1.inhalt)})`,

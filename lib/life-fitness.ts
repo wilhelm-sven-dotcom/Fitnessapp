@@ -299,6 +299,12 @@ export function modelleFuer(ex: Pick<Exercise, "req" | "id">, equip: readonly Eq
   return treffer;
 }
 
+/** Kein zufälliges Beispielmodell für die Auswertung einer Leistung wählen. */
+export function eindeutigesModell(ex: Pick<Exercise, "req" | "id">, equip: readonly EquipKey[]) {
+  const modelle = modelleFuer(ex, equip);
+  return modelle.length === 1 ? modelle[0].key : undefined;
+}
+
 /** Bei der ersten Studio-Auswahl kann die pauschale Ausstattung ersetzt
  * werden. Freie Gewichte, Bänder usw. bleiben davon unberührt. */
 export const pauschal = (k: EquipKey) => k.startsWith("m_") || k === "cable" || k === "bench" || k === "bike";
