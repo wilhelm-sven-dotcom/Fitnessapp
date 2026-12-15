@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  liveCoachGewicht,
   pauseStufe,
   presc,
   rirAdjust,
@@ -37,6 +38,44 @@ describe("Gewichtsstufen", () => {
     assert.deepEqual(warmupSets(5, 5), []);
     assert.deepEqual(warmupSets(10, 5), [warm(5)]);
     assert.deepEqual(warmupSets(100, 5), [warm(40), warm(65)]);
+  });
+});
+
+describe("Lastkorrektur des Live-Coachs", () => {
+  it("begrenzt auch nach dem Runden beide Richtungen auf die zulässigen Stufen", () => {
+    assert.equal(liveCoachGewicht(40, 44, 2.5), 42.5);
+    assert.equal(liveCoachGewicht(40, 36, 2.5), 37.5);
+    assert.equal(liveCoachGewicht(40, 44, 1.25), 43.75);
+    assert.equal(liveCoachGewicht(100, 90, 5), 90);
+    assert.equal(liveCoachGewicht(100, 102.5, 2.5), 102.5);
+  });
+
+  it("erlaubt bei kleinen Lasten einen Schritt und verwirft 0 kg", () => {
+    assert.equal(liveCoachGewicht(10, 12.5, 2.5), 12.5);
+    assert.equal(liveCoachGewicht(10, 7.5, 2.5), 7.5);
+    assert.equal(liveCoachGewicht(2.5, 1, 2.5), undefined);
+  });
+
+  it("verwirft zu große Änderungen bereits vor dem Runden", () => {
+    assert.equal(liveCoachGewicht(40, 44.25, 2.5), undefined);
+    assert.equal(liveCoachGewicht(40, 35.75, 2.5), undefined);
+    assert.equal(liveCoachGewicht(10, 13, 2.5), undefined);
+    assert.equal(liveCoachGewicht(10, 7, 2.5), undefined);
+  });
+
+  it("verwirft wirkungslose oder durch Rundung umgekehrte Änderungen", () => {
+    assert.equal(liveCoachGewicht(40, 40, 2.5), undefined);
+    assert.equal(liveCoachGewicht(40, 41, 2.5), undefined);
+    assert.equal(liveCoachGewicht(41, 41, 2.5), undefined);
+    assert.equal(liveCoachGewicht(42, 41.5, 2.5), undefined);
+  });
+
+  it("verwirft ungültige Gewichte und Schrittweiten", () => {
+    for (const wert of [0, -1, NaN, Infinity]) {
+      assert.equal(liveCoachGewicht(wert, 42.5, 2.5), undefined);
+      assert.equal(liveCoachGewicht(40, wert, 2.5), undefined);
+      assert.equal(liveCoachGewicht(40, 42.5, wert), undefined);
+    }
   });
 });
 

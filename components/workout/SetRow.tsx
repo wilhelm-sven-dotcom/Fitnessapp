@@ -14,6 +14,7 @@ import { dumbbellHint } from "@/lib/equipment";
 import { fmtGewicht, fmtSatz } from "@/lib/format";
 import { tick } from "@/lib/haptics";
 import { SPRING } from "@/lib/motion";
+import { stufeHoch, stufeRunter } from "@/lib/progression";
 import { cn } from "@/lib/utils";
 import type { SetEntry, Unit } from "@/lib/types";
 
@@ -63,6 +64,7 @@ export function SetRow({
   ghostWeight,
   ghostReps,
   weightStep = 2.5,
+  alignWeightToStep = false,
   zielLabel,
   lastLabel,
   vorschlag,
@@ -89,8 +91,10 @@ export function SetRow({
   ghostWeight?: string;
   /** Ziel-Wiederholungen / Haltezeit — als Platzhalter. */
   ghostReps?: string;
-  /** Schrittweite der Gewichts-Stepper (settings.weightStep, z. B. 1,25/2,5/5). */
+  /** Gewichtsstufe des aktiven Trainingsorts. */
   weightStep?: number;
+  /** An Maschinen vom eingegebenen Wert zur nächsten ladbaren Stufe springen. */
+  alignWeightToStep?: boolean;
   /** Plan-Bereich rechts oben in der Karte: „Ziel 10–15 Wdh“. */
   zielLabel?: string;
   /** „20 kg × 12 · RIR 2“ — bester Satz vom letzten Mal. */
@@ -147,7 +151,11 @@ export function SetRow({
   };
   const stepWeight = (dir: 1 | -1) => {
     const base = num(w) ?? num(ghostWeight) ?? 0;
-    const next = String(Math.max(0, Math.round((base + dir * weightStep) * 100) / 100));
+    let kg = base + dir * weightStep;
+    if (alignWeightToStep && kg > 0) {
+      kg = dir > 0 ? stufeHoch(base, weightStep) : stufeRunter(base, weightStep);
+    }
+    const next = String(Math.max(0, Math.round(kg * 100) / 100));
     setW(next);
     tick();
     window.clearTimeout(commitTimerW.current);

@@ -64,7 +64,7 @@ import { modellPlan } from "@/lib/lf-uebernahme";
 import { ortSignatur } from "@/lib/orte";
 import { estimateRemainingMin, restSecFor } from "@/lib/session-time";
 import { isFilled, workSets } from "@/lib/stats";
-import { pauseStufe, roundStep, stressesInjury } from "@/lib/progression";
+import { liveCoachGewicht, pauseStufe, stressesInjury } from "@/lib/progression";
 import { beatsRecord, exerciseRecords, recordUnit, setMetric } from "@/lib/records";
 import { primeAudio } from "@/lib/beep";
 import { swapPoolFor } from "@/lib/swap-pool";
@@ -72,7 +72,7 @@ import { atlasKopf, atlasStrom, fehlerAus } from "@/lib/atlas/client";
 import { toast } from "@/lib/toast";
 import { success, tap } from "@/lib/haptics";
 import { speak } from "@/lib/voice";
-import { fmtSatz } from "@/lib/format";
+import { fmtGewicht, fmtSatz } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { warmupFor } from "@/lib/warmup";
 import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
@@ -551,13 +551,8 @@ export function SessionRunner() {
     const sets = st.entries[itemId] ?? [];
     if (!sets.some((x) => !x.warmup && (x.reps === "" || x.reps == null)))
       return undefined;
-    const ref = Number(lastSet.weight);
-    if (!Number.isFinite(ref) || ref <= 0) return undefined;
-    const step = weightStep;
-    const bound = Math.max(ref * 0.1, step);
-    const clamped = Math.min(ref + bound, Math.max(ref - bound, adj.value));
-    const rounded = roundStep(clamped, step);
-    return rounded > 0 ? { kind: "weight", value: rounded } : undefined;
+    const value = liveCoachGewicht(Number(lastSet.weight), adj.value, weightStep);
+    return value === undefined ? undefined : { kind: "weight", value };
   };
 
   const requestCoachCall = async (itemId: string, setIdx: number) => {
@@ -611,14 +606,14 @@ export function SessionRunner() {
       if (gen !== coachGenRef.current || activeRef.current?.entries[itemId]?.[setIdx] !== set) return;
       if (!data?.ok || !data.call?.say) return;
       const adjustment = vetAdjustment(data.call.adjustment, itemId, set);
-      // Bei einer unpassenden kg-Angabe auch die dazugehörige Ansage
-      // verwerfen. Ein gerundeter Knopf und ein anderer gesprochener Wert
-      // würden sich widersprechen.
-      if (data.call.adjustment?.kind === "weight" &&
-        (!adjustment || adjustment.value !== data.call.adjustment.value ||
-          adjustment.value === Number(set.weight) ||
-          (adjustment.value > Number(set.weight) && set.rir != null && set.rir < 2))) return;
-      const call: LiveCoachCall = { itemId, say: data.call.say, adjustment };
+      let say = data.call.say;
+      if (data.call.adjustment?.kind === "weight") {
+        if (!adjustment || (adjustment.value > Number(set.weight) && set.rir != null && set.rir < 2)) return;
+        // Die Ansage darf keine andere Last nennen als die Schaltfläche.
+        if (adjustment.value !== data.call.adjustment.value)
+          say = `Für den nächsten Satz schlage ich ${fmtGewicht(adjustment.value)} kg vor.`;
+      }
+      const call: LiveCoachCall = { itemId, say, adjustment };
       setCoachCall(call);
       if (settings.voiceCues) speak(call.say);
     } catch {

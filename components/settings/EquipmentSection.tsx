@@ -187,8 +187,9 @@ export function EquipmentSection() {
       <div className="mt-4">
         <p className="text-sm font-medium text-fg">Gewichtsstufe an diesem Ort</p>
         <p className="mb-2 mt-0.5 text-xs leading-relaxed text-muted">
-          Der kleinste Sprung, den du hier laden kannst. Vorschläge und die
-          Plus-Minus-Tasten runden darauf.
+          {ort.nurLifeFitness
+            ? "Gilt für alle Life-Fitness-Maschinen hier. Vorschläge, Aufwärmsätze und die Plus- und Minustasten nutzen diese Stufe."
+            : "Wähle den kleinsten Gewichtssprung für Vorschläge und die Plus- und Minustasten."}
         </p>
         <Segment
           label="Gewichtsstufe an diesem Ort"

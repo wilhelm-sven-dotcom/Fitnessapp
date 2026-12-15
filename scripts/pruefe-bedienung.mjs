@@ -462,7 +462,7 @@ try {
     await pg2.waitForTimeout(400);
 
     const orte = await pg2.evaluate(() => JSON.parse(localStorage.getItem("wilhelm-training-gyms") || "[]"));
-    const je = Object.fromEntries(orte.map((o) => [o.name, o.weightStep]));
+    const je = Object.fromEntries(orte.map((o) => [o.name, o.nurLifeFitness ? o.lifeFitnessWeightStep : o.weightStep]));
     pruefe(
       je.Zuhause === 1.25 && je.Studio === 5,
       `D · gespeichert je Ort: Zuhause ${komma(je.Zuhause)} kg, Studio ${komma(je.Studio)} kg`,

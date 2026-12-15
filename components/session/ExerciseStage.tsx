@@ -84,7 +84,7 @@ export function ExerciseStage({
   record: ExRecord | null;
   isExam: boolean;
   aidNote?: string;
-  /** Schrittweite der Gewichts-Stepper (settings.weightStep). */
+  /** Gewichtsstufe des aktiven Trainingsorts. */
   weightStep?: number;
   /** Zoetrop-Gate (settings.zoetrope). */
   zoetropOn?: boolean;
@@ -106,7 +106,7 @@ export function ExerciseStage({
   const reduce = useReducedMotion();
 
   const cardio = ex.pattern === "cardio";
-  const { equip } = useTraining();
+  const { equip, activeGym } = useTraining();
   const modell = modelleFuer(ex, equip)[0];
   const geraet = geraetVon(ex);
   const foto = useGeraetFoto(geraet);
@@ -351,6 +351,7 @@ export function ExerciseStage({
                     ghostWeight={s.warmup ? undefined : ghostWeight}
                     ghostReps={s.warmup ? undefined : ghostReps}
                     weightStep={weightStep}
+                    alignWeightToStep={activeGym?.nurLifeFitness}
                     zielLabel={zielLabel}
                     lastLabel={lastInline}
                     vorschlag={state === "active" && !s.warmup ? vorschlag : undefined}

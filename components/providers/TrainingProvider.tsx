@@ -58,7 +58,7 @@ import { trainingLevel } from "@/lib/achievements";
 import { mergeCloudLocal } from "@/lib/merge";
 import {
   cleanEquip, ensureOrte, freierOrtsname, gewichtsstufe, hasFuer,
-  mitLifeFitnessModus, mitOrtsbezug, mitOrtsnamen, ORT_STUDIO_ID,
+  LF_GEWICHTSSTUFE, mitLifeFitnessModus, mitOrtsbezug, mitOrtsnamen, ORT_STUDIO_ID,
 } from "@/lib/orte";
 import { prTimeline } from "@/lib/records";
 import {
@@ -889,6 +889,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     () => gyms.find((g) => g.id === settings.activeGymId) ?? gyms[0] ?? null,
     [gyms, settings.activeGymId],
   );
+  const weightStep = gewichtsstufe(activeGym, settings);
   const equip = useMemo<EquipKey[]>(
     () => (activeGym ? activeGym.equip : equipFlat),
     [activeGym, equipFlat],
@@ -1001,7 +1002,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     () => ({
       log,
       allLib,
-      settings,
+      settings: { ...settings, weightStep },
       cardio,
       muscleVolumes,
       fatigue,
@@ -1020,7 +1021,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       storedTargets: mission?.targets,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [log, allLib, settings, cardio, muscleVolumes, fatigue, phase, weekSetStats,
+    [log, allLib, settings, weightStep, cardio, muscleVolumes, fatigue, phase, weekSetStats,
      seeDoctor, lastBackRed, backSpareToday, todayReadiness, cardioTip, recTpl, recList, estimatedMin, weekCount, daysAgo, mission],
   );
   const trainer = useMemo<TrainerState>(() => {
@@ -1328,6 +1329,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         ...(vorher ? mitOrtsnamen(vorher, clean) : { id: ORT_STUDIO_ID, name: clean }),
         equip: [...STUDIO_EQUIP],
         studioLF1: true, nurLifeFitness: true, nurGeraete: true,
+        lifeFitnessWeightStep: LF_GEWICHTSSTUFE,
       };
       void saveGyms(vorher ? gyms.map((g) => g.id === studio.id ? studio : g) : [...gyms, studio]);
       void updateSettings({activeGymId: studio.id});
@@ -1410,7 +1412,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     const setWeightStep = (step: number, gymId?: string) => {
       const id = gymId ?? activeGym?.id;
       if (!id) return void updateSettings({ weightStep: step });
-      void saveGyms(gyms.map((g) => (g.id === id ? { ...g, weightStep: step } : g)));
+      void saveGyms(gyms.map((g) => {
+        if (g.id !== id) return g;
+        return g.nurLifeFitness ? { ...g, lifeFitnessWeightStep: step } : { ...g, weightStep: step };
+      }));
     };
     const setBikeWarmup = (on: boolean) =>
       void updateSettings({ bikeWarmup: on });
@@ -1903,7 +1908,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setTheme,
       setZoetrope,
       setSplash,
-      weightStep: gewichtsstufe(activeGym, settings),
+      weightStep,
       setWeightStep,
       setBikeWarmup,
       setKeepAwake,
@@ -1961,6 +1966,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     deloadActive,
     gyms,
     activeGym,
+    weightStep,
     equipFlat,
     todaySession,
     jumps,

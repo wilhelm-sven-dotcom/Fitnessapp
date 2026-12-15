@@ -5,7 +5,8 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { Button } from "@/components/ui/Button";
 import { Kicker } from "@/components/ui/Kicker";
 import { STUDIO_LF1 } from "@/lib/life-fitness";
-import { ORT_STUDIO_ID } from "@/lib/orte";
+import { fmtGewicht } from "@/lib/format";
+import { LF_GEWICHTSSTUFE, ORT_STUDIO_ID } from "@/lib/orte";
 import { toast } from "@/lib/toast";
 
 /** Der persönliche Name kommt nur aus dem Link-Fragment. Erst der bewusste
@@ -51,7 +52,8 @@ export function StudioEinrichtung() {
             {" "}
             {alt ? `Ersetzt die Ausstattung von „${alt.name}“` : "Erstellt dein Studio"} mit den{" "}
             {STUDIO_LF1.length} ausgewählten Life-Fitness-Geräten und wählt den Ort für dein
-            Training. Deine bisherigen Sätze bleiben erhalten.
+            Training. Die Maschinen werden auf {fmtGewicht(LF_GEWICHTSSTUFE)} kg pro Stufe eingestellt.
+            Deine bisherigen Sätze bleiben erhalten.
           </>
         )}
       </p>

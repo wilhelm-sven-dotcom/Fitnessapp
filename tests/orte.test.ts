@@ -14,6 +14,21 @@ describe("Gewichtsstufe je Ort", () => {
     assert.equal(gewichtsstufe(null, { weightStep: 5 }), 5);
   });
 
+  test("Life Fitness startet mit 2,5 kg, unabhängig von früheren Orts- und Hantelstufen", () => {
+    const settings = { weightStep: 1.25 };
+    const studio = { nurLifeFitness: true, weightStep: 5 };
+    assert.equal(gewichtsstufe(studio, settings), 2.5);
+    assert.equal(gewichtsstufe({ nurLifeFitness: true }, settings), 2.5);
+    assert.equal(gewichtsstufe({ ...studio, lifeFitnessWeightStep: -1 }, settings), 2.5);
+    assert.equal(gewichtsstufe({ ...studio, nurLifeFitness: false }, settings), 5);
+  });
+
+  test("eine geänderte Maschinenstufe bleibt beim Wechsel des Modus separat", () => {
+    const ort = { nurLifeFitness: true, weightStep: 1.25, lifeFitnessWeightStep: 5 };
+    assert.equal(gewichtsstufe(ort, {}), 5);
+    assert.equal(gewichtsstufe({ ...ort, nurLifeFitness: false }, {}), 1.25);
+  });
+
   test("ohne beides und bei unbrauchbaren Werten gelten 2,5 kg", () => {
     assert.equal(gewichtsstufe(undefined, {}), 2.5);
     assert.equal(gewichtsstufe({ weightStep: 0 }, { weightStep: Number.NaN }), 2.5);

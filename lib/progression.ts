@@ -19,6 +19,21 @@ export const roundStep = (x: number, step = 2.5) => {
   return Math.round(x / s) * s;
 };
 
+/** Die erlaubte Spanne des Live-Coachs endet an der letzten ladbaren Stufe
+ * innerhalb von ±10 % der Last oder einem Schritt, falls dieser größer ist. */
+export function liveCoachGewicht(bisher: number, vorschlag: number, step: number): number | undefined {
+  if (![bisher, vorschlag, step].every((n) => Number.isFinite(n) && n > 0)) return undefined;
+  const spielraum = Math.max(bisher * 0.1, step);
+  if (Math.abs(vorschlag - bisher) > spielraum) return undefined;
+  const unten = Math.ceil((bisher - spielraum) / step) * step;
+  const oben = Math.floor((bisher + spielraum) / step) * step;
+  const gewicht = Math.min(oben, Math.max(unten, roundStep(vorschlag, step)));
+  // Auch bei manuell eingegebenen Zwischenwerten die Richtung beibehalten.
+  if (!Number.isFinite(gewicht) || gewicht <= 0 || gewicht === bisher) return undefined;
+  if (Math.sign(gewicht - bisher) !== Math.sign(vorschlag - bisher)) return undefined;
+  return gewicht;
+}
+
 /**
  * Die nächste ladbare Stufe ÜBER bzw. UNTER einem Gewicht, auf dem Raster der
  * eingestellten Gewichtsstufe. Vorher stieg und fiel das Gewicht immer um

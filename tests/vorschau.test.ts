@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { itemExercise, planZumStart, prefillFor, prescForItem } from "@/lib/active-session";
 import { LIB } from "@/lib/exercises";
+import { gewichtsstufe } from "@/lib/orte";
 import { pauseStufe, presc, reqOk } from "@/lib/progression";
 import { NEUTRAL_SCALE, scaleFor } from "@/lib/readiness";
 import { generateFallbackSession } from "@/lib/session-fallback";
@@ -31,6 +32,15 @@ const opts = {
 };
 
 describe("Vorschau, Vorbelegung und Training", () => {
+  it("steigert an Life-Fitness-Maschinen von 100 auf 102,5 kg und rundet auch die Aufwärmsätze", () => {
+    const weightStep = gewichtsstufe({ nurLifeFitness: true, weightStep: 5 }, { weightStep: 1.25 });
+    const ctx = { ...opts, weightStep };
+    const ziel = prescForItem(itemExercise(presse, item), ctx);
+    assert.equal(ziel.w, "102.5");
+    const saetze = prefillFor(item, presse, ctx, true);
+    assert.deepEqual(saetze.map((s) => s.weight), ["40", "67.5", ziel.w, ziel.w]);
+  });
+
   it("verwendet das Ziel der Einheit auch bei abweichenden Sätzen und Wiederholungen", () => {
     const eingeplant = itemExercise(presse, item);
     const vorschlag = prescForItem(eingeplant, opts);

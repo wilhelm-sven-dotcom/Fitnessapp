@@ -18,6 +18,7 @@
  *   G  Leere Auswahl verhindern und Studiovorlage wiederherstellen.
  *   H  Kompakte Übungsliste, vollständige Varianten und Modellsuche prüfen.
  *   I  Studiovorlage und Satzübernahme mit einem alten Maschinenprotokoll.
+ *   J  Nach der Übernahme greifen an Maschinen die 2,5-kg-Stufen.
  *
  * Läuft gegen den Produktions-Build auf Port 3199 (wie scripts/smoke.mjs).
  * Aufruf: npm run build && npm run pruefe:ort
@@ -224,6 +225,8 @@ try {
   await pg.getByText("Orte & Geräte").first().waitFor({ timeout: 8000 });
   const lf = pg.getByRole("button", { name: /^Life Fitness/ });
   const nurLF = pg.getByRole("switch", { name: "Nur Life Fitness", exact: true });
+  const gewicht = pg.getByRole("group", { name: "Gewichtsstufe an diesem Ort" });
+  const stufe = () => gewicht.locator('[aria-pressed="true"]').innerText();
   const kraft = pg.getByRole("button", { name: "Kraftgeräte", exact: true });
   const nurModelle = async () => (await nurLF.getAttribute("aria-checked")) === "true" &&
     await kraft.isHidden() && await pg.getByText("Kraftgeräte einzeln", { exact: true }).isHidden();
@@ -246,6 +249,8 @@ try {
   await nurLF.click();
   await kraft.waitFor({ timeout: 8000 });
   pruefe((await nurLF.getAttribute("aria-checked")) === "false", "F · weitere Geräte sind wieder wählbar");
+  await gewicht.getByRole("button", { name: "5 kg", exact: true }).click();
+  pruefe(await stufe() === "5 kg", "F · der gemischte Gerätepark hat eine eigene Gewichtsstufe");
   await kraft.click();
   await pg.waitForTimeout(400);
   pruefe((await kraft.getAttribute("aria-pressed")) === "true", "F · weitere Kraftgeräte eingeschaltet");
@@ -256,6 +261,7 @@ try {
   await kraft.waitFor({ state: "hidden", timeout: 8000 });
   pruefe(await nurModelle() && (await lf.innerText()).includes("3 ausgewählt"),
     "F · Nur Life Fitness ist wieder aktiv und behält die drei Kabelstationen");
+  pruefe(await stufe() === "2,5 kg", "F · Life Fitness nutzt 2,5 kg trotz 5 kg im gemischten Modus");
   const vorF = anfragen.length;
   await pg.goto(BASE + "/", { waitUntil: "networkidle" });
   await pg.getByText("Los geht").first().waitFor({ timeout: 8000 });
@@ -367,6 +373,25 @@ try {
   await pg.getByRole("button", { name: /^Test West, 38 Geräte$/ }).waitFor({ timeout: 8000 });
   await pruefeUmbenennung("Test West", "Umbenennung per Enter");
   await pruefeRudersatz(individuell, "Zweite Umbenennung");
+
+  // ── J · Im gemischten Modus sind seit Abschnitt F noch 5 kg gespeichert.
+  await pg.goto(BASE + "/", { waitUntil: "networkidle" });
+  await pg.getByText("Los geht", { exact: false }).first().click();
+  await pg.getByText("Überspringen").first().click();
+  await pg.getByLabel("Aufwärmen beenden").click();
+  await pg.getByTestId("stage-order").waitFor({ timeout: 15000 });
+  const kg = pg.getByLabel("Gewicht in kg").first();
+  const mehr = pg.getByLabel("Gewicht 2,5 kg mehr");
+  const weniger = pg.getByLabel("Gewicht 2,5 kg weniger");
+  await kg.fill("50");
+  await mehr.click();
+  pruefe(Number(await kg.inputValue()) === 52.5, "J · Plus erhöht von 50 auf 52,5 kg");
+  await weniger.click();
+  pruefe(Number(await kg.inputValue()) === 50, "J · Minus setzt wieder auf 50 kg");
+  await kg.fill("51.25");
+  await mehr.click();
+  pruefe(Number(await kg.inputValue()) === 52.5 && (await logLesen()) === individuell,
+    "J · Plus wählt die nächste verfügbare Stufe und das Protokoll bleibt unverändert");
 } catch (e) {
   pruefe(false, `Ablauf abgebrochen: ${e instanceof Error ? e.message : String(e)}`);
 }
