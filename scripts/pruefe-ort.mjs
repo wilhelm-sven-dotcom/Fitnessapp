@@ -13,9 +13,11 @@
  *   E  Bearbeitete Einheit + Umschalten → Hinweis statt stiller
  *      Neukomposition (0 Anfragen); der Knopf stellt dann für den Ort neu
  *      zusammen.
- *   F  Studio auf drei Kabelstationen einschränken und die weiteren
- *      Kraftgeräte an- und abwählen → neuer Plan nur für diese Stationen.
- *   G  Vorlage nach einem Neuladen im Bildkatalog wiederherstellen.
+ *   F  Nur Life Fitness → drei Kabelstationen auswählen. Den Sammelschalter
+ *      für weitere Kraftgeräte außerhalb dieses Modus testen.
+ *   G  Leere Auswahl verhindern und Studiovorlage wiederherstellen.
+ *   H  Kompakte Übungsliste, vollständige Varianten und Modellsuche prüfen.
+ *   I  Studiovorlage und Satzübernahme mit einem alten Maschinenprotokoll.
  *
  * Läuft gegen den Produktions-Build auf Port 3199 (wie scripts/smoke.mjs).
  * Aufruf: npm run build && npm run pruefe:ort
@@ -24,7 +26,7 @@ import { spawn } from "node:child_process";
 import { require } from "tsx/cjs/api";
 import { chromium } from "playwright";
 
-const PORT = 3199;
+const PORT = Number(process.env.PW_ORT_PORT || 3199);
 const BASE = `http://127.0.0.1:${PORT}`;
 const exe = process.env.PW_CHROMIUM || "/opt/pw-browsers/chromium";
 
@@ -221,7 +223,15 @@ try {
   await pg.goto(BASE + "/settings", { waitUntil: "networkidle" });
   await pg.getByText("Orte & Geräte").first().waitFor({ timeout: 8000 });
   const lf = pg.getByRole("button", { name: /^Life Fitness/ });
-  pruefe((await lf.innerText()).includes("38 ausgewählt"), "F · 38 Modelle im Studio");
+  const nurLF = pg.getByRole("switch", { name: "Nur Life Fitness", exact: true });
+  const kraft = pg.getByRole("button", { name: "Kraftgeräte", exact: true });
+  const nurModelle = async () => (await nurLF.getAttribute("aria-checked")) === "true" &&
+    await kraft.isHidden() && await pg.getByText("Kraftgeräte einzeln", { exact: true }).isHidden();
+  const orteLesen = () => pg.evaluate(() => JSON.parse(localStorage.getItem("wilhelm-training-gyms")));
+  const hatVorlage = (orte) => orte.find((g) => g.name === "Studio")?.equip.join() === STUDIO_LF1.join();
+  pruefe(await nurModelle(), "F · Nur Life Fitness ist aktiv, pauschale Kraftgeräte sind ausgeblendet");
+  pruefe((await lf.innerText()).includes("38 ausgewählt") && hatVorlage(await orteLesen()),
+    "F · im Studio stehen ausschließlich die 38 Modelle der Vorlage");
   await lf.click();
   const dialog = pg.getByRole("dialog");
   const knopf = (name) => dialog.getByRole("button", { name, exact: true });
@@ -233,13 +243,19 @@ try {
   await knopf("3 übernehmen").click();
   await knopf("Speichern").click();
   await dialog.waitFor({ state: "hidden" });
-  const kraft = pg.getByRole("button", { name: "Kraftgeräte" });
+  await nurLF.click();
+  await kraft.waitFor({ timeout: 8000 });
+  pruefe((await nurLF.getAttribute("aria-checked")) === "false", "F · weitere Geräte sind wieder wählbar");
   await kraft.click();
   await pg.waitForTimeout(400);
   pruefe((await kraft.getAttribute("aria-pressed")) === "true", "F · weitere Kraftgeräte eingeschaltet");
   await kraft.click();
   await pg.waitForTimeout(400);
   pruefe((await kraft.getAttribute("aria-pressed")) === "false", "F · Kraftgeräte abgewählt");
+  await nurLF.click();
+  await kraft.waitFor({ state: "hidden", timeout: 8000 });
+  pruefe(await nurModelle() && (await lf.innerText()).includes("3 ausgewählt"),
+    "F · Nur Life Fitness ist wieder aktiv und behält die drei Kabelstationen");
   const vorF = anfragen.length;
   await pg.goto(BASE + "/", { waitUntil: "networkidle" });
   await pg.getByText("Los geht").first().waitFor({ timeout: 8000 });
@@ -254,10 +270,12 @@ try {
   pruefe(f.availableIds?.includes("lat_pulldown") && f.availableIds.includes("cable_row") &&
     !f.availableIds.includes("cable_fly"), "F · nur passende Kabelübungen");
 
+  // ── G · Leere Auswahl sperren und Vorlage wiederherstellen ────────────
   await pg.goto(BASE + "/settings", { waitUntil: "networkidle" });
   await lf.click();
   await knopf("Auswahl (3)").click();
   await knopf("Treffer abwählen").click();
+  pruefe(await knopf("Speichern").isDisabled(), "G · eine leere Life-Fitness-Auswahl lässt sich nicht speichern");
   await knopf("Abbrechen").click();
   await dialog.waitFor({ state: "hidden" });
   pruefe((await lf.innerText()).includes("3 ausgewählt"), "G · Abbrechen verwirft Änderungen");
@@ -265,12 +283,65 @@ try {
   await knopf("Nummern einfügen").click();
   await knopf("Studiovorlage laden (38)").click();
   await knopf("Speichern").click();
+  await dialog.waitFor({ state: "hidden" });
   await pg.reload({ waitUntil: "networkidle" });
   await lf.waitFor();
-  const gyms = await pg.evaluate(() => JSON.parse(localStorage.getItem("wilhelm-training-gyms")));
-  const modelle = (name) => gyms.find((g) => g.name === name).equip.filter((k) => k.startsWith("lf:"));
-  pruefe(modelle("Studio").join() === STUDIO_LF1.join() && !modelle("Zuhause").length,
-    "G · nach Reload alle Modelle am richtigen Ort");
+  const gyms = await orteLesen();
+  pruefe(await nurModelle() && hatVorlage(gyms) &&
+    !gyms.find((g) => g.name === "Zuhause").equip.some((k) => k.startsWith("lf:")),
+    "G · nach Reload ausschließlich die 38 Modelle im Studio und keine Zuhause");
+
+  // ── H · Varianten bleiben über die Modellnummer auffindbar ────────────
+  await pg.goto(BASE + "/uebungen", { waitUntil: "networkidle" });
+  const treffer = (n) => pg.getByText(`${n} Treffer`, { exact: true });
+  const anzeigen = pg.getByRole("button", { name: /^12 Varianten anzeigen/ });
+  const studio = pg.getByRole("group", { name: "Katalog für Ort" }).getByRole("button", { name: "Studio" });
+  await anzeigen.waitFor({ timeout: 8000 });
+  pruefe((await studio.getAttribute("aria-pressed")) === "true" &&
+    await treffer(28).isVisible() && await pg.getByText("Gehen oder Laufen auf dem Laufband", { exact: true }).isVisible(),
+    "H · Studio zeigt 28 Übungen einschließlich Cardio");
+  await anzeigen.click();
+  const ausblenden = pg.getByRole("button", { name: /^12 Varianten ausblenden/ });
+  await ausblenden.waitFor({ timeout: 8000 });
+  pruefe(await treffer(40).isVisible(), "H · mit den 12 Varianten sind 40 Übungen sichtbar");
+  await ausblenden.click();
+  await anzeigen.waitFor({ timeout: 8000 });
+  pruefe(await treffer(28).isVisible(), "H · Varianten lassen sich wieder einklappen");
+  await pg.getByLabel("Übung suchen", { exact: true }).fill("047");
+  await treffer(1).waitFor({ timeout: 8000 });
+  pruefe(await pg.getByRole("button").getByText("Lineare Beinpresse", { exact: true }).isVisible(),
+    "H · 047 findet die Lineare Beinpresse auch bei eingeklappten Varianten");
+
+  // ── I · Alte Sätze bleiben auch nach Auswahl des Studionamens sichtbar.
+  const alt = JSON.stringify([{
+    date: new Date(Date.now() - 864000000).toISOString(),
+    dayKey: "today", dayName: "Rücken", focus: "Rücken", ort: "Studio",
+    exercises: [{
+      id: "row_machine", name: "Rudermaschine", unit: "Wdh", note: "Polster 4",
+      sets: [{ weight: "20", reps: "5", warmup: true }, { weight: "52.5", reps: "10", rir: 1 }],
+    }],
+  }]);
+  await pg.evaluate((s) => localStorage.setItem("wilhelm-training-log", s), alt);
+  await pg.goto(BASE + "/settings#lf1=Test%20Studio", { waitUntil: "networkidle" });
+  const uebernehmen = pg.getByRole("button", { name: "Studio übernehmen", exact: true });
+  await uebernehmen.waitFor({ timeout: 8000 });
+  pruefe(hatVorlage(await orteLesen()), "I · ein Link allein ändert den Ort noch nicht");
+  await uebernehmen.click();
+  await uebernehmen.waitFor({ state: "hidden" });
+  await pg.reload({ waitUntil: "networkidle" });
+  await pg.getByText("Deine bisherigen Sätze · 1 zugeordnet", { exact: true }).click();
+  pruefe(await pg.getByText(/069 · Rudern am Kabel/).isVisible() &&
+    (await orteLesen()).some((g) => g.name === "Test Studio" && g.equip.join() === STUDIO_LF1.join()),
+    "I · Vorlage verknüpft den Arbeitssatz mit Gerät 069 und behält die 38 Modelle");
+  await pg.goto(BASE + "/uebungen", { waitUntil: "networkidle" });
+  await pg.getByLabel("Übung suchen", { exact: true }).fill("069");
+  await pg.getByRole("button", { name: /^Rudern am Kabel/ }).first().click();
+  await dialog.getByRole("button", { name: "Verlauf", exact: true }).click();
+  await dialog.getByText("1 Satz übernommen", { exact: true }).waitFor({ timeout: 8000 });
+  pruefe(await dialog.getByText("52,5 kg × 10 · RIR 1", { exact: true }).isVisible() &&
+    await dialog.getByText("Polster 4", { exact: true }).isVisible() &&
+    (await pg.evaluate(() => localStorage.getItem("wilhelm-training-log"))) === alt,
+    "I · Sätze, Reserve und Notiz sind sichtbar, das Logbuch bleibt unverändert");
 } catch (e) {
   pruefe(false, `Ablauf abgebrochen: ${e instanceof Error ? e.message : String(e)}`);
 }

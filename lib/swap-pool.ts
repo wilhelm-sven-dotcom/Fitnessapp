@@ -1,3 +1,4 @@
+import { bewegungKey } from "@/lib/varianten";
 import { reqOk } from "@/lib/progression";
 import type { DailySession } from "@/lib/session-model";
 import type { Exercise } from "@/lib/types";
@@ -33,16 +34,15 @@ export function swapPoolFor(
   has: (k: string) => boolean,
   disabled: readonly string[],
 ): Exercise[] {
-  const usedIds = new Set(session.items.map((it) => it.exerciseId));
+  const used = new Set(session.items.filter((it) => it.id !== itemId).map((it) => bewegungKey(it.exerciseId)));
   const curId = session.items.find((it) => it.id === itemId)?.exerciseId;
   const cur = allLib.find((e) => e.id === curId);
   const available = swapCatalog(allLib, has, disabled, cur?.pattern === "cardio");
-  const rest = available.filter((e) => !usedIds.has(e.id) || e.id === cur?.id);
+  const rest = available.filter((e) => !used.has(bewegungKey(e.id)));
   if (!cur) return rest;
-  return [
-    ...rest.filter((e) => e.pattern === cur.pattern),
-    ...rest.filter((e) => e.pattern !== cur.pattern),
-  ];
+  const rang = (e: Exercise) =>
+    e.id === cur.id ? 0 : bewegungKey(e.id) === bewegungKey(cur.id) ? 1 : e.pattern === cur.pattern ? 2 : 3;
+  return rest.sort((a, b) => rang(a) - rang(b));
 }
 
 /** Ergänzungs-Pool: Zeitblöcke sind manuell ergänzbar. Die automatische
@@ -53,6 +53,6 @@ export function addPoolFor(
   has: (k: string) => boolean,
   disabled: readonly string[],
 ): Exercise[] {
-  const usedIds = new Set(session.items.map((it) => it.exerciseId));
-  return allLib.filter((e) => !usedIds.has(e.id) && !disabled.includes(e.id) && reqOk(e, has));
+  const usedIds = new Set(session.items.map((it) => bewegungKey(it.exerciseId)));
+  return allLib.filter((e) => !usedIds.has(bewegungKey(e.id)) && !disabled.includes(e.id) && reqOk(e, has));
 }

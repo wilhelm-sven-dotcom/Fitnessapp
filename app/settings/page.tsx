@@ -11,6 +11,7 @@ import { CloudSyncSection } from "@/components/settings/CloudSyncSection";
 import { StravaSection } from "@/components/settings/StravaSection";
 import { SpotifySection } from "@/components/settings/SpotifySection";
 import { AtlasSection } from "@/components/settings/AtlasSection";
+import { StudioEinrichtung } from "@/components/settings/StudioEinrichtung";
 import { EquipmentSection } from "@/components/settings/EquipmentSection";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
 import { GymSection } from "@/components/settings/GymSection";
@@ -137,6 +138,7 @@ function SettingsContent() {
       {/* Orte zuerst: die meistgebrauchte Einstellung seit der Ortswahl. */}
       {seg === "training" && (
         <>
+          <StudioEinrichtung />
           <EquipmentSection />
           <AtlasSection />
           <GymSection />

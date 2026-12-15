@@ -10,11 +10,14 @@ import { Segment } from "@/components/ui/Segment";
 import { Sheet } from "@/components/ui/sheet";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { LifeFitnessAuswahl } from "@/components/settings/LifeFitnessAuswahl";
+import { StudioVerlauf } from "@/components/settings/StudioVerlauf";
 import { Toggle } from "@/components/ui/Toggle";
-import { EQUIP_LIST, MASCHINEN, MASCHINEN_KEYS } from "@/lib/exercises";
-import { istModell } from "@/lib/life-fitness";
+import { EQUIP_LIST, MASCHINEN } from "@/lib/exercises";
+import { STUDIO_LF1, durchModelleAbgedeckt, istModell } from "@/lib/life-fitness";
 import { gewichtsstufe, hasFuer } from "@/lib/orte";
 import { availableExercises } from "@/lib/today-session";
+import type { EquipItem } from "@/lib/types";
+import { eineJeBewegung } from "@/lib/varianten";
 import { muscleOf, MUSCLE_ORDER } from "@/lib/volume";
 
 /**
@@ -31,6 +34,7 @@ export function EquipmentSection() {
     toggleEquip,
     setOrtGeraete,
     setNurGeraete,
+    setNurLifeFitness,
     addGym,
     renameGym,
     removeGym,
@@ -47,7 +51,9 @@ export function EquipmentSection() {
   const stats = useMemo(() => {
     if (!ort) return { count: 0, cov: 0 };
     const has = hasFuer(ort);
-    const available = availableExercises(allLib, has, disabledExercises);
+    const available = eineJeBewegung(availableExercises(allLib, has, disabledExercises), {
+      equip: ort.equip,
+    });
     const muscles = new Set<string>();
     available.forEach((e) => {
       const m = muscleOf(e);
@@ -59,8 +65,25 @@ export function EquipmentSection() {
 
   if (!ort) return null;
   const heute = ort.id === activeGym?.id;
-  const alleMaschinen = MASCHINEN_KEYS.every((k) => ort.equip.includes(k));
+  const abgedeckt = durchModelleAbgedeckt(ort.equip);
+  const weitereAusstattung = EQUIP_LIST.filter((e) => !abgedeckt(e.key));
+  const maschinen = MASCHINEN.filter((e) => !abgedeckt(e.key));
+  const alleMaschinen = maschinen.every((e) => ort.equip.includes(e.key));
   const weitere = ort.equip.filter((k) => !istModell(k)).length;
+  const geraeteChip = (e: EquipItem) => {
+    const on = ort.equip.includes(e.key);
+    return (
+      <ChipToggle
+        key={e.key}
+        active={on}
+        onClick={() => toggleEquip(e.key, ort.id)}
+        className="flex min-h-11 items-center gap-1.5 px-4"
+      >
+        {on && <Check size={16} strokeWidth={2.5} aria-hidden />}
+        {e.label}
+      </ChipToggle>
+    );
+  };
 
   return (
     <section className="mb-4 rounded-card border-dick border-rand bg-surface-1 p-4">
@@ -92,7 +115,7 @@ export function EquipmentSection() {
           Name
         </span>
         <input
-          key={ort.id}
+          key={ort.id + ort.name}
           defaultValue={ort.name}
           maxLength={40}
           onBlur={(e) => {
@@ -106,66 +129,60 @@ export function EquipmentSection() {
         />
       </label>
 
-      <LifeFitnessAuswahl key={ort.id} ort={ort} />
-      <p className="mb-2 text-sm leading-relaxed text-muted">
-        Weitere Ausstattung ohne Modellangabe · {weitere} ausgewählt
-      </p>
-      {/* Mehrfachauswahl im ChipToggle-Rezept: gewählt in Tinte mit Haken,
-          nicht gewählt mit Rand, beide voll lesbar. */}
-      <div className="flex flex-wrap gap-2">
-        {EQUIP_LIST.map((e) => {
-          const on = ort.equip.includes(e.key);
-          return (
-            <ChipToggle
-              key={e.key}
-              active={on}
-              onClick={() => toggleEquip(e.key, ort.id)}
-              className="flex min-h-11 items-center gap-1.5 px-4"
-            >
-              {on && <Check size={16} strokeWidth={2.5} aria-hidden />}
-              {e.label}
-            </ChipToggle>
-          );
-        })}
-      </div>
-
-      {/* Kraftgeräte einzeln; der Sammelknopf wählt alle an oder ab. */}
-      <div className="mt-4 flex items-center justify-between gap-2">
-        <p className="text-sm font-bold text-fg">Kraftgeräte einzeln</p>
-        <ChipToggle
-          active={alleMaschinen}
-          onClick={() => setOrtGeraete(MASCHINEN_KEYS, !alleMaschinen, ort.id)}
-          className="flex min-h-11 items-center gap-1.5 px-4"
-        >
-          {alleMaschinen && <Check size={16} strokeWidth={2.5} aria-hidden />}
-          Kraftgeräte
-        </ChipToggle>
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {MASCHINEN.map((e) => {
-          const on = ort.equip.includes(e.key);
-          return (
-            <ChipToggle
-              key={e.key}
-              active={on}
-              onClick={() => toggleEquip(e.key, ort.id)}
-              className="flex min-h-11 items-center gap-1.5 px-4"
-            >
-              {on && <Check size={16} strokeWidth={2.5} aria-hidden />}
-              {e.label}
-            </ChipToggle>
-          );
-        })}
-      </div>
-
-      <div className="mt-4 rounded-inner border-dick border-rand px-3.5 py-3">
+      <div className="mb-3">
         <Toggle
-          checked={!!ort.nurGeraete}
-          onChange={(on) => setNurGeraete(on, ort.id)}
-          label="Nur an Geräten trainieren"
-          hint="ATLAS plant mit Maschinen, Kabelzügen und festen Stationen. Für Hantelübungen auf der Bank schalte diese Option aus."
+          checked={!!ort.nurLifeFitness}
+          onChange={(an) => setNurLifeFitness(ort.id, an)}
+          label="Nur Life Fitness"
+          hint={
+            ort.nurLifeFitness
+              ? "Frühere Sätze bleiben bei der passenden Übung sichtbar. Die App plant hier ausschließlich mit den gewählten Life-Fitness-Geräten."
+              : ort.equip.some(istModell)
+                ? "Beim Einschalten bleiben hier nur deine ausgewählten Life-Fitness-Geräte in der Liste."
+                : `Beim Einschalten ersetzen die ${STUDIO_LF1.length} Life-Fitness-Geräte der Studiovorlage die bisherige Ausstattung an diesem Ort.`
+          }
         />
       </div>
+      <LifeFitnessAuswahl key={ort.id} ort={ort} />
+      {ort.nurLifeFitness && <StudioVerlauf ort={ort} />}
+      {!ort.nurLifeFitness && (
+        <>
+          <p className="mb-2 text-sm leading-relaxed text-muted">
+            Weitere Ausstattung ohne Modellangabe · {weitere} ausgewählt
+            {(weitereAusstattung.length < EQUIP_LIST.length || maschinen.length < MASCHINEN.length) && (
+              <span className="block text-xs">Deine Life-Fitness-Modelle decken die übrigen Geräte bereits ab.</span>
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {weitereAusstattung.map(geraeteChip)}
+            {maschinen.length === 1 && geraeteChip(maschinen[0])}
+          </div>
+          {maschinen.length > 1 && (
+            <>
+              <div className="mt-4 flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-fg">Kraftgeräte einzeln</p>
+                <ChipToggle
+                  active={alleMaschinen}
+                  onClick={() => setOrtGeraete(maschinen.map((e) => e.key), !alleMaschinen, ort.id)}
+                  className="flex min-h-11 items-center gap-1.5 px-4"
+                >
+                  {alleMaschinen && <Check size={16} strokeWidth={2.5} aria-hidden />}
+                  Kraftgeräte
+                </ChipToggle>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">{maschinen.map(geraeteChip)}</div>
+            </>
+          )}
+          <div className="mt-4 rounded-inner border-dick border-rand px-3.5 py-3">
+            <Toggle
+              checked={!!ort.nurGeraete}
+              onChange={(on) => setNurGeraete(on, ort.id)}
+              label="Nur an Geräten trainieren"
+              hint="ATLAS plant mit Maschinen, Kabelzügen und festen Stationen. Für Hantelübungen auf der Bank schalte diese Option aus."
+            />
+          </div>
+        </>
+      )}
 
       <div className="mt-4">
         <p className="text-sm font-medium text-fg">Gewichtsstufe an diesem Ort</p>
@@ -186,7 +203,8 @@ export function EquipmentSection() {
 
       <p className="mt-3 flex items-center justify-between gap-2 rounded-inner bg-surface-0 px-3 py-2.5 text-sm text-muted">
         <span>
-          <span className="font-semibold tabular-nums text-fg">{stats.count}</span> Kraftübungen
+          <span className="font-semibold tabular-nums text-fg">{stats.count}</span>{" "}
+          {stats.count === 1 ? "Kraftübung" : "Kraftübungen"}
         </span>
         <span>
           <span className="font-semibold tabular-nums text-fg">{stats.cov}</span>/{MUSCLE_ORDER.length}{" "}

@@ -20,7 +20,7 @@ import { Segment } from "@/components/ui/Segment";
 import { Sheet } from "@/components/ui/sheet";
 import { useOffline } from "@/lib/use-offline";
 import { youtubeEmbedUrl } from "@/lib/youtube";
-import type { Exercise, Muscle } from "@/lib/types";
+import type { Exercise, GymProfile, Muscle } from "@/lib/types";
 
 type Reiter = "anleitung" | "verlauf";
 
@@ -32,6 +32,8 @@ export interface PlanVorschau {
   anzahl: number;
   ziel: string;
   why: string;
+  vergleich?: { zuletzt: string; heute: string };
+  vergleichAlt?: string;
   aktualisiert: boolean;
   wechseln: (index: number) => void;
 }
@@ -92,6 +94,7 @@ export function GuideSheet({
   onClose,
   ex,
   modelle,
+  ort,
   plan,
   startTab = "anleitung",
 }: {
@@ -100,11 +103,12 @@ export function GuideSheet({
   ex: Exercise | null;
   /** Im Katalog kann ein anderer Ort als der aktive ausgewählt sein. */
   modelle?: Modell[];
+  ort?: GymProfile | null;
   plan?: PlanVorschau;
   /** Aus dem Fortschritt kommend: direkt den Verlauf zeigen. */
   startTab?: Reiter;
 }) {
-  const { equip, exerciseVideos, setExerciseVideo, exerciseNotes, setExerciseNote, settings } =
+  const { equip, activeGym, exerciseVideos, setExerciseVideo, exerciseNotes, setExerciseNote, settings } =
     useTraining();
   const [tab, setTab] = useState<Reiter>(startTab);
   useEffect(() => {
@@ -195,7 +199,7 @@ export function GuideSheet({
               className="mb-3"
             />
           )}
-          {!plan && tab === "verlauf" && <GuideVerlauf ex={ex} />}
+          {!plan && tab === "verlauf" && <GuideVerlauf ex={ex} ort={ort === undefined ? activeGym : ort} />}
           {(plan || tab === "anleitung") && (
             <>
               <UebungsBild
@@ -204,6 +208,19 @@ export function GuideSheet({
                 modell={modelleHier[0]}
                 animation={settings.zoetrope !== false}
               />
+              {plan?.vergleich && !plan.aktualisiert && (
+                <div className="mb-3 rounded-inner bg-surface-2 px-3 py-2.5 text-sm tabular-nums">
+                  <p className="font-bold text-fg">Ziel pro Satz · {plan.vergleich.heute}</p>
+                  <p className="mt-1 break-words text-muted">Zuletzt · {plan.vergleich.zuletzt}</p>
+                </div>
+              )}
+              {plan?.vergleichAlt && !plan.aktualisiert && (
+                <div className="mb-3 rounded-inner bg-surface-2 px-3 py-2.5 text-sm">
+                  <p className="font-bold text-fg">Früheres Gerät · nur zum Vergleich</p>
+                  <p className="mt-1 break-words tabular-nums text-muted">{plan.vergleichAlt}</p>
+                  <p className="mt-1 text-fg">Die Übersetzung kann abweichen. Teste die neue Station mit wenig Gewicht.</p>
+                </div>
+              )}
               <Ausfuehrung ex={ex} why={plan?.why} notiz={plan ? userNote : undefined} />
               {(!plan || modelleHier.length > 1) && modelleHier.length > 0 && (
                 <div className="mb-3 space-y-2">

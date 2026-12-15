@@ -30,6 +30,7 @@ export function SessionEditSheet({
   session,
   allLib,
   has,
+  doneSetsFor,
   onChange,
 }: {
   open: boolean;
@@ -37,6 +38,8 @@ export function SessionEditSheet({
   session: DailySession;
   allLib: Exercise[];
   has: (k: string) => boolean;
+  /** Nur im laufenden Training. Eingetragene Arbeitssätze bleiben an ihrer Übung. */
+  doneSetsFor?: (itemId: string) => number;
   onChange: (next: DailySession) => void;
 }) {
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
@@ -64,6 +67,8 @@ export function SessionEditSheet({
           {session.items.map((it, i) => {
             const ex = byId.get(it.exerciseId);
             if (!ex) return null;
+            const done = doneSetsFor?.(it.id) ?? 0;
+            const locked = done > 0;
             return (
               <div key={it.id} className="rounded-inner bg-surface-0 p-3">
                 <div className="flex items-start gap-2">
@@ -113,7 +118,7 @@ export function SessionEditSheet({
                     <div className="flex items-center rounded-pill bg-surface-2">
                       <Pressable
                         onClick={() => onChange(setItemSets(session, it.id, it.sets - 1))}
-                        disabled={it.sets <= 1}
+                        disabled={it.sets <= Math.max(1, done)}
                         aria-label="Ein Satz weniger"
                         className="flex h-11 w-11 items-center justify-center rounded-pill text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
                       >
@@ -134,21 +139,27 @@ export function SessionEditSheet({
                   )}
                   <Pressable
                     onClick={() => setSwapFor(it.id)}
+                    disabled={locked}
                     aria-label={`${ex.name} tauschen`}
-                    className="ml-auto flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-pill border border-line px-2 text-sm font-semibold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+                    className="ml-auto flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-pill border border-line px-2 text-sm font-semibold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
                   >
                     <ArrowLeftRight size={16} aria-hidden />{" "}
                     <span className="hidden min-[368px]:inline">Tauschen</span>
                   </Pressable>
                   <Pressable
                     onClick={() => onChange(removeItem(session, it.id))}
-                    disabled={session.items.length <= 1}
+                    disabled={locked || session.items.length <= 1}
                     aria-label={`${ex.name} entfernen`}
                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-gefahr focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
                   >
                     <Trash2 size={18} />
                   </Pressable>
                 </div>
+                {locked && (
+                  <p className="mt-2 text-sm leading-snug text-muted">
+                    Bereits protokolliert. Tauschen und Entfernen sind gesperrt.
+                  </p>
+                )}
               </div>
             );
           })}

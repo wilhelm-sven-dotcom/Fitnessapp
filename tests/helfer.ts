@@ -15,7 +15,7 @@ export function ex(id: string, plan: Partial<Exercise> = {}): Exercise {
 }
 
 export const hasZuhause = hasFuer({ equip: DEFAULT_EQUIP, nurGeraete: false });
-export const hasStudio = hasFuer({ equip: STUDIO_EQUIP, nurGeraete: true });
+export const hasStudio = hasFuer({ equip: STUDIO_EQUIP, nurGeraete: true, nurLifeFitness: true });
 
 /** Ein Arbeitssatz. */
 export const satz = (weight: number | string, reps: number, rir?: number): SetEntry => ({

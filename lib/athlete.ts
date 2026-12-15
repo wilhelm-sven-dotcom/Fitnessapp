@@ -3,8 +3,10 @@ import type {
   BodyMetric,
   Experience,
   InjuryArea,
+  Muscle,
   TrainingGoal,
 } from "@/lib/types";
+import { MUSCLE_LABEL, MUSCLE_ORDER } from "@/lib/volume";
 
 /**
  * A fully-resolved profile: the user's `athleteProfile` with sensible fallbacks.
@@ -18,7 +20,17 @@ export interface EffectiveProfile {
   bodyweightKg: number;
   experience: Experience;
   goals: TrainingGoal[];
+  fokusMuskeln?: Muscle[];
   injuries: InjuryArea[];
+}
+
+export const MAX_FOKUSMUSKELN = 2;
+
+/** Auch aus importierten Profilen nur bekannte Gruppen in der gewählten Reihenfolge übernehmen. */
+function fokusAuswahl(werte: unknown): Muscle[] {
+  if (!Array.isArray(werte)) return [];
+  const muskeln = werte.filter((m): m is Muscle => MUSCLE_ORDER.includes(m));
+  return [...new Set(muskeln)].slice(0, MAX_FOKUSMUSKELN);
 }
 
 export function effectiveProfile(
@@ -34,6 +46,7 @@ export function effectiveProfile(
     bodyweightKg: p.bodyweightKg ?? latestBw ?? 90,
     experience: p.experience ?? "fortgeschritten",
     goals: p.goals && p.goals.length ? p.goals : ["aufbau", "optik"],
+    fokusMuskeln: fokusAuswahl(p.fokusMuskeln),
     injuries: p.injuries ?? ["rücken"],
   };
 }
@@ -65,11 +78,13 @@ export function athletePersona(p: EffectiveProfile, name?: string): string {
   who.push(`${p.heightCm} cm`);
   who.push(`${p.bodyweightKg} kg`);
   const goals = p.goals.map((g) => GOAL_LABEL[g]).join(" + ");
-  const lead = name?.trim() ? `Profil von ${name.trim()}: ` : "Profil: ";
+  const lead = name?.trim() ? `Profil von ${name.trim()} · ` : "Profil · ";
   const inj = p.injuries.length
-    ? ` Beachte besonders: ${p.injuries
-        .map((i) => INJURY_LABEL[i])
-        .join(", ")} — schonend, aber progressiv belasten (Aufbau statt Dauer-Tabu).`
+    ? ` Nur schonend belasten · ${p.injuries.map((i) => INJURY_LABEL[i]).join(", ")}.`
     : "";
-  return `${lead}${who.join(", ")}; Trainingserfahrung ${EXP_LABEL[p.experience]}; Ziel ${goals}.${inj}`;
+  const fokus = fokusAuswahl(p.fokusMuskeln).map((m) => MUSCLE_LABEL[m]);
+  const wunsch = fokus.length
+    ? ` Bevorzuge ${fokus.join(" und ")} bei ausreichender Erholung und passender Ausstattung.${inj ? " Schonung geht vor." : ""}`
+    : "";
+  return `${lead}${who.join(", ")} · Trainingserfahrung ${EXP_LABEL[p.experience]} · Ziel ${goals}.${inj}${wunsch}`;
 }

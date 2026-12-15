@@ -6,19 +6,28 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { KENNZAHL, fmtKennzahl, seriesFor } from "@/lib/exercise-series";
 import { fmtDate, fmtDateShort, fmtSatz } from "@/lib/format";
 import { isFilled, workSets } from "@/lib/stats";
-import type { Exercise } from "@/lib/types";
+import { studioVerlauf, satzAnzahl, type FruehereSaetze } from "@/lib/lf-uebernahme";
+import type { Exercise, GymProfile } from "@/lib/types";
 
 /**
  * „Verlauf“ im Übungsdetail: Bestwert (beschriftet), die letzten drei Sätze
  * und die Kurve je Einheit. Rechnet nur, solange der Reiter offen ist (die
  * Komponente wird erst dann gemountet).
  */
-export function GuideVerlauf({ ex }: { ex: Exercise }) {
-  const { log } = useTraining();
+export function GuideVerlauf({ ex, ort }: { ex: Exercise; ort?: GymProfile | null }) {
+  const { log: alle } = useTraining();
+  const verlauf = useMemo(
+    () => (ort?.nurLifeFitness ? studioVerlauf(alle, ort) : null),
+    [alle, ort],
+  );
+  const log = verlauf?.hier ?? alle;
+  const uebernommen = verlauf?.uebernommen.filter((e) => e.ziel?.id === ex.id) ?? [];
   const serie = useMemo(() => seriesFor(log, ex.id), [log, ex.id]);
   const letzte = useMemo(() => {
     const out: { date: string; text: string }[] = [];
-    const neueste = [...log].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const neueste = [...log].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    );
     for (const s of neueste) {
       const e = (s.exercises ?? []).find((x) => x.id === ex.id);
       if (!e) continue;
@@ -26,7 +35,10 @@ export function GuideVerlauf({ ex }: { ex: Exercise }) {
       for (let i = sets.length - 1; i >= 0 && out.length < 3; i--) {
         const st = sets[i];
         const rir = e.unit !== "Sek" && st.rir != null ? ` · RIR ${st.rir}` : "";
-        const text = e.unit === "Min" ? `${st.reps} Min` : `${fmtSatz(st.weight, st.reps, e.unit === "Sek")}${rir}`;
+        const text =
+          e.unit === "Min"
+            ? `${st.reps} Min`
+            : `${fmtSatz(st.weight, st.reps, e.unit === "Sek")}${rir}`;
         out.push({ date: s.date, text });
       }
       if (out.length >= 3) break;
@@ -35,10 +47,11 @@ export function GuideVerlauf({ ex }: { ex: Exercise }) {
   }, [log, ex.id]);
 
   if (!serie) {
+    if (uebernommen.length) return <AndereStation liste={uebernommen} />;
     return (
       <p className="text-sm leading-relaxed text-muted">
-        Noch kein Eintrag. Nach der ersten Einheit mit dieser Übung stehen hier Bestwert,
-        die letzten Sätze und die Kurve.
+        Noch kein Eintrag. Nach der ersten Einheit mit dieser Übung stehen hier Bestwert, die
+        letzten Sätze und die Kurve.
       </p>
     );
   }
@@ -46,9 +59,7 @@ export function GuideVerlauf({ ex }: { ex: Exercise }) {
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-3xs font-bold text-muted">
-          Bestwert · {KENNZAHL[serie.kind]}
-        </p>
+        <p className="text-3xs font-bold text-muted">Bestwert · {KENNZAHL[serie.kind]}</p>
         <p className="mt-1 font-display text-3xl font-extrabold leading-none tabular-nums text-rekord">
           {fmtKennzahl(serie.kind, serie.best)}
         </p>
@@ -59,11 +70,10 @@ export function GuideVerlauf({ ex }: { ex: Exercise }) {
         </p>
       </div>
 
+      {!!uebernommen.length && <AndereStation liste={uebernommen} />}
       {letzte.length > 0 && (
         <div>
-          <p className="mb-1 text-3xs font-bold text-muted">
-            Letzte Sätze
-          </p>
+          <p className="mb-1 text-3xs font-bold text-muted">Letzte Sätze</p>
           <ul>
             {letzte.map((l, i) => (
               <li
@@ -86,10 +96,42 @@ export function GuideVerlauf({ ex }: { ex: Exercise }) {
           points={serie.points.map((p) => ({ date: p.date, value: p.value, label: p.label }))}
         />
         <p className="mt-1 text-sm text-muted">
-          {serie.points.length} {serie.points.length === 1 ? "Einheit" : "Einheiten"} · Antippen
-          und ziehen zeigt den Wert.
+          {serie.points.length} {serie.points.length === 1 ? "Einheit" : "Einheiten"} · Antippen und
+          ziehen zeigt den Wert.
         </p>
       </div>
+    </div>
+  );
+}
+
+function AndereStation({ liste }: { liste: FruehereSaetze[] }) {
+  const n = satzAnzahl(liste);
+  return (
+    <div className="rounded-inner bg-surface-2 p-3 text-sm text-fg">
+      <h4 className="font-bold">
+        {n} {n === 1 ? "Satz übernommen" : "Sätze übernommen"}
+      </h4>
+      <p className="mt-1 text-muted">
+        Die frühere Station hat eine andere Mechanik. Die Gewichte dienen als Vergleich. Für neue
+        Ziele und Rekorde zählt die aktuelle Station.
+      </p>
+      {[...liste].reverse().map(({ date, von }, i) => (
+        <details key={date + i} open={i === 0} className="mt-2 border-t border-line">
+          <summary className="min-h-11 cursor-pointer py-3 font-bold">
+            {fmtDateShort(date)} · {von.name}
+          </summary>
+          {von.sets
+            .filter((s) => Number(s.reps) > 0)
+            .map((s, j) => (
+              <p key={j} className="mb-1 tabular-nums">
+                {s.warmup && "Aufwärmen · "}
+                {fmtSatz(s.weight, s.reps, von.unit === "Sek")}
+                {s.rir != null && ` · RIR ${s.rir}`}
+              </p>
+            ))}
+          {von.note && <p className="break-words text-muted">{von.note}</p>}
+        </details>
+      ))}
     </div>
   );
 }

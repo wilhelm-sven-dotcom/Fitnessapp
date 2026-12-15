@@ -50,7 +50,9 @@ describe("Ein Ort je Name", () => {
   test("verschiedene Namen bleiben, ein zweiter Lauf ändert nichts mehr", () => {
     const r = ensureOrte([alt, studio], [], { ...fertig, activeGymId: "gym_abc" });
     assert.equal(r.gyms.length, 2);
-    assert.equal(r.changed, false);
+    assert.deepEqual(r.gyms[0], alt);
+    assert.equal(r.gyms[1].nurLifeFitness, true);
+    assert.equal(ensureOrte(r.gyms, [], r.settings).changed, false);
   });
 
   test("neuer oder umbenannter Ort bekommt einen freien Namen", () => {

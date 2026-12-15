@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { ChipToggle } from "@/components/ui/ChipToggle";
 import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
+import { ALLE_GERAETE } from "@/lib/exercises";
 import {
   LIFE_FITNESS, STUDIO_LF1, ausBildkatalog, istModell, katalogNr, mitModellen, modellBild,
   modellSuche, pauschal, type Modell,
@@ -15,6 +16,7 @@ import { hasFuer } from "@/lib/orte";
 import { availableExercises } from "@/lib/today-session";
 import type { GymProfile, ModellKey } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { eineJeBewegung } from "@/lib/varianten";
 
 const GRUPPEN = [...new Set(LIFE_FITNESS.map((m) => m.gruppe))];
 const feld = "min-h-11 min-w-0 rounded-inner border-dick border-rand bg-surface-1 px-3 text-base text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus";
@@ -64,10 +66,18 @@ function Katalog({ ort, schliessen }: { ort: GymProfile; schliessen: () => void 
   const [detail, setDetail] = useState<Modell | null>(null);
   const liste = useRef<HTMLDivElement>(null);
   const ausloeser = useRef<HTMLButtonElement>(null);
-  const hatPauschal = ort.equip.some(pauschal);
-  const [ersetzen, setErsetzen] = useState(!auswahl.length && !!ort.nurGeraete);
-  const neu = mitModellen(ort.equip, auswahl, ersetzen && auswahl.length > 0);
-  const zahl = availableExercises(allLib, hasFuer({ ...ort, equip: neu }), disabledExercises).length;
+  const [ersetzen, setErsetzen] = useState(false);
+  const leer = !!ort.nurLifeFitness && auswahl.length === 0;
+  const { neu, uebrige, doppelte, zahl } = useMemo(() => {
+    const basis = ort.nurLifeFitness ? [] : ort.equip;
+    const kombiniert = mitModellen(basis, auswahl, false);
+    const uebrige = ALLE_GERAETE.filter((e) => pauschal(e.key) && kombiniert.includes(e.key));
+    const doppelte = basis.filter(pauschal).length - uebrige.length;
+    const neu = ersetzen && auswahl.length > 0 ? kombiniert.filter((k) => !pauschal(k)) : kombiniert;
+    const has = hasFuer({ ...ort, equip: neu });
+    const zahl = eineJeBewegung(availableExercises(allLib, has, disabledExercises), { equip: neu }).length;
+    return { neu, uebrige, doppelte, zahl };
+  }, [ort, auswahl, ersetzen, allLib, disabledExercises]);
   const importKeys = ausBildkatalog(nummern);
   const treffer = useMemo(() => LIFE_FITNESS.filter((m) =>
     (!gruppe || gruppe === m.gruppe) && (!nurAuswahl || auswahl.includes(m.key)) && modellSuche(m, suche)
@@ -199,21 +209,31 @@ function Katalog({ ort, schliessen }: { ort: GymProfile; schliessen: () => void 
               </div>
               <p className="mt-2 text-xs text-muted">Produktbilder © Life Fitness · Dezember 2026</p>
             </div>
-            {hatPauschal && auswahl.length > 0 && (
+            {!ort.nurLifeFitness && uebrige.length > 0 && auswahl.length > 0 && (
               <label className="flex min-h-11 items-center gap-2 text-xs leading-snug">
                 <input type="checkbox" className="h-5 w-5 shrink-0 accent-accent" checked={ersetzen}
                   onChange={(e) => setErsetzen(e.target.checked)} />
-                Bisherige Maschinen, Kabelzug, Bank und Bike durch die Auswahl ersetzen
+                {uebrige.length <= 3
+                  ? `Auch ${uebrige.map((e) => e.label).join(", ")} ohne Modellangabe entfernen`
+                  : `Auch übrige Maschinen, Kabelzug, Bank und Bike ohne Modell entfernen (${uebrige.length})`}
               </label>
             )}
             <p className="text-xs text-muted" aria-live="polite">
-              {auswahl.length} ausgewählt · {zahl} {zahl === 1 ? "Kraftübung" : "Kraftübungen"} am Ort
+              {leer ? (
+                <span className="font-semibold text-fg">Wähle mindestens ein Life-Fitness-Gerät aus.</span>
+              ) : (
+                <>{auswahl.length} ausgewählt · {zahl} {zahl === 1 ? "Kraftübung" : "Kraftübungen"} am Ort</>
+              )}
+              {doppelte > 0 && <span className="block">
+                {doppelte === 1 ? "1 doppelter Eintrag entfällt." : `${doppelte} doppelte Einträge entfallen.`}
+              </span>}
             </p>
           </>
         )}
         <div className="flex items-center gap-2">
           <Button variant="ghost" onClick={schliessen}>Abbrechen</Button>
-          {!importieren && <Button className="flex-1" onClick={() => {
+          {!importieren && <Button className="flex-1" disabled={leer} onClick={() => {
+            if (leer) return;
             ersetzeOrtGeraete(ort.id, neu);
             schliessen();
           }}>Speichern</Button>}

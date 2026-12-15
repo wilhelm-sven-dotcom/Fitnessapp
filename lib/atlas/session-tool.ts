@@ -1,3 +1,4 @@
+import { bewegungKey } from "@/lib/varianten";
 import type { PlannedExercise, SessionVariant } from "@/lib/session-model";
 
 /**
@@ -106,8 +107,8 @@ export function sanitizeDailySession(
     if (!it || typeof it !== "object") continue;
     const r = it as Record<string, unknown>;
     const id = typeof r.exerciseId === "string" ? r.exerciseId : "";
-    if (!allowed.has(id) || seen.has(id)) continue;
-    seen.add(id);
+    if (!allowed.has(id) || seen.has(bewegungKey(id))) continue;
+    seen.add(bewegungKey(id));
     const repLow = clampInt(r.repLow, 1, 999, 8);
     items.push({
       id: `i${items.length + 1}`,

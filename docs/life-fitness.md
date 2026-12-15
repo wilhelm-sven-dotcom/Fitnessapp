@@ -9,23 +9,63 @@
    und öffnet auf Wunsch die Herstellerseite.
 3. **Nummern einfügen** liest eine Liste wie `LF1: 001, 011, 039`. Dort
    kannst du auch **Studiovorlage laden (38)** wählen. Die Liste ersetzt
-   die aktuelle Modellauswahl im Entwurf. Prüfe vor dem Speichern, ob
-   pauschal aktivierte Maschinen, Bank, Kabelzug und Bike bleiben sollen.
+   die aktuelle Modellauswahl im Entwurf. Die App entfernt pauschale
+   Geräte, wenn konkrete Modelle deren Funktionen abdecken. Mit **Nur
+   Life Fitness** enthält der Ort ausschließlich die gewählten Modelle.
 4. **Speichern** übernimmt die Ausstattung für diesen Ort. Andere Orte und
    der Trainingsverlauf bleiben erhalten. Eine bereits bearbeitete Einheit
    kannst du auf der Heute-Seite ausdrücklich neu zusammenstellen lassen.
 
-Neue und bisher unveränderte Standardstudios erhalten die Vorlage einmalig.
-Sie enthält 20 Insignia-Geräte, eine Plate-Loaded-Beinpresse, sechs PWR-Play-
-Stationen, sieben Bänke und Stationen sowie vier Ausdauergeräte. Die sechs
-bisherigen Angaben zu freien Gewichten, Klimmzugstange, Bändern und Box
-bleiben unter „Weitere Ausstattung“ separat einstellbar. Individuell
-konfigurierte Studios behalten ihre bisherige Auswahl.
+Beim ersten Laden des Updates erhält der vordefinierte Ort „Studio“ den
+Modus **Nur Life Fitness**. Eine vorhandene Modellauswahl bleibt bestehen.
+Bei einer bisherigen Ausstattung ohne Modelle greift die Vorlage mit
+38 Stationen. Eine frühere ausdrückliche Abwahl, andere Orte, laufende
+Einheiten und gespeicherte Protokolle bleiben erhalten. Die Vorlage enthält
+20 Insignia-Geräte, eine Plate-Loaded-Beinpresse, sechs PWR-Play-Stationen,
+sieben Bänke und Stationen sowie vier Ausdauergeräte. Ein persönlicher Link
+mit dem Fragment `/settings#lf1=Studiobezeichnung` zeigt die Vorlage an.
+Erst **Studio übernehmen** setzt die 38 Modelle und den gewählten Namen.
 
-Mit **Nur an Geräten trainieren** ergeben sich für diese Vorlage 36
-Kraftübungen, solange keine ausgeblendet sind. Für das Bankdrücken mit
-Langhantel und andere freie Übungen muss der Schalter aus und die passende
-Hantel vorhanden sein. **Heute → Bearbeiten → Übung hinzufügen** bietet
+Mit **Nur Life Fitness** ergeben sich für diese Vorlage 24
+Kraftbewegungen mit insgesamt 36 Varianten. Im Katalog am Ort zeigt
+**12 Varianten anzeigen** die weiteren Ausführungen. Die Suche findet
+auch eingeklappte Varianten anhand ihrer Nummer. Im Trainingsplan
+belegen z. B. die Beinpressen 001 und 047 zusammen einen Platz. Über
+**Tauschen** wechselst du vor dem ersten Arbeitssatz zwischen beiden.
+Bei der nächsten Planung bevorzugt die App die zuletzt an diesem Ort
+trainierte Variante. Beide behalten ihre eigenen Gewichte.
+
+## Frühere Sätze
+
+**Einstellungen → Training → Orte & Geräte → Deine bisherigen Sätze** zeigt
+die Zuordnung je Übung. Die App liest die bestehenden Protokolle bei jedem
+Aufruf. Wochenvolumen, Rekorde und die Anzahl der Einheiten erhöhen sich
+durch die Umstellung nicht. Bei gleicher Übung bleibt der Verlauf direkt
+verfügbar. Unter **Katalog → Übung → Verlauf** sind auch übernommene Sätze
+an ähnlichen Stationen sichtbar.
+
+| Frühere Übung | Zuordnung in der Vorlage |
+| --- | --- |
+| Beinpresse, Beinstrecker, Brustpresse und weitere identische Übungen | Bisherige Übungs-ID und Gewichte bleiben erhalten. |
+| Rudermaschine | 069 · Rudern am Kabel, sitzend |
+| Wadenheben sitzend | 005 · Wadenpresse |
+| Hack-Squat | Kein entsprechendes Modell in der Auswahl. Die Sätze bleiben im Logbuch. |
+
+Bei einer anderen Mechanik gelten die alten Lasten nur als Vergleich.
+Gewichtsvorschläge und Rekorde beginnen dort mit der neuen Station.
+Sehr alte Maschinensätze ohne Ortsangabe zeigt die Übersicht beim
+vordefinierten Studio. Einträge mit einem anderen Ort bleiben getrennt.
+
+## Persönliche Planung
+
+Unter **Einstellungen → Training → Profil · über mich → Muskeln im Fokus**
+kannst du bis zu zwei Muskelgruppen vorziehen. Der Basisplan gibt ihnen
+Vorrang, wenn ihr Wochenziel noch offen ist und sie in den letzten
+48 Stunden keine direkten Arbeitssätze hatten. Der Muskelbedarf berücksichtigt
+alle Trainingsorte. Der Vergleich der Maschinengewichte verwendet dagegen
+die Orts-ID und die konkrete Übung. Für ältere Daten gilt der gespeicherte Ortsname.
+
+Für freie Übungen kannst du einen anderen Ort wählen. **Heute → Bearbeiten → Übung hinzufügen** bietet
 auch Laufband, Crosstrainer, Treppensteiger und Ergometer an. Die Dauer
 trägst du im Training in Minuten ein.
 

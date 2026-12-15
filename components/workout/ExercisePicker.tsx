@@ -2,6 +2,8 @@
 
 import { BookOpen, Check } from "lucide-react";
 import { useState } from "react";
+import { bewegungKey, eineJeBewegung } from "@/lib/varianten";
+import { VariantenSchalter } from "@/components/workout/VariantenSchalter";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { Pressable } from "@/components/ui/pressable";
 import { GuideSheet } from "@/components/workout/GuideSheet";
@@ -23,18 +25,29 @@ export function ExercisePicker({
   currentId: string;
   onPick: (id: string) => void;
 }) {
-  const { equip } = useTraining();
+  const { equip, log, activeGym } = useTraining();
+  const [varianten, setVarianten] = useState(false);
   const [vorschau, setVorschau] = useState<Exercise | null>(null);
   const [suche, setSuche] = useState("");
   const wort = suche.trim().toLowerCase();
-  const treffer = pool.flatMap((opt) => {
+  const alleTreffer = pool.flatMap((opt) => {
     const alle = modelleFuer(opt, equip);
     const modell = wort ? alle.find((m) => modellSuche(m, wort)) : alle[0];
     if (wort && !modell && ![opt.name, opt.tag].some((t) => t.toLowerCase().includes(wort)))
       return [];
     return [{ opt, modell: modell ?? alle[0] }];
   });
+  // Beim Tauschen sind die direkten Alternativen zum aktuellen Gerät
+  // sofort erreichbar. Die übrigen Bewegungen erscheinen je einmal.
+  const auswahl = new Set(eineJeBewegung(alleTreffer.map(({ opt }) => opt), {
+    log, ort: activeGym?.name, ortId: activeGym?.id, equip,
+  }));
+  const kompakt = alleTreffer.filter(({ opt }) =>
+    auswahl.has(opt) || bewegungKey(opt.id) === bewegungKey(currentId)
+  );
+  const treffer = varianten ? alleTreffer : kompakt;
   function schliessen() {
+    setVarianten(false);
     setSuche("");
     onClose();
   }
@@ -51,6 +64,11 @@ export function ExercisePicker({
             className="mb-3 min-h-11 w-full rounded-pill border border-line bg-surface-1 px-4 text-base text-fg focus-visible:ring-2 focus-visible:ring-fokus"
           />
         )}
+        <VariantenSchalter
+          anzahl={alleTreffer.length - kompakt.length}
+          offen={varianten}
+          umschalten={() => setVarianten((v) => !v)}
+        />
         {!treffer.length && (
           <p className="py-2 text-sm text-muted">
             {wort

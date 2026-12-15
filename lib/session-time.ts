@@ -1,3 +1,4 @@
+import { bewegungKey } from "@/lib/varianten";
 import { aufwaermPlan } from "@/lib/aufwaermsaetze";
 import type { Exercise, Pattern, ResolvedSlot, SetEntry } from "@/lib/types";
 
@@ -154,6 +155,10 @@ export function fitToBudget(
   budgetMin: number,
   opts: {
     protectCore?: boolean;
+    /** Bei knapper Zeit möglichst eine Übung je gewünschtem Schwerpunkt erhalten. */
+    prioritaet?: ReadonlySet<string>;
+    /** Nach Muskelbedarf geordnete Alternativen für längere Basispläne. */
+    ergaenzungen?: Exercise[];
     /** Nur kürzen, nie Sätze oder Übungen ergänzen — für Einheiten, deren
      *  Umfang jemand bewusst gesetzt hat (ATLAS-Plan). */
     nurKuerzen?: boolean;
@@ -175,12 +180,16 @@ export function fitToBudget(
     } else {
       // 2) drop the lowest-priority non-core slot, keeping a minimum
       if (slots.length <= MIN_SLOTS) break;
-      const pat = TRIM_ORDER.find(
-        (p) =>
-          !(opts.protectCore && p === "core") &&
-          slots.some((s) => s.ex.pattern === p),
-      );
-      const idx = pat ? slots.findIndex((s) => s.ex.pattern === pat) : -1;
+      const streichbar = (auchFokus: boolean) => {
+        for (const p of TRIM_ORDER) {
+          if (opts.protectCore && p === "core") continue;
+          const i = slots.findIndex((s) => s.ex.pattern === p && (auchFokus || !opts.prioritaet?.has(s.ex.id)));
+          if (i >= 0) return i;
+        }
+        return -1;
+      };
+      let idx = streichbar(false);
+      if (idx < 0) idx = streichbar(true);
       if (idx < 0) break;
       slots.splice(idx, 1);
     }
@@ -211,7 +220,20 @@ export function fitToBudget(
   // Verlängern: reicht das Satz-Polster nicht (45+ min), kommen ZUSÄTZLICHE
   // Übungen aus den vorhandenen Slot-Pools dazu — je Runde eine, dedupe über
   // die ganze Session, EXTEND_ORDER zuerst, dann die übrigen Tages-Muster.
-  if (longSession && !opts.nurKuerzen) {
+  if (longSession && !opts.nurKuerzen && opts.ergaenzungen) {
+    const used = new Set(slots.map((s) => bewegungKey(s.ex.id)));
+    for (const ex of opts.ergaenzungen) {
+      if (est >= budgetMin - 6) break;
+      if (used.has(bewegungKey(ex.id))) continue;
+      const slot = { ex: { ...ex }, slotKey: `today:x${slots.length + 1}`, pool: [] };
+      while (slot.ex.sets > 2 && estimateSessionMin([...slots, slot]) > budgetMin + 2) slot.ex.sets--;
+      if (estimateSessionMin([...slots, slot]) > budgetMin + 2) continue;
+      slots.push(slot);
+      used.add(bewegungKey(ex.id));
+      adjusted = "extend";
+      est = est0();
+    }
+  } else if (longSession && !opts.nurKuerzen) {
     const patternOrder = [
       ...EXTEND_ORDER,
       ...slots.map((s) => s.ex.pattern).filter((p) => !EXTEND_ORDER.includes(p)),
@@ -219,14 +241,14 @@ export function fitToBudget(
     let extraNo = 0;
     guard = 0;
     while (est < budgetMin - 6 && guard++ < 12) {
-      const used = new Set(slots.map((s) => s.ex.id));
+      const used = new Set(slots.map((s) => bewegungKey(s.ex.id)));
       let added = false;
       for (const pat of patternOrder) {
         const donor = slots.find((s) => s.ex.pattern === pat && s.pool.length > 1);
         if (!donor) continue;
         const slotKey = `${donor.slotKey.split(":")[0]}:x${extraNo + 1}`;
         // Der erste Pool-Eintrag, der noch nicht in der Einheit steht.
-        const cand = donor.pool.find((e) => !used.has(e.id));
+        const cand = donor.pool.find((e) => !used.has(bewegungKey(e.id)));
         if (!cand) continue;
         extraNo += 1;
         slots.push({

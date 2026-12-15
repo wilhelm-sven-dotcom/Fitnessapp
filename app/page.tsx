@@ -30,6 +30,8 @@ import {
 } from "@/lib/active-session";
 import { geraeteLabels, hasFuer, ortSignatur } from "@/lib/orte";
 import { reqOk } from "@/lib/progression";
+import { modellPlan } from "@/lib/lf-uebernahme";
+import { eindeutigerPlan } from "@/lib/varianten";
 import { generateFallbackSession } from "@/lib/session-fallback";
 import {
   passeZeitAn,
@@ -166,6 +168,7 @@ export default function HomePage() {
   // stempelt sie auf die Einheit — weicht sie später ab, passt die Einheit
   // nicht mehr zum Ort.
   const mehrereOrte = gyms.length >= 2;
+  const profil = effectiveProfile(settings, body);
   const ortJetzt = activeGym
     ? { id: activeGym.id, name: activeGym.name, sig: ortSignatur(activeGym, disabledExercises) }
     : undefined;
@@ -193,7 +196,7 @@ export default function HomePage() {
     } = {},
   ) => {
     const gen = ++genRef.current;
-    const variant = opts.variant ?? "normal";
+    const variant = opts.variant === "reset" && activeGym?.nurLifeFitness ? "normal" : opts.variant ?? "normal";
     const budgetMin = opts.budget ?? settings.timeBudgetMin;
     const backSafe = opts.backSafe ?? backSafeActive;
     const ort = ortJetzt;
@@ -203,7 +206,12 @@ export default function HomePage() {
       log,
       budgetMin,
       backSafe,
-      injuries: effectiveProfile(settings, body).injuries,
+      injuries: profil.injuries,
+      fokusMuskeln: profil.fokusMuskeln,
+      equip,
+      ort: activeGym?.name,
+      ortId: activeGym?.id,
+      wish: opts.wish,
       variant,
       disabled: disabledExercises,
     });
@@ -245,8 +253,11 @@ export default function HomePage() {
           wish: opts.wish,
           variant,
           backSafe,
-          injuries: effectiveProfile(settings, body).injuries,
-          persona: athletePersona(effectiveProfile(settings, body), settings.userName),
+          injuries: profil.injuries,
+          fokusMuskeln: profil.fokusMuskeln,
+          equip,
+          ortId: activeGym?.id,
+          persona: athletePersona(profil, settings.userName),
           readinessLine,
           disabled: disabledExercises,
           phase,
@@ -332,11 +343,20 @@ export default function HomePage() {
     !!todaySession?.ort &&
     !!ortJetzt &&
     todaySession.ort.sig !== ortJetzt.sig;
-  const neuFuerOrt = aktivGeprueft && veraltet && !sessionLocked && !todaySession?.edited;
+  const fokusVorher = Array.isArray(todaySession?.fokusMuskeln) ? todaySession.fokusMuskeln : [];
+  const profilGeaendert = (profil.fokusMuskeln ?? []).join() !== fokusVorher.join();
+  const bereinigt = useMemo(() => {
+    if (!todaySession || sessionLocked) return todaySession;
+    return activeGym?.nurLifeFitness
+      ? modellPlan(todaySession, activeGym, disabledExercises)
+      : eindeutigerPlan(todaySession);
+  }, [todaySession, sessionLocked, activeGym, disabledExercises]);
+  const neuPlanen = aktivGeprueft && !needsCompose && !sessionLocked && !todaySession?.edited &&
+    (veraltet || profilGeaendert || bereinigt !== todaySession);
   useEffect(() => {
-    if (neuFuerOrt) compose({ wish: todaySession?.wish, variant: todaySession?.variant });
+    if (neuPlanen) compose({ wish: todaySession?.wish, variant: todaySession?.variant });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [neuFuerOrt, ortJetzt?.sig]);
+  }, [neuPlanen, ortJetzt?.sig]);
   const fehlendHier = useMemo(() => {
     if (!veraltet || !todaySession) return 0;
     const byId = new Map(allLib.map((e) => [e.id, e]));
@@ -350,9 +370,9 @@ export default function HomePage() {
   // ihre Tagesform und alle manuellen Änderungen schon übernommen.
   const plan = useMemo(() => {
     if (running) return running.session;
-    if (!todaySession) return null;
-    return planZumStart(todaySession, allLib, has, startScale(settings, todayReadiness), settings.timeBudgetMin, backSafeActive);
-  }, [running, todaySession, allLib, has, settings, todayReadiness, backSafeActive]);
+    if (!bereinigt) return null;
+    return planZumStart(bereinigt, allLib, has, startScale(settings, todayReadiness), settings.timeBudgetMin, backSafeActive);
+  }, [running, bereinigt, allLib, has, settings, todayReadiness, backSafeActive]);
   const saetzeGesamt = plan?.items.reduce((n, it) => n + it.sets, 0) ?? 0;
   const resolved = useMemo(
     () => (plan ? resolveDailySession(plan, allLib, has) : []),
@@ -421,7 +441,7 @@ export default function HomePage() {
           <ShieldCheck size={16} aria-hidden /> Rücken schonen
         </Pressable>
       )}
-      {backSafeActive && !sessionLocked && (
+      {backSafeActive && !activeGym?.nurLifeFitness && !sessionLocked && (
         <Pressable
           onClick={() => {
             tap();
@@ -435,7 +455,7 @@ export default function HomePage() {
     </>
   );
 
-  const actionCards = coach.filter((c) => c.severity !== "info" || c.action);
+  const actionCards = coach.filter((c) => (c.severity !== "info" || c.action) && !(activeGym?.nurLifeFitness && c.action === "back-reset"));
 
   return (
     <div className="relative">
@@ -607,6 +627,9 @@ export default function HomePage() {
                 Für deine Geräte und Schonbereiche gibt es gerade keinen passenden Kraftplan.
                 Du kannst eine Übung selbst auswählen oder die Geräte am Ort prüfen.
               </p>
+              {activeGym?.nurLifeFitness && todaySession.edited && !veraltet && (
+                <Pressable className="min-h-11 font-bold underline" onClick={() => compose()}>Mit Life Fitness neu planen</Pressable>
+              )}
               <Pressable className="min-h-11 font-bold underline" onClick={() => setEditing(true)}>
                 Einheit bearbeiten
               </Pressable>
@@ -660,7 +683,7 @@ export default function HomePage() {
       {!frageOffen &&
         !liegt &&
         todaySession &&
-        todaySession.items.length > 0 &&
+        !!plan?.items.length &&
         !todaySession.completedAt && (
           <StartDock
             slot={navSlot}
@@ -676,7 +699,7 @@ export default function HomePage() {
         <SessionEditSheet
           open={editing}
           onClose={() => setEditing(false)}
-          session={todaySession}
+          session={bereinigt ?? todaySession}
           allLib={allLib}
           has={has}
           onChange={setTodaySession}

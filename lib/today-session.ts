@@ -1,3 +1,5 @@
+import { bewegungKey, eineJeBewegung } from "@/lib/varianten";
+import { muskelBedarf } from "@/lib/session-fallback";
 import { atlasKopf, fehlerAus, geraeteDatum } from "@/lib/atlas/client";
 import type { AtlasFehlerArt } from "@/lib/atlas/fehler";
 import { buildCoachContext, lageBlock } from "@/lib/coach-context";
@@ -10,6 +12,8 @@ import type {
   BodyMetric,
   CardioSession,
   Exercise,
+  EquipKey,
+  Muscle,
   LoggedSession,
   InjuryArea,
 } from "@/lib/types";
@@ -63,6 +67,9 @@ export interface AtlasSessionRequest {
   backSafe?: boolean;
   injuries?: InjuryArea[];
   persona?: string;
+  equip?: readonly EquipKey[];
+  ortId?: string;
+  fokusMuskeln?: Muscle[];
   readinessLine?: string;
   /** Vom Nutzer deaktivierte Übungs-Ids — landen nicht im ATLAS-Pool. */
   disabled?: string[];
@@ -97,8 +104,9 @@ export function uebungsLage(
   has: (k: string) => boolean,
   disabled?: readonly string[],
 ): { aktiv: number; ausgeblendet: number } {
-  const moeglich = availableExercises(allLib, has).length;
-  const aktiv = availableExercises(allLib, has, disabled).length;
+  const anzahl = (pool: Exercise[]) => new Set(pool.map((e) => bewegungKey(e.id))).size;
+  const moeglich = anzahl(availableExercises(allLib, has));
+  const aktiv = anzahl(availableExercises(allLib, has, disabled));
   return { aktiv, ausgeblendet: moeglich - aktiv };
 }
 
@@ -126,13 +134,24 @@ export async function requestAtlasSession(
     let avail = availableExercises(req.allLib, req.has, req.disabled);
     // Zu wenig Auswahl ist kein „nicht eingerichtet“: die Oberfläche nennt
     // die Zahlen und wo es sich ändern lässt.
-    if (avail.length < ATLAS_MIN_UEBUNGEN) return { fehler: "wenig" };
+    if (new Set(avail.map((e) => bewegungKey(e.id))).size < ATLAS_MIN_UEBUNGEN) return { fehler: "wenig" };
     // Dieselben ausgeschlossenen Übungen wie im Basisplan. Bei zu kleiner
     // Auswahl bleibt der lokale Plan, statt die Schonung aufzuheben.
-    avail = avail.filter((e) => passtZurSchonung(e, req));
+    avail = eineJeBewegung(avail.filter((e) => passtZurSchonung(e, req)), {
+      log: req.log, ort: req.ort?.name, ortId: req.ortId, equip: req.equip, wish: req.wish,
+    });
     if (avail.length < ATLAS_MIN_UEBUNGEN) return { fehler: "schonung" };
 
+    const bedarf = muskelBedarf(req.log, req.allLib, req.fokusMuskeln);
+    const fokus = req.fokusMuskeln?.filter((m) =>
+      bedarf.get(m)?.fokus && avail.some((e) => muscleOf(e).primary === m)
+    ) ?? [];
     const contextParts = [
+      req.fokusMuskeln?.length && (!req.variant || req.variant === "normal")
+        ? fokus.length
+          ? `Heute nur diese Profilschwerpunkte bevorzugen, je eine passende Übung einplanen: ${fokus.map((m) => MUSCLE_LABEL[m]).join(", ")}.`
+          : "Heute keine zusätzliche Priorität für den Profilfokus. Berücksichtige Erholung, Wochenvolumen und Ausstattung."
+        : "",
       buildCoachContext({
         log: req.log,
         allLib: req.allLib,
@@ -191,7 +210,7 @@ export async function requestAtlasSession(
     } | null;
     if (!res.ok || !data?.ok) return { fehler: fehlerAus(res.status, data) };
     const erlaubt = new Set(avail.map((e) => e.id));
-    if (!data.session?.items?.length || data.session.items.some((it) => !erlaubt.has(it.exerciseId)))
+    if (!data.session?.items?.length || data.session.items.some((it) => !erlaubt.delete(it.exerciseId)))
       return { fehler: "unbrauchbar" };
     const now = new Date();
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -204,6 +223,7 @@ export async function requestAtlasSession(
         briefing: data.session.briefing,
         items: data.session.items,
         source: "atlas",
+        fokusMuskeln: req.fokusMuskeln,
         wish: req.wish || undefined,
         variant: req.variant ?? "normal",
         createdAt: now.toISOString(),

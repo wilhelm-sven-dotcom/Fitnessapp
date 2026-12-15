@@ -1,4 +1,5 @@
-import type { Exercise, ResolvedSlot } from "@/lib/types";
+import { bewegungKey } from "@/lib/varianten";
+import type { Exercise, Muscle, ResolvedSlot } from "@/lib/types";
 import { poolFor, stressesInjury } from "@/lib/progression";
 import { fitToBudget } from "@/lib/session-time";
 
@@ -11,8 +12,7 @@ import { fitToBudget } from "@/lib/session-time";
 
 /** Eine geplante Übung in der Tages-Einheit. `id` ist die stabile
  *  Instanz-Kennung des Slots — geloggte Sätze hängen an IHR, nicht an der
- *  Übungs-Id. So überlebt ein Übungstausch die bereits geloggten Sätze und
- *  dieselbe Übung kann zweimal in einer Einheit vorkommen. */
+ *  Übungs-Id. Pro Bewegung ist nur ein Platz vorgesehen. */
 export interface PlannedExercise {
   id: string;
   exerciseId: string;
@@ -48,6 +48,8 @@ export interface DailySession {
   briefing: string;
   items: PlannedExercise[];
   source: SessionSource;
+  /** Profilvorgabe beim Erstellen, damit sich unberührte Pläne aktualisieren. */
+  fokusMuskeln?: Muscle[];
   /** Optionaler Nutzer-Wunsch, der in die Komposition einging. */
   wish?: string;
   variant?: SessionVariant;
@@ -87,6 +89,7 @@ export function swapItem(
   itemId: string,
   ex: Exercise,
 ): DailySession {
+  if (s.items.some((it) => it.id !== itemId && bewegungKey(it.exerciseId) === bewegungKey(ex.id))) return s;
   return {
     ...s,
     edited: true,
@@ -106,6 +109,7 @@ export function swapItem(
 }
 
 export function addItem(s: DailySession, ex: Exercise): DailySession {
+  if (s.items.some((it) => bewegungKey(it.exerciseId) === bewegungKey(ex.id))) return s;
   const item: PlannedExercise = {
     id: nextItemId(s.items),
     exerciseId: ex.id,
@@ -244,22 +248,22 @@ export function schoneRuecken(
   const byId = new Map(allLib.map((e) => [e.id, e]));
   const blocked = disabled?.length ? new Set(disabled) : undefined;
   const kritisch = (e: Exercise) => stressesInjury(e, "rücken");
-  const belegt = new Set(s.items.map((it) => it.exerciseId));
+  const belegt = new Set(s.items.map((it) => bewegungKey(it.exerciseId)));
   let items = s.items;
   const getauscht: string[] = [];
   const gestrichen: string[] = [];
   for (const it of s.items) {
     const ex = byId.get(it.exerciseId);
     if (!ex || !kritisch(ex)) continue;
+    belegt.delete(bewegungKey(ex.id));
     const ersatz = poolFor(ex.pattern, has, allLib, blocked).filter(
-      (e) => !kritisch(e) && !belegt.has(e.id),
+      (e) => !kritisch(e) && !belegt.has(bewegungKey(e.id)),
     );
     // Rumpf: ein ausgewiesener Stabilisator zuerst.
     const wahl =
       (ex.pattern === "core" ? ersatz.find((e) => e.backStabilizer) : undefined) ?? ersatz[0];
     if (wahl) {
-      belegt.delete(ex.id);
-      belegt.add(wahl.id);
+      belegt.add(bewegungKey(wahl.id));
       items = items.map((x) =>
         x.id === it.id
           ? {
@@ -274,7 +278,6 @@ export function schoneRuecken(
       );
       getauscht.push(`${ex.name} → ${wahl.name}`);
     } else if (items.length > 1) {
-      belegt.delete(ex.id);
       items = items.filter((x) => x.id !== it.id);
       gestrichen.push(ex.name);
     }

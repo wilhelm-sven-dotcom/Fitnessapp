@@ -4,9 +4,9 @@ import { describe, test } from "node:test";
 import { DEFAULT_EQUIP, LIB, MASCHINEN_KEYS, STUDIO_BISHER, STUDIO_EQUIP } from "@/lib/exercises";
 import { fmtKennzahl, seriesFor } from "@/lib/exercise-series";
 import {
-  LIFE_FITNESS, STUDIO_LF1, ausBildkatalog, istModell, katalogNr, mitModellen, modellBild, modelleFuer, modellSuche,
+  LIFE_FITNESS, STUDIO_LF1, ausBildkatalog, katalogNr, mitModellen, modellBild, modelleFuer, modellSuche,
 } from "@/lib/life-fitness";
-import { cleanEquip, ensureOrte, hasFuer, ortSignatur, ORT_STUDIO_ID } from "@/lib/orte";
+import { cleanEquip, ensureOrte, hasFuer, mitLifeFitnessModus, ortSignatur, ORT_STUDIO_ID } from "@/lib/orte";
 import { reqOk } from "@/lib/progression";
 import { generateFallbackSession } from "@/lib/session-fallback";
 import { addItem } from "@/lib/session-model";
@@ -42,7 +42,7 @@ describe("Life Fitness · Bildkatalog LF1", () => {
   test("liest nur gültige Listen und übernimmt die 38 gewählten Nummern genau einmal", () => {
     assert.deepEqual(ausBildkatalog(auswahl), STUDIO_LF1);
     assert.equal(STUDIO_LF1.length, 38);
-    assert.deepEqual(STUDIO_EQUIP.filter(istModell), STUDIO_LF1);
+    assert.deepEqual(STUDIO_EQUIP, STUDIO_LF1);
     assert.deepEqual(ausBildkatalog("1, 001\n011; 039"), ["lf:ss-lp", "lf:ss-cp", "lf:op-lr"]);
     for (const falsch of ["", "LF1:", "LF2: 001", "001, 000", "039, 999", "11.5", "1a", "-1"]) {
       assert.equal(ausBildkatalog(falsch), null);
@@ -56,7 +56,8 @@ describe("Life Fitness · Bildkatalog LF1", () => {
     const vorher: EquipKey[] = ["bar", "db", "cable", "bench", "bike", "m_waden", "lf:ss-lp"];
     assert.deepEqual(mitModellen(vorher, ["lf:ss-cp", "lf:ss-cp"], true), ["bar", "db", "lf:ss-cp"]);
     assert.deepEqual(mitModellen(vorher, [], false), vorher.slice(0, -1));
-    assert.deepEqual(cleanEquip(["machine", "lf:ss-lp", "lf:ss-lp", "lf:fehlend"]), [...MASCHINEN_KEYS, "lf:ss-lp"]);
+    assert.deepEqual(cleanEquip(["machine", "lf:ss-lp", "lf:ss-lp", "lf:fehlend"]),
+      [...MASCHINEN_KEYS.filter((k) => k !== "m_beinpresse"), "lf:ss-lp"]);
   });
 });
 
@@ -69,20 +70,79 @@ describe("Studio · Ortsprofil", () => {
     const frisch = ensureOrte([], DEFAULT_EQUIP, {} as AppSettings);
     assert.deepEqual(frisch.gyms[0].equip, DEFAULT_EQUIP);
     assert.deepEqual(frisch.gyms[1].equip, STUDIO_EQUIP);
+    assert.equal(frisch.gyms[1].nurLifeFitness, true);
+    assert.equal(frisch.gyms[1].nurGeraete, true);
     const neu = ensureOrte([alt], [], settings);
     assert.deepEqual(neu.gyms[0].equip, STUDIO_EQUIP);
+    assert.equal(neu.gyms[0].nurLifeFitness, true);
     assert.equal(neu.gyms[0].weightStep, 5);
     assert.notEqual(ortSignatur(neu.gyms[0]), ortSignatur(alt));
     assert.equal(ensureOrte(neu.gyms, [], settings).changed, false);
-    const bearbeitet = { ...neu.gyms[0], equip: STUDIO_BISHER };
+    const bearbeitet = { ...neu.gyms[0], nurLifeFitness: false, equip: STUDIO_BISHER };
     assert.deepEqual(ensureOrte([bearbeitet], [], settings).gyms, [bearbeitet]);
   });
 
-  test("schont individuelle Studios, andere Orte und gelöschte Profile", () => {
+  test("beschränkt individuelle Modellauswahlen auf genau diese Modelle und schont andere Orte", () => {
     const andere = { ...alt, name: "Reise", id: "hotel" };
-    const studio = { ...alt, equip: cleanEquip(["cable", "lf:ss-lp"]) };
-    assert.deepEqual(ensureOrte([andere, studio], [], settings).gyms, [andere, studio]);
+    const studio = { ...alt, name: "Mein Studio", equip: cleanEquip(["cable", "lf:ss-lp"]) };
+    assert.deepEqual(ensureOrte([andere, studio], [], settings).gyms, [
+      andere, { ...studio, equip: ["lf:ss-lp"], nurLifeFitness: true },
+    ]);
     assert.deepEqual(ensureOrte([andere], [], settings).gyms, [andere]);
+  });
+
+  test("übernimmt bisherige gemischte und rein pauschale Studios ohne zusätzliche Maschinen", () => {
+    const gemischt: GymProfile = { ...alt, studioLF1: true, equip: [...STUDIO_BISHER, ...STUDIO_LF1, "rings"] };
+    const eigeneListe: GymProfile = { ...alt, equip: ["cable", "m_beinpresse", "bar"] };
+    for (const vorher of [gemischt, eigeneListe]) {
+      const { gyms } = ensureOrte([vorher], vorher.equip, settings);
+      assert.deepEqual(gyms[0].equip, STUDIO_LF1);
+      assert.equal(gyms[0].nurLifeFitness, true);
+      assert.equal(ensureOrte(gyms, vorher.equip, settings).changed, false);
+    }
+  });
+
+  test("respektiert die vollständige Abwahl nach Übernahme der alten Vorlage", () => {
+    const vorher = { ...alt, studioLF1: true };
+    const { gyms } = ensureOrte([vorher], vorher.equip, settings);
+    assert.deepEqual(gyms[0], { ...vorher, nurLifeFitness: false });
+    assert.equal(ensureOrte(gyms, vorher.equip, settings).changed, false);
+  });
+
+  test("Schalter nimmt eigene Modelle, sonst die 38, und bleibt nach dem Ausschalten aus", () => {
+    const auswahl: GymProfile = { ...alt, equip: ["lf:ss-lp", "m_hacksquat", "db", "lf:ss-le"] };
+    const aktiv = mitLifeFitnessModus(auswahl, true);
+    assert.deepEqual(aktiv.equip, ["lf:ss-lp", "lf:ss-le"]);
+    assert.deepEqual(mitLifeFitnessModus(alt, true).equip, STUDIO_LF1);
+    assert.deepEqual(cleanEquip([...aktiv.equip, "machine", "cable", "db"], true), aktiv.equip);
+    const inaktiv = mitLifeFitnessModus(aktiv, false);
+    assert.deepEqual(inaktiv.equip, aktiv.equip);
+    assert.notEqual(ortSignatur(aktiv), ortSignatur(inaktiv));
+    const erweitert: GymProfile = { ...inaktiv, equip: [...inaktiv.equip, "db", "cable"] };
+    assert.deepEqual(ensureOrte([erweitert], [], settings).gyms, [erweitert]);
+  });
+
+  test("der Life-Fitness-Modus greift auch bei ungefilterten Daten und an manuell gewählten Orten", () => {
+    const ort: GymProfile = {
+      id: "reise", name: "Reise", equip: ["lf:ss-lp", "bar", "cable", "m_hacksquat"], nurLifeFitness: true,
+    };
+    const hat = hasFuer(ort);
+    for (const key of ["nur-life-fitness", "nur-geraete", "lf:ss-lp", "m_beinpresse"]) assert.ok(hat(key), key);
+    for (const key of ["bar", "cable", "m_hacksquat"]) assert.ok(!hat(key), key);
+    assert.deepEqual(ensureOrte([ort], [], settings).gyms[0], { ...ort, equip: ["lf:ss-lp"], nurGeraete: true });
+    assert.ok(!hasFuer({ ...ort, nurLifeFitness: false })("nur-life-fitness"));
+  });
+
+  test("ein anderes Studio behält freie Gewichte, Bänder und Rücken-Reset", () => {
+    const ort: GymProfile = { id: "reise", name: "Reisestudio", equip: ["db", "bands", "lf:ss-lp"] };
+    const { gyms } = ensureOrte([ort, alt], [], { ...settings, activeGymId: ort.id, geraeteM1: false });
+    assert.deepEqual(gyms[0], ort);
+    const has = hasFuer(gyms[0]);
+    assert.ok(reqOk(ex("leg_press"), has));
+    assert.ok(reqOk(ex("goblet"), has));
+    const reset = generateFallbackSession({ allLib: LIB, has, log: [], budgetMin: 30, variant: "reset" });
+    const ids = reset.items.map((it) => it.exerciseId);
+    assert.ok(ids.includes("birddog") && ids.includes("band_row"));
   });
 });
 

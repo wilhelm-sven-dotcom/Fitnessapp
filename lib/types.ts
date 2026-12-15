@@ -107,6 +107,8 @@ export interface GymProfile {
   equip: EquipKey[];
   /** Die persönliche Studio-Vorlage wurde bereits einmal übernommen. */
   studioLF1?: boolean;
+  /** Nur die ausgewählten Life-Fitness-Modelle nutzen. false ist eine bewusste Abwahl. */
+  nurLifeFitness?: boolean;
   /** Hier wird nur an Geräten trainiert (Maschinen + Kabelzug): Planung,
    *  Tauschen und Katalog lassen freie Gewichte und Körpergewicht weg. */
   nurGeraete?: boolean;
@@ -175,6 +177,8 @@ export interface LoggedSession {
   debrief?: string[];
   /** Trainingsort beim Speichern (Namens-Snapshot, z. B. „Studio“). */
   ort?: string;
+  /** Stabile Orts-ID für Leistungsvergleiche auch nach einer Umbenennung. */
+  ortId?: string;
 }
 
 export interface BodyMetric {
@@ -208,6 +212,8 @@ export interface AthleteProfile {
   bodyweightKg?: number;
   experience?: Experience;
   goals?: TrainingGoal[];
+  /** Bis zu zwei bevorzugte Muskelgruppen. Leer bedeutet ausgewogene Planung. */
+  fokusMuskeln?: Muscle[];
   injuries?: InjuryArea[];
 }
 

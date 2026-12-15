@@ -1,4 +1,4 @@
-import { LIFE_FITNESS, mitModellen, STUDIO_LF1 } from "@/lib/life-fitness";
+import { LIFE_FITNESS, STUDIO_LF1 } from "@/lib/life-fitness";
 import { STUDIO_UEBUNGEN } from "@/lib/studio";
 import type {
   Exercise,
@@ -301,9 +301,9 @@ export function istGeraeteUebung(ex: Pick<Exercise, "req">): boolean {
 
 export const DEFAULT_EQUIP: EquipKey[] = ["db", "kb", "bar", "pullup", "rings", "bands", "box", "bench", "bike"];
 
-/** Die bisherige Vorlage dient nur noch zum Erkennen unveränderter Studios. */
+/** Frühere Vorlage zum Abgleich alter Gerätelisten. */
 export const STUDIO_BISHER: EquipKey[] = ["db", "kb", "bar", "pullup", "bands", "box", "bench", "cable", ...MASCHINEN_KEYS, "bike"];
-export const STUDIO_EQUIP = mitModellen(STUDIO_BISHER, STUDIO_LF1, true);
+export const STUDIO_EQUIP: EquipKey[] = [...STUDIO_LF1];
 
 export const PATTERN_LABEL: Record<Pattern, string> = {
   squat: "Kniebeuge", lunge: "Ausfallschritt/Bein", hinge: "Hüfte/Gesäß", hpush: "Druck horizontal", vpush: "Druck über Kopf", hpull: "Zug horizontal", vpull: "Zug vertikal", arm: "Arme", lateral: "Schultern", core: "Core / Rücken-Stabi", calf: "Waden", cardio: "Cardio & Mobilität",

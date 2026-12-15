@@ -57,9 +57,13 @@ import { figurFor, type PhasenFigurDef } from "@/lib/phasen/figuren";
 import {
   schoneRuecken,
   swapItem,
+  todayKey,
   type DailySession,
 } from "@/lib/session-model";
+import { modellPlan } from "@/lib/lf-uebernahme";
+import { ortSignatur } from "@/lib/orte";
 import { estimateRemainingMin, restSecFor } from "@/lib/session-time";
+import { isFilled, workSets } from "@/lib/stats";
 import { pauseStufe, roundStep, stressesInjury } from "@/lib/progression";
 import { beatsRecord, exerciseRecords, recordUnit, setMetric } from "@/lib/records";
 import { primeAudio } from "@/lib/beep";
@@ -91,6 +95,10 @@ const istFeld = (t: EventTarget | null) =>
 /** Kosten-Deckel: mehr Live-Reaktionen braucht keine Einheit. */
 const COACH_CALL_CAP = 40;
 
+function doneSetsFor(st: ActiveSessionState, itemId: string): number {
+  return workSets(st.entries[itemId] ?? []).filter(isFilled).length;
+}
+
 /**
  * Der Fokus-Stepper: EINE Übung auf der Bühne, Check-in → Aufwärmen →
  * Übungen → Abschluss als Phasen. Jeder Commit persistiert lokal
@@ -100,6 +108,7 @@ export function SessionRunner() {
   const router = useRouter();
   const {
     todaySession,
+    activeGym,
     setTodaySession,
     allLib,
     has,
@@ -278,14 +287,15 @@ export function SessionRunner() {
   const stagePool = useMemo(() => {
     if (!active || active.phase !== "exercise") return [];
     const it = active.session.items[active.currentIndex];
-    if (!it) return [];
+    if (!it || doneSetsFor(active, it.id) > 0) return [];
     return swapPoolFor(active.session, it.id, allLib, has, disabledExercises);
   }, [active, allLib, has, disabledExercises]);
 
   /** Frisch starten: Tagesform-Skalierung einfrieren, Sätze vorbelegen. */
   const begin = (readiness?: Readiness, spare?: boolean) => {
-    const base = todaySession;
-    if (!base) {
+    const base = todaySession && activeGym?.nurLifeFitness
+      ? modellPlan(todaySession, activeGym, disabledExercises) : todaySession;
+    if (!base || base.completedAt || base.date !== todayKey()) {
       setBoot("none");
       return;
     }
@@ -295,6 +305,9 @@ export function SessionRunner() {
       base.variant === "reset" || lastBackRed || (spare ?? backSpareToday);
     const known = {
       ...base,
+      ...(activeGym?.nurLifeFitness ? {ort: {
+        id: activeGym.id, name: activeGym.name, sig: ortSignatur(activeGym, disabledExercises),
+      }} : {}),
       items: base.items.filter((it) => byId.has(it.exerciseId)),
     };
     if (known.items.length === 0) {
@@ -391,7 +404,7 @@ export function SessionRunner() {
         void clearActiveState();
       }
       const t = todaySession;
-      if (!t || t.completedAt || t.items.length === 0) {
+      if (!t || t.completedAt || t.date !== todayKey() || t.items.length === 0) {
         setBoot("none");
         return;
       }
@@ -720,41 +733,47 @@ export function SessionRunner() {
   };
 
   /** Umbau mitten in der Einheit: Session ersetzen, Protokoll abgleichen. */
-  const applyEdit = (next: DailySession) => {
-    patch((st) => ({
+  const applyEdit = (next: DailySession): boolean => {
+    // Auch nach einem verspäteten Picker-Klick zählt das aktuelle Protokoll.
+    const st = activeRef.current;
+    if (!st) return false;
+    const nextById = new Map(next.items.map((it) => [it.id, it.exerciseId]));
+    const replaced = st.session.items.filter((it) => nextById.get(it.id) !== it.exerciseId);
+    if (replaced.some((it) => doneSetsFor(st, it.id) > 0)) {
+      toast("Bereits protokollierte Übungen bleiben im Training.");
+      return false;
+    }
+
+    // Nach dem Leeren eines Satzes gehören Pause und Hinweise zur alten Übung.
+    const currentId = st.session.items[st.currentIndex]?.id;
+    for (const it of replaced) {
+      recordCelebratedRef.current.delete(it.id);
+      st.entries[it.id]?.forEach((_, i) => committedRef.current.delete(`${it.id}:${i}`));
+      if (it.id === currentId || it.id === coachPendingRef.current?.itemId) {
+        cancelCoachCall();
+        setCoachCall(null);
+      }
+    }
+    const movedTo = next.items.findIndex((it) => it.id === currentId);
+    commit({
       ...st,
       session: next,
-      currentIndex: Math.max(0, Math.min(next.items.length - 1, st.currentIndex)),
+      currentIndex: movedTo >= 0 ? movedTo : Math.max(0, Math.min(next.items.length - 1, st.currentIndex)),
+      rest: replaced.some((it) => it.id === st.rest?.itemId) ? undefined : st.rest,
       entries: reconcileEntries(st.entries, st.session, next, prefillOpts(next.variant)),
-    }));
+    });
     // Heute-Karte spiegelt die real trainierte Fassung.
     setTodaySession(next);
+    return true;
   };
 
-  /** Schnell-Tausch der aktuellen Übung aus der Bühne (1 Tap → Picker → fertig).
-   *  reconcileEntries übernimmt das Schwere: gefüllte Sätze bleiben, der Rest
-   *  kommt frisch für die neue Übung (inkl. deren Startgewicht). */
+  /** Schnell-Tausch vor dem ersten Arbeitssatz mit frischer Vorbelegung. */
   const quickSwap = (id: string) => {
     const st = activeRef.current;
     const it = st?.session.items[st.currentIndex];
     const nx = byId.get(id);
     if (!st || !it || !nx || nx.id === it.exerciseId) return;
-    cancelCoachCall();
-    setCoachCall(null); // alte Live-Ansage ist gegenstandslos
-    recordCelebratedRef.current.delete(it.id); // neue Übung darf wieder feiern
-    applyEdit(swapItem(st.session, it.id, nx));
-    // Pausen-Dock re-ankern: Warmups der alten Übung fallen weg → Indizes
-    // verschoben; sonst editiert der RIR-Regler des Docks den falschen Satz.
-    setRest((r) => {
-      if (!r || r.itemId !== it.id) return r;
-      const sets = activeRef.current?.entries[it.id] ?? [];
-      let idx = -1;
-      for (let k = 0; k < sets.length; k++) {
-        const s = sets[k];
-        if (!s.warmup && s.reps !== "" && s.reps != null) idx = k;
-      }
-      return idx >= 0 ? { ...r, setIdx: idx } : null;
-    });
+    if (!applyEdit(swapItem(st.session, it.id, nx))) return;
     tap();
     toast(`Getauscht: ${nx.name}`);
   };
@@ -1037,7 +1056,7 @@ export function SessionRunner() {
       <SpotifyNowPlaying />
 
       <ExerciseStage
-        key={item.id}
+        key={`${item.id}:${item.exerciseId}`}
         ex={ex}
         item={item}
         sets={sets}
@@ -1182,6 +1201,7 @@ export function SessionRunner() {
         session={st.session}
         allLib={allLib}
         has={has}
+        doneSetsFor={(id) => doneSetsFor(st, id)}
         onChange={applyEdit}
       />
 

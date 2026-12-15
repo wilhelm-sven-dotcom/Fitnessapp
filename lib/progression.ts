@@ -11,7 +11,7 @@ import { erfuellt } from "@/lib/life-fitness";
 import { STATIONEN } from "@/lib/studio";
 import { fmtGewicht } from "@/lib/format";
 
-const stufe = (step?: number) => (step && step > 0 ? step : 2.5);
+const stufe = (step?: number) => (step && Number.isFinite(step) && step > 0 ? step : 2.5);
 
 /** Round to the user's smallest available weight increment (default 2.5 kg). */
 export const roundStep = (x: number, step = 2.5) => {
@@ -54,17 +54,13 @@ export function pauseStufe(daysAgo: number | null | undefined): PauseStufe | und
   return undefined;
 }
 
-/**
- * Two warm-up sets at 40 % and 65 % of the working weight, 5 reps each.
- * Flagged `warmup` so they never count toward progression, volume or PRs.
- * Empty for bodyweight / unknown working weight.
- */
+/** Bei kleinen Lasten kann das Raster 0 kg, zweimal dasselbe Gewicht
+ *  oder bereits das Arbeitsgewicht ergeben. Nur echte Vorstufen anzeigen. */
 export function warmupSets(workingWeight: number, step = 2.5): SetEntry[] {
-  if (!workingWeight || workingWeight <= 0) return [];
-  return [
-    { weight: String(roundStep(workingWeight * 0.4, step)), reps: "5", warmup: true },
-    { weight: String(roundStep(workingWeight * 0.65, step)), reps: "5", warmup: true },
-  ];
+  const lasten = [0.4, 0.65].map((anteil) => roundStep(workingWeight * anteil, step));
+  return [...new Set(lasten)]
+    .filter((w) => w > 0 && w < workingWeight)
+    .map((w) => ({ weight: String(w), reps: "5", warmup: true }));
 }
 
 /** Alt-Token → EquipKey (Bestandsdaten und eigene Übungen bleiben gültig). */
@@ -74,8 +70,12 @@ const REQ_ALIAS: Record<string, string> = { dumbbell: "db", kettlebell: "kb" };
  *  So greift die Regel überall, wo `reqOk` filtert — Basisplan, ATLAS-Anfrage,
  *  Tauschen, Zähler —, ohne dass jede Stelle den Ort kennen muss. */
 export const NUR_GERAETE = "nur-geraete";
+export const NUR_LIFE_FITNESS = "nur-life-fitness";
 
 export function reqOk(ex: Exercise, has: (k: string) => boolean): boolean {
+  // Im reinen Modellmodus reichen „irgendeine Maschine“ und freie Übungen
+  // nicht. hasFuer stellt nur die Funktionen konkret ausgewählter Modelle bereit.
+  if (has(NUR_LIFE_FITNESS) && (ex.custom || !ex.req?.length || ex.req.includes("machine") || ex.req.includes("none"))) return false;
   if (has(NUR_GERAETE) && ex.pattern !== "cardio" && !istGeraeteUebung(ex)) return false;
   return (ex.req || ["none"]).every((tok) => {
     if (tok === "none") return true;
@@ -93,9 +93,7 @@ export function poolFor(
   /** Deaktivierte Übungs-Ids — nur die PLANUNGS-Pfade filtern damit. */
   blocked?: ReadonlySet<string>,
 ): Exercise[] {
-  return allLib.filter(
-    (e) => e.pattern === pattern && reqOk(e, has) && !blocked?.has(e.id),
-  );
+  return allLib.filter((e) => e.pattern === pattern && reqOk(e, has) && !blocked?.has(e.id));
 }
 
 /** Heavy hinges to avoid when the lower back is irritated. */
@@ -127,7 +125,10 @@ export function passtZurSchonung(
   ex: Exercise,
   opts: { backSafe?: boolean; injuries?: InjuryArea[] },
 ): boolean {
-  if (opts.backSafe && (stressesInjury(ex, "rücken") || (ex.pattern === "core" && !ex.backStabilizer)))
+  if (
+    opts.backSafe &&
+    (stressesInjury(ex, "rücken") || (ex.pattern === "core" && !ex.backStabilizer))
+  )
     return false;
   return !opts.injuries?.some((i) => stressesInjury(ex, i));
 }
@@ -138,84 +139,111 @@ interface RirResult {
   reason: PrescReason;
 }
 
+const imZiel = (ex: Exercise, wert: number) => Math.max(ex.repLow, Math.min(ex.repHigh, wert));
+
 /**
- * RIR-based autoregulation over the working sets of the last performance.
- * Returns null when there is no RIR/intensity signal (old data) so `presc`
- * can fall back to the rep-based heuristic.
- *
- * RIR = Wiederholungen in Reserve: HOHES RIR heißt "zu leicht", RIR 0 heißt
- * "am Versagen". Ziel-Zone laut Trainingsprinzipien ist RIR 1–2.
- *
- * Mit Gewicht (doppelte Progression, eine Gewichtsstufe je Schritt):
- *  · alle Sätze mit ≥ 3 in Reserve                        → eine Stufe hoch
- *  · alle Sätze an der oberen Wiederholungsgrenze, ≥ 1
- *    in Reserve                                           → eine Stufe hoch
- *  · alle Sätze oben, aber ein Satz am Versagen (RIR 0)   → halten
- *  · sonst ein Satz am Versagen                           → eine Stufe leichter
- *  · sonst (Zone 1–2, noch nicht oben)                    → halten, +1 Wdh
- * Vorher stieg das Gewicht NUR bei ≥ 3 in Reserve: wer oben in der Spanne
- * sauber in der Ziel-Zone trainierte, blieb auf dem Gewicht stehen.
- *
- * Timed: gefühlte Intensität 1–5 statt RIR (≤2 = leicht → +5 s halten).
+ * Eine Last mit ihren eigenen Wiederholungen und Reserven auswerten.
+ * Bei wechselnden Gewichten zählt das am häufigsten tatsächlich bewegte,
+ * bei Gleichstand die kleinere Last. So wird aus 100 kg × 5 und 80 kg × 12
+ * weder 100 kg × 12 noch eine Steigerung auf 102,5 kg.
  */
-export function rirAdjust(ex: Exercise, sets: SetEntry[], step = 2.5): RirResult | null {
-  const work = sets.filter((s) => !s.warmup);
-  const timed = ex.unit === "Sek";
-  const maxReps = Math.max(0, ...work.map((s) => Number(s.reps) || 0));
-  const lastW = Math.max(0, ...work.map((s) => Number(s.weight) || 0));
-
-  if (timed) {
-    const ints = work
-      .map((s) => s.intensity)
-      .filter((x): x is number => x != null);
-    if (!ints.length) return null;
-    const avg = ints.reduce((a, b) => a + b, 0) / ints.length;
-    if (avg <= 2) return { weight: null, repTarget: maxReps + 5, reason: "up" };
-    return {
-      weight: null,
-      repTarget: Math.max(ex.repLow, maxReps),
-      reason: avg >= 4 ? "down" : "hold",
-    };
-  }
-
-  const rirs = work.map((s) => s.rir).filter((x): x is number => x != null);
-  if (!rirs.length) return null;
-  // Der härteste Satz bestimmt: minRir 0 = Versagen berührt, minRir ≥ 3 =
-  // selbst der schwerste Satz hatte noch viel Luft.
-  const minRir = Math.min(...rirs);
-
-  if (ex.weighted) {
-    // Ohne Gewichts-Historie gibt es keine sinnvolle kg-Empfehlung —
-    // Rückfall auf die Wiederholungs-Heuristik in `presc` (nie "@ 0 kg").
-    if (!lastW) return null;
-    // „Oben“ heißt: jeder geleistete Arbeitssatz erreicht die obere Grenze —
-    // mindestens zwei Sätze (ein einzelner Satz ist kein Beleg), außer der
-    // Plan sieht selbst nur einen vor.
-    const voll = work.filter((s) => s.reps !== "" && s.reps != null);
-    const oben =
-      voll.length >= Math.min(2, Math.max(1, ex.sets)) &&
-      voll.every((s) => (Number(s.reps) || 0) >= ex.repHigh);
-    if (minRir >= 3 || (oben && minRir >= 1))
-      return { weight: stufeHoch(lastW, step), repTarget: ex.repLow, reason: "up" };
-    if (minRir === 0) {
-      if (oben) return { weight: lastW, repTarget: ex.repHigh, reason: "hold" };
-      return { weight: stufeRunter(lastW, step), repTarget: ex.repLow, reason: "down" };
+function ausgangslage(ex: Exercise, sets: SetEntry[]) {
+  const arbeit = sets.filter((s) => !s.warmup);
+  const voll = arbeit.filter((s) => Number.isFinite(Number(s.reps)) && Number(s.reps) > 0);
+  const mitLast = ex.weighted && ex.unit !== "Sek";
+  let weight: number | null = null;
+  let vergleichbar = voll;
+  if (mitLast) {
+    const haeufigkeit = new Map<number, number>();
+    for (const s of voll) {
+      const w = Number(s.weight);
+      if (Number.isFinite(w) && w > 0) haeufigkeit.set(w, (haeufigkeit.get(w) ?? 0) + 1);
     }
+    const lasten = [...haeufigkeit.entries()].sort(([a, n], [b, m]) => m - n || a - b);
+    weight = lasten[0]?.[0] ?? null;
+    vergleichbar = voll.filter((s) => Number(s.weight) === weight);
+  }
+
+  const reps = vergleichbar.map((s) => Number(s.reps)).sort((a, b) => a - b);
+  const timed = ex.unit === "Sek";
+  const aufwand = vergleichbar
+    .map((s) => (timed ? s.intensity : s.rir))
+    .filter(
+      (n): n is number =>
+        n != null && Number.isFinite(n) && (timed ? n >= 1 && n <= 5 : n >= 0 && n <= 4),
+    );
+  // Mit Anstrengungsangabe genügen zwei bestätigte Sätze, ohne diese
+  // müssen alle geplanten Sätze vorliegen. Lücken geben keine Steigerung frei.
+  const minimum = aufwand.length ? Math.min(2, ex.sets) : ex.sets;
+  const belastbar =
+    reps.length > 0 &&
+    reps.length >= minimum &&
+    reps.length === arbeit.length &&
+    (!aufwand.length || aufwand.length === reps.length);
+  return {
+    weight,
+    aufwand,
+    belastbar,
+    // Unterer Median: Eine einzelne besonders hohe Zahl ist kein Ziel
+    // für jeden Satz des nächsten Trainings.
+    mitte: reps[Math.floor((reps.length - 1) / 2)] ?? ex.repLow,
+    mindestens: reps[0] ?? 0,
+    verfehlt: reps.length >= 2 && reps[reps.length - 1] < ex.repLow,
+  };
+}
+
+/** Doppelte Progression. Die härteste Rückmeldung hat Vorrang, auch bei
+ *  Halteübungen, bei denen ein Mittelwert den Satz am Limit verstecken würde. */
+function naechstesZiel(
+  ex: Exercise,
+  basis: ReturnType<typeof ausgangslage>,
+  step: number,
+): RirResult {
+  const { weight, aufwand, belastbar, mitte, mindestens, verfehlt } = basis;
+  const timed = ex.unit === "Sek";
+  const oben = mindestens >= ex.repHigh;
+  const reserve = aufwand.length ? Math.min(...aufwand) : undefined;
+  const leicht = reserve != null && reserve >= 3;
+  const halten = imZiel(ex, mitte);
+
+  if (timed || !ex.weighted) {
+    const intensiv = Math.max(0, ...aufwand);
+    const schwer = timed ? intensiv >= 4 : reserve === 0;
+    const plus = timed ? 5 : 1;
+    const ausbauen =
+      belastbar && mindestens >= ex.repLow && (!aufwand.length || (timed ? intensiv <= 2 : leicht));
+    const ziel = imZiel(ex, halten + (schwer ? -plus : ausbauen ? plus : 0));
     return {
-      weight: lastW,
-      repTarget: Math.min(ex.repHigh, maxReps + 1),
-      reason: "rep",
+      weight: null,
+      repTarget: ziel,
+      reason: ziel < halten ? "down" : ziel > halten ? "up" : "hold",
     };
   }
 
-  // Bodyweight reps: can only progress reps.
-  if (minRir >= 3)
-    return {
-      weight: null,
-      repTarget: Math.min(ex.repHigh, maxReps + 1),
-      reason: "up",
-    };
-  return { weight: null, repTarget: Math.max(ex.repLow, maxReps), reason: "hold" };
+  if (weight == null) return { weight: null, repTarget: ex.repLow, reason: "start" };
+  if ((reserve === 0 && !oben) || verfehlt) {
+    const weniger = stufeRunter(weight, step);
+    return weniger < weight
+      ? { weight: weniger, repTarget: ex.repLow, reason: "down" }
+      : { weight, repTarget: ex.repLow, reason: "hold" };
+  }
+  if (reserve === 0 || !belastbar) {
+    return { weight, repTarget: halten, reason: reserve === 0 ? "hold" : "rep" };
+  }
+  if (oben || (leicht && mindestens >= ex.repLow)) {
+    const mehr = stufeHoch(weight, step);
+    // Wie im Live-Coach keine großen Sprünge bei grobem Geräteraster.
+    if (mehr <= weight * 1.1) return { weight: mehr, repTarget: ex.repLow, reason: "up" };
+  }
+  const ziel = imZiel(ex, mitte + 1);
+  return { weight, repTarget: ziel, reason: ziel > halten ? "rep" : "hold" };
+}
+
+/** Ohne RIR bzw. Intensität bleibt diese Schnittstelle bei null. Die
+ *  Wiederholungsregel in presc verwendet dieselbe Vergleichsgrundlage. */
+export function rirAdjust(ex: Exercise, sets: SetEntry[], step = 2.5): RirResult | null {
+  const basis = ausgangslage(ex, sets);
+  return basis.aufwand.length ? naechstesZiel(ex, basis, step) : null;
 }
 
 /**
@@ -250,16 +278,16 @@ export function presc(
   const weighted = !!ex.weighted;
   const timed = ex.unit === "Sek";
   const lm = opts.loadMult ?? 1;
-  const scaleW = (w: number) => roundStep(w * lm, opts.step);
-  const repOf = (r: number) => (opts.cap ? ex.repLow : r);
+  const step = stufe(opts.step);
+  const gedrosselt = !!opts.pause || opts.cap || lm < 1;
 
   if (!lp) {
     // Ohne Historie, aber mit Schätzung: konservativer Vorschlag statt leerem
     // Feld — Tagesform/Deload (loadMult) greifen auch hier.
     if (weighted && !timed && opts.startW && opts.startW > 0) {
-      const w = scaleW(opts.startW);
-      if (w > 0) {
-        const r = repOf(ex.repHigh);
+      const w = roundStep(opts.startW * lm, step);
+      if (w > 0 && Number.isFinite(w)) {
+        const r = gedrosselt ? ex.repLow : ex.repHigh;
         return {
           w: String(w),
           r: String(r),
@@ -279,132 +307,51 @@ export function presc(
     };
   }
 
-  const work = (lp.sets || []).filter((s) => !s.warmup);
-  const maxReps = Math.max(0, ...work.map((s) => Number(s.reps) || 0));
-  const lastW = Math.max(0, ...work.map((s) => Number(s.weight) || 0));
+  const basis = ausgangslage(ex, lp.sets ?? []);
+  const ziel = naechstesZiel(ex, basis, step);
+  // Auch ohne Last nach einer Pause am unteren Ende der Spanne beginnen.
+  // Entlastung immer von der tatsächlichen Leistung aus berechnen. Eine
+  // rechnerische Steigerung vor der Reduktion könnte sonst sogar mehr kg ergeben.
+  const r = gedrosselt ? ex.repLow : ziel.repTarget;
+  let vorweg = opts.pause ? "Ruhig einsteigen" : "Heute";
+  let reason: PrescReason = opts.pause ? "lighter" : gedrosselt ? "hold" : ziel.reason;
 
-  // Eased entry after a long break — don't push, just get moving. Ab vier
-  // Wochen zusätzlich 10 % leichter.
-  if (opts.pause) {
-    const leichter = opts.pause === "leichter";
-    const vorweg = leichter ? "Nach langer Pause 10 % leichter" : "Ruhig einsteigen";
-    if (timed)
-      return {
-        w: "",
-        r: String(Math.max(ex.repLow, maxReps)),
-        reason: "lighter",
-        line: `${vorweg}: ${ex.sets} × ${Math.max(ex.repLow, maxReps)} s`,
-      };
-    if (weighted) {
-      const w = scaleW(lastW * (leichter ? PAUSE_LEICHTER_FAKTOR : 1));
-      return {
-        w: lastW ? String(w) : "",
-        r: String(ex.repLow),
-        suggestedWeight: lastW ? w : undefined,
-        reason: "lighter",
-        line: `${vorweg}: ${ex.sets} × ${ex.repLow} @ ${lastW ? fmtGewicht(w) : "?"} kg`,
-      };
-    }
-    return {
-      w: "",
-      r: String(Math.max(ex.repLow, maxReps)),
-      reason: "lighter",
-      line: `${vorweg}: ${ex.sets} × ${Math.max(ex.repLow, maxReps)} Wdh`,
-    };
-  }
-
-  const adj = rirAdjust(ex, work, opts.step);
-  if (adj) {
-    if (timed) {
-      const t = opts.cap ? ex.repLow : adj.repTarget;
-      return {
-        w: "",
-        r: String(t),
-        reason: adj.reason,
-        line:
-          `Heute: ${ex.sets} × ${t} s halten` +
-          (adj.reason === "up" && !opts.cap ? " (länger!)" : ""),
-      };
-    }
-    if (weighted) {
-      const w = scaleW(adj.weight ?? lastW);
-      const r = repOf(adj.repTarget);
-      const note = opts.cap
-        ? ""
-        : adj.reason === "up"
-          ? " — hoch!"
-          : adj.reason === "down"
-            ? " — etwas leichter"
-            : "";
-      return {
-        w: String(w),
-        r: String(r),
-        suggestedWeight: w,
-        reason: adj.reason,
-        line: `Heute: ${ex.sets} × ${r} @ ${fmtGewicht(w)} kg${note}`,
-      };
-    }
-    const r = repOf(adj.repTarget);
+  if (timed || !weighted) {
+    const einheit = timed ? "s halten" : "Wdh";
     return {
       w: "",
       r: String(r),
-      reason: adj.reason,
-      line:
-        `Heute: ${ex.sets} × ${r} Wdh` +
-        (adj.reason === "up" && !opts.cap ? " (mehr!)" : ""),
+      reason,
+      line: `${vorweg}: ${ex.sets} × ${r} ${einheit}`,
     };
   }
 
-  // --- Fallback: no RIR/intensity in history → rep-based heuristic ---
-  const enough = work.length >= ex.sets;
-  const top =
-    enough && work.slice(0, ex.sets).every((s) => Number(s.reps) >= ex.repHigh);
-  if (timed) {
-    const target = opts.cap
-      ? ex.repLow
-      : top
-        ? maxReps + 5
-        : Math.max(ex.repLow, maxReps);
+  const referenz = gedrosselt ? (basis.weight ?? 0) : (ziel.weight ?? 0);
+  const last = referenz * (opts.pause === "leichter" ? PAUSE_LEICHTER_FAKTOR : 1);
+  let w = roundStep(last * lm, step);
+  if (ziel.reason === "down" && ziel.weight != null) w = Math.min(w, ziel.weight);
+  // Bei einem Ortswechsel kann die alte Last zwischen zwei Stufen liegen.
+  // Eine Rundung nach oben würde die Entscheidung „halten“ unterlaufen.
+  if (w > referenz) w = Math.floor(referenz / step) * step;
+  if (basis.weight == null || !Number.isFinite(w) || w <= 0) {
     return {
       w: "",
-      r: String(target),
-      reason: top ? "up" : "hold",
-      line:
-        `Heute: ${ex.sets} × ${target} s halten` +
-        (top && !opts.cap ? " (länger!)" : ""),
+      r: String(r),
+      reason: "start",
+      line: `Heute: ${ex.sets} × ${r} · Startgewicht wählen`,
     };
   }
-  if (weighted) {
-    if (top && lastW > 0) {
-      const w = scaleW(stufeHoch(lastW, opts.step));
-      const r = repOf(ex.repLow);
-      return {
-        w: String(w),
-        r: String(r),
-        suggestedWeight: w,
-        reason: "up",
-        line: `Heute: ${ex.sets} × ${r} @ ${fmtGewicht(w)} kg${opts.cap ? "" : " — hoch!"}`,
-      };
-    }
-    const tr = repOf(Math.max(ex.repLow, Math.min(ex.repHigh, maxReps + 1)));
-    const w = scaleW(lastW);
-    return {
-      w: lastW ? String(w) : "",
-      r: String(tr),
-      suggestedWeight: lastW ? w : undefined,
-      reason: "rep",
-      line: `Heute: ${ex.sets} × ${tr} ${lastW ? `@ ${fmtGewicht(w)} kg` : "· Startgewicht wählen"}`,
-    };
-  }
-  const tr = opts.cap
-    ? ex.repLow
-    : top
-      ? maxReps + 1
-      : Math.min(ex.repHigh, maxReps + 1);
+  if (opts.pause === "leichter" && w < basis.weight && lm === 1)
+    vorweg = "Nach langer Pause rund 10 % leichter";
+  if (!opts.pause && w < basis.weight) reason = "down";
+  if (reason === "rep" && (!basis.belastbar || r <= basis.mitte)) reason = "hold";
+  const note =
+    reason === "up" ? " · eine Stufe mehr" : reason === "down" ? " · etwas leichter" : "";
   return {
-    w: "",
-    r: String(tr),
-    reason: top ? "up" : "rep",
-    line: `Heute: ${ex.sets} × ${tr} Wdh` + (top && !opts.cap ? " (mehr!)" : ""),
+    w: String(w),
+    r: String(r),
+    suggestedWeight: w,
+    reason,
+    line: `${vorweg}: ${ex.sets} × ${r} @ ${fmtGewicht(w)} kg${note}`,
   };
 }

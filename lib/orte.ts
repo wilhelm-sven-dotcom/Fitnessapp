@@ -1,6 +1,6 @@
-import { ALLE_GERAETE, MASCHINEN_KEYS, STUDIO_BISHER, STUDIO_EQUIP } from "@/lib/exercises";
-import { ortFunktionen } from "@/lib/life-fitness";
-import { NUR_GERAETE } from "@/lib/progression";
+import { ALLE_GERAETE, MASCHINEN_KEYS, STUDIO_EQUIP } from "@/lib/exercises";
+import { istModell, ohneDoppelteGeraete, ortFunktionen } from "@/lib/life-fitness";
+import { NUR_GERAETE, NUR_LIFE_FITNESS } from "@/lib/progression";
 import type { AppSettings, EquipKey, GymProfile, Pattern } from "@/lib/types";
 
 /**
@@ -26,7 +26,7 @@ const GUELTIG = new Set<string>(ALLE_GERAETE.map((e) => e.key));
 /** Nur bekannte Geräte-Keys, ohne Dubletten (Sync-/Import-Härtung). Der alte
  *  Sammelschalter `machine` wird zu allen Einzelgeräten — auch für Daten, die
  *  ein Gerät mit älterem Stand per Cloud-Sync schickt. */
-export function cleanEquip(x: unknown): EquipKey[] {
+export function cleanEquip(x: unknown, nurLifeFitness = false): EquipKey[] {
   if (!Array.isArray(x)) return [];
   const out: EquipKey[] = [];
   const add = (k: EquipKey) => {
@@ -36,7 +36,21 @@ export function cleanEquip(x: unknown): EquipKey[] {
     if (k === "machine") MASCHINEN_KEYS.forEach(add);
     else if (typeof k === "string" && GUELTIG.has(k)) add(k as EquipKey);
   }
-  return out;
+  return nurLifeFitness ? out.filter(istModell) : ohneDoppelteGeraete(out);
+}
+
+/** Beim Einschalten hat eine persönliche Modellauswahl Vorrang. Beim
+ * Ausschalten können andere Geräte wieder einzeln ergänzt werden. */
+export function mitLifeFitnessModus(ort: GymProfile, an: boolean): GymProfile {
+  if (!an) return { ...ort, nurLifeFitness: false };
+  const modelle = cleanEquip(ort.equip, true);
+  return {
+    ...ort,
+    equip: modelle.length ? modelle : [...STUDIO_EQUIP],
+    nurGeraete: true,
+    nurLifeFitness: true,
+    ...(ort.id === ORT_STUDIO_ID && !modelle.length ? { studioLF1: true } : {}),
+  };
 }
 
 /**
@@ -55,10 +69,13 @@ export function gewichtsstufe(
   return 2.5;
 }
 
-/** `has()` eines Orts: seine Geräte plus die Regel „nur an Geräten“. */
-export function hasFuer(g: Pick<GymProfile, "equip" | "nurGeraete">): (k: string) => boolean {
-  const vorhanden = ortFunktionen(g.equip);
-  return (k) => (k === NUR_GERAETE ? !!g.nurGeraete : vorhanden.has(k));
+/** Geräte und Trainingsregeln eines Orts, auch für noch unbereinigte Entwürfe. */
+export function hasFuer(g: Pick<GymProfile, "equip" | "nurGeraete" | "nurLifeFitness">): (k: string) => boolean {
+  const nurLF = g.nurLifeFitness === true;
+  const vorhanden = ortFunktionen(nurLF ? g.equip.filter(istModell) : g.equip);
+  if (nurLF) vorhanden.add(NUR_LIFE_FITNESS);
+  if (nurLF || g.nurGeraete) vorhanden.add(NUR_GERAETE);
+  return (k) => vorhanden.has(k);
 }
 
 export const istStudio = (g: GymProfile) => /studio/i.test(g.name);
@@ -70,10 +87,10 @@ const equipKey = (equip: readonly string[]) => [...equip].sort().join(",");
  *  Übungen ein- oder ausblendet, bekommt die Einheit neu zusammengestellt.
  *  Ohne ausgeblendete Übungen bleibt die Signatur wie bisher. */
 export function ortSignatur(
-  g: Pick<GymProfile, "id" | "equip" | "nurGeraete">,
+  g: Pick<GymProfile, "id" | "equip" | "nurGeraete" | "nurLifeFitness">,
   ausgeblendet?: readonly string[],
 ): string {
-  const ort = `${g.id}|${equipKey(g.equip)}${g.nurGeraete ? "|nurGeraete" : ""}`;
+  const ort = `${g.id}|${equipKey(g.equip)}${g.nurGeraete ? "|nurGeraete" : ""}${g.nurLifeFitness ? "|nurLifeFitness" : ""}`;
   if (!ausgeblendet?.length) return ort;
   let h = 5381;
   for (const ch of [...ausgeblendet].sort().join(",")) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
@@ -82,7 +99,8 @@ export function ortSignatur(
 
 /** Geräte-Namen in Listenreihenfolge (für Anzeige und ATLAS). */
 export function geraeteLabels(equip: readonly EquipKey[]): string[] {
-  return ALLE_GERAETE.filter((e) => equip.includes(e.key)).map((e) => e.label);
+  const keys = new Set(ohneDoppelteGeraete(equip));
+  return ALLE_GERAETE.filter((e) => keys.has(e.key)).map((e) => e.label);
 }
 
 /** Piktogramm-Muster eines Orts: Maschinen/Kabel → Zug am Gerät, freie
@@ -143,9 +161,7 @@ export function ensureOrte(
     const name = typeof g.name === "string" && g.name.trim() ? g.name.trim() : "Ort";
     const ort: GymProfile = { ...g, name: name === ALT_NAME ? "Zuhause" : name, equip: cleanEquip(g.equip) };
     if (ort.nurGeraete !== true) delete ort.nurGeraete;
-    // Einmalig: das Studio plant ab jetzt nur an Geräten (Nutzer-Entscheid
-    // Nov 2026); danach gilt nur noch der Schalter in den Einstellungen.
-    if (geraeteErstlauf && (g.id === ORT_STUDIO_ID || istStudio(ort))) ort.nurGeraete = true;
+    if (typeof ort.nurLifeFitness !== "boolean") delete ort.nurLifeFitness;
     return ort;
   });
 
@@ -169,19 +185,24 @@ export function ensureOrte(
     const aid = gyms.some((g) => g.id === settings.activeGymId)
       ? settings.activeGymId
       : gyms[0].id;
-    gyms = gyms.map((g) => (g.id === aid ? { ...g, equip: cleanEquip(equipFlat) } : g));
+    // Die Modellwahl kam erst nach der Ortsmigration. Fehlt im Backup nur
+    // das Flag, darf eine veraltete flache Liste den Ort nicht überschreiben.
+    gyms = gyms.map((g) => g.id === aid && g.nurLifeFitness === undefined && !g.studioLF1 && !g.equip.some(istModell)
+      ? { ...g, equip: cleanEquip(equipFlat) }
+      : g);
   }
 
-  // Nur die unveränderte Standardausstattung einmalig aktualisieren. Eigene
-  // Orte, spätere Abwahlen und ein gelöschtes Studio bleiben unberührt.
-  gyms = gyms.map((g) =>
-    g.id === ORT_STUDIO_ID && g.name === "Studio" && !g.studioLF1 &&
-    equipKey(g.equip) === equipKey(STUDIO_BISHER)
-      ? { ...g, equip: [...STUDIO_EQUIP], studioLF1: true }
-      : g,
-  );
   if (erstlauf && !gyms.some(istStudio) && !gyms.some((g) => g.id === ORT_STUDIO_ID))
-    gyms = [...gyms, { id: ORT_STUDIO_ID, name: "Studio", equip: [...STUDIO_EQUIP], nurGeraete: true, studioLF1: true }];
+    gyms = [...gyms, { id: ORT_STUDIO_ID, name: "Studio", equip: [] }];
+
+  // Nur das voreingestellte Studio automatisch umstellen. Wer dort nach
+  // Übernahme der alten Vorlage alle Modelle abgewählt hat, behält die Wahl.
+  gyms = gyms.map((g) => {
+    if (g.nurLifeFitness === true) return mitLifeFitnessModus(g, true);
+    if (g.id !== ORT_STUDIO_ID || g.nurLifeFitness === false) return g;
+    if (g.studioLF1 && !g.equip.some(istModell)) return mitLifeFitnessModus(g, false);
+    return mitLifeFitnessModus(g, true);
+  });
 
   let next = settings;
   if (erstlauf) next = { ...next, orteM1: true };

@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { DEFAULT_EQUIP, EQUIP_LIST, LIB } from "@/lib/exercises";
+import { DEFAULT_EQUIP, EQUIP_LIST, LIB, STUDIO_EQUIP } from "@/lib/exercises";
 import { coachCards, type CoachCard } from "@/lib/advisor";
 import { fatigueState } from "@/lib/fatigue";
 import { deloadAktiv, phaseState, type PhaseState } from "@/lib/periodization";
@@ -50,13 +50,13 @@ import {
   scaleFor,
   type ReadinessScale,
 } from "@/lib/readiness";
-import { hatArbeitssatz, lastPerfOf } from "@/lib/last-perf";
+import { lastPerfOf, lastPerfRelatedOf } from "@/lib/last-perf";
 import { estimateSessionMin, sessionMinutes } from "@/lib/session-time";
 import { setCueVolume as setBeepCueVolume } from "@/lib/beep";
-import { muscleOf, weeklyMuscleVolume, type MuscleVolume } from "@/lib/volume";
+import { weeklyMuscleVolume, type MuscleVolume } from "@/lib/volume";
 import { trainingLevel } from "@/lib/achievements";
 import { mergeCloudLocal } from "@/lib/merge";
-import { ensureOrte, freierOrtsname, gewichtsstufe, hasFuer } from "@/lib/orte";
+import { cleanEquip, ensureOrte, freierOrtsname, gewichtsstufe, hasFuer, mitLifeFitnessModus, ORT_STUDIO_ID } from "@/lib/orte";
 import { prTimeline } from "@/lib/records";
 import {
   sanitizeBody,
@@ -302,6 +302,8 @@ interface TrainingContextValue {
   setOrtGeraete: (keys: readonly EquipKey[], on: boolean, gymId?: string) => void;
   /** Ort plant nur an Geräten (Maschinen + Kabelzug). */
   setNurGeraete: (on: boolean, gymId?: string) => void;
+  /** Auf die ausgewählten Life-Fitness-Modelle beschränken. */
+  setNurLifeFitness: (id: string, an: boolean) => void;
   /** Eigenes Foto eines Geräts setzen (photo-store-Id) oder entfernen (null). */
   setGeraetFoto: (geraet: string, photoId: string | null) => void;
   addCustom: (data: CustomExerciseInput) => void;
@@ -325,6 +327,7 @@ interface TrainingContextValue {
   /** Neuen Ort anlegen (wechselt NICHT den heutigen Ort) — liefert die Id. */
   addGym: (name: string, equipPreset?: EquipKey[]) => string;
   renameGym: (id: string, name: string) => void;
+  studioEinrichten: (name: string) => void;
   removeGym: (id: string) => void;
   /** Den Live-State des Runners als LoggedSession speichern (leer → null). */
   /** Speichert die Einheit in den Verlauf. `null`: es stand kein Arbeitssatz
@@ -871,7 +874,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     },
   }), [cloudConfigured, cloudEmail, cloudBusy, collectLocal, pullOrSeed]);
 
-  const allLib = useMemo(() => [...LIB, ...custom], [custom]);
+  // Eine reservierte ID aus einem Import darf kein Modell überschreiben.
+  const allLib = useMemo(() => {
+    const ids = new Set(LIB.map((e) => e.id));
+    return [...LIB, ...custom.filter((e) => !ids.has(e.id))];
+  }, [custom]);
   // Der aktive Ort ist die Wahrheit für die Geräte (lib/orte.ts). Die flache
   // Liste greift nur im Augenblick, bevor die Orte geladen sind.
   const activeGym = useMemo(
@@ -882,9 +889,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     () => (activeGym ? activeGym.equip : equipFlat),
     [activeGym, equipFlat],
   );
-  // Geräte des heutigen Orts plus seine Regel „nur an Geräten“ (lib/orte.ts).
+  // Geräte und Trainingsregeln des heutigen Orts (lib/orte.ts).
   const has = useMemo(
-    () => (activeGym ? hasFuer(activeGym) : (k: string) => (equip as string[]).includes(k)),
+    () => hasFuer(activeGym ?? { equip }),
     [activeGym, equip],
   );
 
@@ -1250,36 +1257,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<TrainingContextValue>(() => {
     // Ausgangswert für den nächsten Vorschlag — ohne Entlastungs- und
     // Test-Einheiten (lib/last-perf.ts).
-    const lastPerf = (id: string): LastPerf | null => lastPerfOf(log, id);
-
-    /**
-     * Ersatz-Historie, wenn es die Übung selbst noch nie gab: die jüngste
-     * Einheit mit gleichem Muster UND gleichem Hauptmuskel.
-     *
-     * Warum das nötig ist: die Komposition rotiert absichtlich („am längsten
-     * nicht verwendete Übung je Muster“). Wer gestern Beinpresse gemacht hat
-     * und heute Hackenschmidt bekommt, sah bisher „Erstes Mal“ — obwohl die
-     * Zahlen von gestern sehr wohl etwas aussagen. Das wirkte, als vergäße
-     * die App die Gewichte.
-     *
-     * NUR für die Anzeige. Die Gewichtsempfehlung bleibt bei `lastPerf` und
-     * damit bei derselben Übung — fremde Lasten wären hier gefährlich.
-     */
-    const lastPerfRelated = (id: string): RelatedPerf | null => {
-      const ziel = allLib.find((e) => e.id === id);
-      if (!ziel) return null;
-      const zielMuskel = muscleOf(ziel).primary;
-      for (let i = log.length - 1; i >= 0; i--) {
-        for (const se of log[i].exercises ?? []) {
-          if (se.id === id || !hatArbeitssatz(se.sets)) continue;
-          const kand = allLib.find((e) => e.id === se.id);
-          if (!kand || kand.pattern !== ziel.pattern) continue;
-          if (muscleOf(kand).primary !== zielMuskel) continue;
-          return { sets: se.sets, date: log[i].date, exName: kand.name };
-        }
-      }
-      return null;
-    };
+    const lastPerf = (id: string) => lastPerfOf(log, id, activeGym?.name, allLib, activeGym?.id);
+    const lastPerfRelated = (id: string) => lastPerfRelatedOf(log, id, activeGym?.name, allLib, activeGym?.id);
 
     /** Heutige Einheit setzen + persistieren (KEYS.today, synct mit). */
     const setTodaySession = (s: DailySession | null) => {
@@ -1332,9 +1311,22 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         id: "gym_" + Date.now().toString(36),
         name: freierOrtsname(name.trim().slice(0, 40) || "Neuer Ort", gyms),
         equip: equipPreset ? [...equipPreset] : [...equip],
+        ...(!equipPreset && activeGym?.nurLifeFitness ? { nurLifeFitness: true, nurGeraete: true } : {}),
       };
       void saveGyms([...gyms, g]);
       return g.id;
+    };
+    const studioEinrichten = (name: string) => {
+      const clean = name.trim().slice(0, 40);
+      if (!clean || gyms.some((g) => g.id !== ORT_STUDIO_ID && g.name.toLowerCase() === clean.toLowerCase())) return;
+      const vorher = gyms.find((g) => g.id === ORT_STUDIO_ID);
+      const studio: GymProfile = {
+        ...vorher, id: ORT_STUDIO_ID, name: clean, equip: [...STUDIO_EQUIP],
+        studioLF1: true, nurLifeFitness: true, nurGeraete: true,
+      };
+      void saveGyms(vorher ? gyms.map((g) => g.id === studio.id ? studio : g) : [...gyms, studio]);
+      void updateSettings({activeGymId: studio.id});
+      void saveEquip(studio.equip);
     };
     const renameGym = (id: string, name: string) => {
       const clean = name.trim().slice(0, 40);
@@ -1351,16 +1343,26 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         void saveEquip([...next[0].equip]);
       }
     };
+    const speichereAusstattung = (ort: GymProfile) => {
+      void saveGyms(gyms.map((g) => g.id === ort.id ? ort : g));
+      if (ort.id === activeGym?.id) void saveEquip(ort.equip);
+    };
+    const setNurLifeFitness = (id: string, an: boolean) => {
+      const ort = gyms.find((g) => g.id === id);
+      if (ort) speichereAusstattung(mitLifeFitnessModus(ort, an));
+    };
     const ersetzeOrtGeraete = (gymId: string, keys: EquipKey[]) => {
-      if (!gyms.some((g) => g.id === gymId)) return;
-      void saveGyms(gyms.map((g) => (g.id === gymId ? { ...g, equip: keys } : g)));
-      if (gymId === activeGym?.id) void saveEquip(keys);
+      const ort = gyms.find((g) => g.id === gymId);
+      if (!ort) return;
+      const equip = cleanEquip(keys, ort.nurLifeFitness);
+      if (ort.nurLifeFitness && !equip.length) return;
+      speichereAusstattung({ ...ort, equip });
     };
     const toggleEquip = (k: EquipKey, gymId?: string) => {
       const target = gyms.find((g) => g.id === (gymId ?? activeGym?.id));
       if (!target) {
         // Nur denkbar, solange noch keine Orte geladen sind.
-        void saveEquip(equipFlat.includes(k) ? equipFlat.filter((x) => x !== k) : [...equipFlat, k]);
+        void saveEquip(cleanEquip(equipFlat.includes(k) ? equipFlat.filter((x) => x !== k) : [...equipFlat, k]));
         return;
       }
       const next = target.equip.includes(k)
@@ -1378,7 +1380,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     };
     const setNurGeraete = (on: boolean, gymId?: string) => {
       const target = gyms.find((g) => g.id === (gymId ?? activeGym?.id));
-      if (!target) return;
+      if (!target || target.nurLifeFitness) return;
       void saveGyms(
         gyms.map((g) => {
           if (g.id !== target.id) return g;
@@ -1570,6 +1572,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       // Ort als Namens-Snapshot (wie die Übungs-Notiz): was an dem Tag galt.
       const ortName = s.ort?.name ?? activeGym?.name;
       if (ortName) newSession.ort = ortName;
+      const ortId = s.ort?.id ?? activeGym?.id;
+      if (ortId) newSession.ortId = ortId;
       // Nach Datum einsortiert: eine nachträglich gespeicherte Einheit von
       // gestern gehört vor die von heute (der Verlauf ist überall aufsteigend).
       const newLog = nachDatum([...log, newSession]);
@@ -1865,6 +1869,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setOrtGeraete,
       ersetzeOrtGeraete,
       setNurGeraete,
+      setNurLifeFitness,
       setGeraetFoto,
       addCustom,
       updateCustom,
@@ -1880,6 +1885,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       waehleOrt,
       addGym,
       renameGym,
+      studioEinrichten,
       removeGym,
       saveActiveSession,
       amendLastDebrief,

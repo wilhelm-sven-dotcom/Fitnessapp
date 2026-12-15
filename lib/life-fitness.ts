@@ -303,8 +303,32 @@ export function modelleFuer(ex: Pick<Exercise, "req" | "id">, equip: readonly Eq
  * werden. Freie Gewichte, Bänder usw. bleiben davon unberührt. */
 export const pauschal = (k: EquipKey) => k.startsWith("m_") || k === "cable" || k === "bench" || k === "bike";
 
+/** Nur für den Abgleich der Ausstattung. Ähnliche Stationen ersetzen den
+ * pauschalen Eintrag, schalten aber keine fremden Übungsanleitungen frei. */
+export function durchModelleAbgedeckt(equip: readonly EquipKey[]) {
+  const funktionen = ortFunktionen(equip.filter(istModell));
+  const hat = (key: string) => funktionen.has(key);
+  if (hat("m_linearpresse")) funktionen.add("m_beinpresse");
+  if (hat("m_beinbeuger_sitzend") || hat("m_kniebeuger")) funktionen.add("m_beinbeuger");
+  if (hat("m_dual_axis")) funktionen.add("m_brustpresse");
+  if (hat("m_rueckenpresse")) funktionen.add("m_rueckenstrecker");
+  if (hat("zug_rudern")) funktionen.add("m_rudern");
+  if (hat("m_wadenpresse")) funktionen.add("m_waden");
+  // Eine einzelne Spezialstation ersetzt weder eine verstellbare Bank noch
+  // einen vollständigen Kabelzug. Auch eigene Kabelübungen berücksichtigen.
+  if (hat("flachbank") && hat("schraegbank")) funktionen.add("bench");
+  if (erfuellt("cable", "", hat) && Object.keys(KABEL).every((id) => erfuellt("cable", id, hat)))
+    funktionen.add("cable");
+  return (key: EquipKey) => pauschal(key) && hat(key);
+}
+
+export function ohneDoppelteGeraete(equip: readonly EquipKey[]): EquipKey[] {
+  const abgedeckt = durchModelleAbgedeckt(equip);
+  return equip.filter((k) => !abgedeckt(k));
+}
+
 export function mitModellen(equip: readonly EquipKey[], auswahl: readonly ModellKey[], ersetzen: boolean): EquipKey[] {
   const andere = equip.filter((k) => !istModell(k) && !(ersetzen && pauschal(k)));
   const ids = new Set(auswahl);
-  return [...andere, ...LIFE_FITNESS.filter((m) => ids.has(m.key)).map((m) => m.key)];
+  return ohneDoppelteGeraete([...andere, ...LIFE_FITNESS.filter((m) => ids.has(m.key)).map((m) => m.key)]);
 }

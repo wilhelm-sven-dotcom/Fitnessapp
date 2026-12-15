@@ -1,3 +1,4 @@
+import { eindeutigerPlan } from "@/lib/varianten";
 import type { EffectiveProfile } from "@/lib/athlete";
 import { aufwaermPlan } from "@/lib/aufwaermsaetze";
 import { ENTLASTUNG_LAST, deloadAktiv } from "@/lib/periodization";
@@ -217,6 +218,7 @@ export function planZumStart(
   budgetMin: number,
   backSafe: boolean,
 ): DailySession {
+  basis = eindeutigerPlan(basis);
   const session = applySetDelta(basis, allLib, scale);
   if (scale.setDelta <= 0 || basis.edited || basis.variant === "reset" || basis.variant === "exam")
     return session;
@@ -347,7 +349,7 @@ export function cascadeWeight(sets: SetEntry[], i: number, val: string): SetEntr
 
 /**
  * Entries nach einem Session-Edit abgleichen: bestehende Items behalten ihr
- * Protokoll (auch beim Übungs-Tausch — gefüllte Sätze überleben), geänderte
+ * Protokoll. Ein Übungswechsel bekommt eine frische Vorbelegung. Geänderte
  * Satz-Zahlen ergänzen/trimmen nur OFFENE Sätze, neue Items werden vorbelegt,
  * entfernte fallen weg.
  */
@@ -367,20 +369,10 @@ export function reconcileEntries(
     const opts: PrefillOpts = { ...o, variant: next.variant };
     const old = prev[item.id];
     const was = prevItems.get(item.id);
-    if (!old || !was) {
+    if (!old || !was || was.exerciseId !== item.exerciseId) {
+      // Der Editor sperrt einen Wechsel nach dem ersten Arbeitssatz. Auch
+      // bei einem direkten Aufruf nie Gewichte einer fremden Übung übertragen.
       out[item.id] = prefillFor(item, ex, opts, aufwaermen[idx]);
-      continue;
-    }
-    if (was.exerciseId !== item.exerciseId) {
-      // Tausch: gefüllte Arbeitssätze bleiben, der Rest kommt frisch für die
-      // neue Übung (deren Gewichtsvorschlag; alte Warmups wären irreführend).
-      const filled = old.filter((s) => !s.warmup && filledSet(s));
-      if (!filled.length) {
-        out[item.id] = prefillFor(item, ex, opts, aufwaermen[idx]);
-        continue;
-      }
-      const freshWork = prefillFor(item, ex, opts, false).filter((s) => !s.warmup);
-      out[item.id] = [...filled, ...freshWork.slice(filled.length)];
       continue;
     }
     const warm = old.filter((s) => s.warmup);

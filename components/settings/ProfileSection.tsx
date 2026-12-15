@@ -1,11 +1,16 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+import { useId, useState } from "react";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { ChipToggle } from "@/components/ui/ChipToggle";
 import { Kicker } from "@/components/ui/Kicker";
+import { Pressable } from "@/components/ui/pressable";
 import { Segment } from "@/components/ui/Segment";
-import { effectiveProfile, INJURY_LABEL } from "@/lib/athlete";
+import { effectiveProfile, INJURY_LABEL, MAX_FOKUSMUSKELN } from "@/lib/athlete";
 import type { Experience, InjuryArea, TrainingGoal } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { MUSCLE_LABEL, MUSCLE_ORDER } from "@/lib/volume";
 
 const SEX: { v: "m" | "w" | "divers"; label: string }[] = [
   { v: "m", label: "Mann" },
@@ -32,6 +37,10 @@ export function ProfileSection() {
   const { settings, setAthleteProfile, body } = useTraining();
   const p = settings.athleteProfile ?? {};
   const eff = effectiveProfile(settings, body);
+  const [fokusOffen, setFokusOffen] = useState(false);
+  const fokusId = useId();
+  const fokus = eff.fokusMuskeln ?? [];
+  const voll = fokus.length >= MAX_FOKUSMUSKELN;
 
   const toggle = <T,>(arr: T[], v: T): T[] =>
     arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
@@ -115,6 +124,54 @@ export function ProfileSection() {
                 </ChipToggle>
               );
             })}
+          </div>
+        </div>
+
+        <div className="rounded-inner border border-line">
+          <Pressable
+            type="button"
+            className="flex min-h-11 w-full items-center gap-2 rounded-inner px-3 py-2 text-left"
+            aria-expanded={fokusOffen}
+            aria-controls={fokusId}
+            onClick={() => setFokusOffen((offen) => !offen)}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-fg">Muskeln im Fokus</span>
+              <span className="block text-sm text-muted">
+                {fokus.length ? fokus.map((m) => MUSCLE_LABEL[m]).join(" und ") : "Ausgewogen"}
+              </span>
+            </span>
+            <ChevronDown size={18} aria-hidden className={cn("shrink-0", fokusOffen && "rotate-180")} />
+          </Pressable>
+          <div id={fokusId} hidden={!fokusOffen} className="px-3 pb-3">
+            <p className="mb-2 text-sm leading-snug text-muted">
+              Wähle bis zu zwei Muskelgruppen. Ab der nächsten Planung werden sie bevorzugt,
+              wenn sie erholt sind und du passende Geräte hast.
+            </p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Fokusmuskeln">
+              {MUSCLE_ORDER.map((m) => {
+                const aktiv = fokus.includes(m);
+                return (
+                  <Pressable
+                    key={m}
+                    type="button"
+                    aria-pressed={aktiv}
+                    disabled={voll && !aktiv}
+                    onClick={() => setAthleteProfile({ fokusMuskeln: toggle(fokus, m) })}
+                    className={cn(
+                      "min-h-11 rounded-pill border-dick border-rand px-3 py-1.5 font-display text-sm font-extrabold disabled:border-line disabled:text-muted",
+                      aktiv ? "bg-strong text-on-strong" : "bg-surface-1 text-fg",
+                    )}
+                  >
+                    {MUSCLE_LABEL[m]}
+                  </Pressable>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-xs text-muted" role="status">
+              {fokus.length} von {MAX_FOKUSMUSKELN} gewählt.
+              {fokus.length > 0 && " Zum Abwählen erneut antippen."}
+            </p>
           </div>
         </div>
 

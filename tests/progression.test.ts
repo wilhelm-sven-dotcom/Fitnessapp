@@ -6,6 +6,7 @@ import {
   rirAdjust,
   stufeHoch,
   stufeRunter,
+  warmupSets,
 } from "@/lib/progression";
 import { ex, satz, warm } from "./helfer";
 
@@ -30,6 +31,12 @@ describe("Gewichtsstufen", () => {
   it("fällt nie unter eine Stufe", () => {
     assert.equal(stufeRunter(2.5, 2.5), 2.5);
     assert.equal(stufeRunter(5, 5), 5);
+  });
+
+  it("vermeidet beim Aufwärmen 0 kg, gleiche Zwischenstufen und die volle Last", () => {
+    assert.deepEqual(warmupSets(5, 5), []);
+    assert.deepEqual(warmupSets(10, 5), [warm(5)]);
+    assert.deepEqual(warmupSets(100, 5), [warm(40), warm(65)]);
   });
 });
 
@@ -104,6 +111,111 @@ describe("Vorschlag (presc)", () => {
   });
 });
 
+describe("Nur vergleichbare Leistungen steigern", () => {
+  it("nimmt bei wechselnder Last das häufigste Arbeitsgewicht und die dazugehörigen Wiederholungen", () => {
+    const last = lp([warm(20), satz(100, 15, 3), satz(80, 10, 2), satz(80, 10, 2)]);
+    const p = presc(presse, last);
+    assert.equal(p.w, "80");
+    assert.equal(p.r, "10");
+    assert.equal(p.reason, "hold");
+    assert.equal(presc(presse, last, { pause: "leichter", step: 1 }).w, "72");
+  });
+
+  it("bleibt bei gleich vielen Sätzen auf der kleineren Stufe, auch ohne RIR", () => {
+    const last = lp([satz(100, 12), satz(80, 12)]);
+    const p = presc({ ...presse, sets: 2 }, last);
+    assert.equal(p.w, "80");
+    assert.equal(p.reason, "hold");
+  });
+
+  it("steigert erst nach mehreren bestätigten Sätzen, wenn mehrere geplant sind", () => {
+    for (const sets of [
+      [satz(100, 10, 4)],
+      [satz(100, 12, 4), satz(100, 12)],
+      [satz(100, 12, 4), satz(100, 12, 3), { weight: "120", reps: "" }],
+      [satz(100, 12, 4), satz(100, 12, 3), satz("", 12, 3)],
+      [satz(100, 12, 4), satz(100, 0, 3)],
+    ]) {
+      const p = presc(presse, lp(sets));
+      assert.equal(p.w, "100");
+      assert.equal(p.reason, "hold");
+    }
+    const einzelsatz = { ...presse, sets: 1 };
+    assert.equal(presc(einzelsatz, lp([satz(100, 12, 2)])).w, "102.5");
+  });
+
+  it("nutzt bei starken Schwankungen den typischen Satz statt der höchsten Zahl", () => {
+    const p = presc(presse, lp([satz(100, 15), satz(100, 10), satz(100, 10)]));
+    assert.equal(p.w, "100");
+    assert.equal(p.r, "11");
+    assert.equal(p.reason, "rep");
+  });
+
+  it("senkt bei durchgängig verfehltem Mindestziel die Last statt mehr als den Plan zu verlangen", () => {
+    const p = presc(presse, lp([satz(100, 6), satz(100, 7), satz(100, 8)]));
+    assert.equal(p.w, "97.5");
+    assert.equal(p.r, "10");
+    assert.equal(p.reason, "down");
+  });
+
+  it("steigert bei einem zu großen Sprung zuerst die Wiederholungen", () => {
+    const p = presc(presse, lp([satz(20, 10, 3), satz(20, 10, 3)]), { step: 5 });
+    assert.equal(p.w, "20");
+    assert.equal(p.r, "11");
+    assert.equal(p.reason, "rep");
+  });
+
+  it("rundet nach einem Wechsel der Gewichtsstufe beim Halten nicht nach oben", () => {
+    const p = presc(presse, lp([satz(22.5, 11, 1), satz(22.5, 11, 1)]), { step: 5 });
+    assert.equal(p.w, "20");
+    assert.equal(p.reason, "down");
+  });
+
+  it("berechnet die Entlastung aus der trainierten Last und überspringt die Steigerung", () => {
+    const last = lp([satz(100, 12, 2), satz(100, 12, 2)]);
+    const p = presc(presse, last, { step: 5, loadMult: 0.6, cap: true });
+    assert.equal(p.w, "60");
+    assert.equal(p.r, "10");
+    assert.equal(p.reason, "down");
+    const klein = presc(presse, lp([satz(25, 12, 2), satz(25, 12, 2)]), { cap: true });
+    assert.equal(klein.w, "25");
+    assert.equal(klein.reason, "hold");
+  });
+});
+
+describe("Halten, Körpergewicht und Unterstützung", () => {
+  const plank = ex("plank", { sets: 3, repLow: 30, repHigh: 45 });
+  const klimmzug = ex("assisted_chin", { sets: 3, repLow: 6, repHigh: 10 });
+  const halt = (intensity: number) => ({ ...satz("", 40), intensity });
+
+  it("macht die Haltezeit bei einem Satz am Limit kürzer, auch wenn andere leicht waren", () => {
+    const p = presc(plank, lp([halt(1), halt(1), halt(5)]));
+    assert.equal(p.r, "35");
+    assert.equal(p.reason, "down");
+    assert.equal(presc(plank, lp([halt(2), halt(2), halt(2)])).r, "45");
+    assert.equal(presc(plank, lp([halt(1)])).r, "40");
+  });
+
+  it("überschreitet auch ohne Anstrengungsangabe die obere Grenze nicht", () => {
+    for (const e of [plank, klimmzug]) {
+      const p = presc(e, lp(Array.from({ length: 3 }, () => satz("", e.repHigh))));
+      assert.equal(p.w, "");
+      assert.equal(p.r, String(e.repHigh));
+      assert.equal(p.reason, "hold");
+    }
+  });
+
+  it("beginnt nach einer Pause am unteren Ende der Spanne und erhöht kein Gegengewicht", () => {
+    const last = lp([satz(50, 9, 3), satz(50, 9, 3)]);
+    const p = presc(klimmzug, last, { pause: "ruhig" });
+    assert.equal(p.r, "6");
+    assert.equal(p.w, "");
+    assert.equal(p.reason, "lighter");
+    assert.equal(presc(klimmzug, last).r, "10");
+    assert.equal(presc(plank, lp([halt(2), halt(2)]), { pause: "leichter" }).r, "30");
+  });
+});
+
 describe("Trainingslücke", () => {
   it("stuft nach Tagen seit der letzten Einheit ab", () => {
     assert.equal(pauseStufe(null), undefined);
@@ -137,7 +249,10 @@ describe("Trainingslücke", () => {
   });
 
   it("rundet die 10 % auf die Gewichtsstufe", () => {
-    const p = presc(presse, lp([satz(42.5, 12, 2), satz(42.5, 12, 2)]), { pause: "leichter", step: 2.5 });
+    const p = presc(presse, lp([satz(42.5, 12, 2), satz(42.5, 12, 2)]), {
+      pause: "leichter",
+      step: 2.5,
+    });
     assert.equal(p.w, "37.5");
   });
 });

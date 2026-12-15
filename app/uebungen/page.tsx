@@ -18,6 +18,8 @@ import { BewegungsMini } from "@/components/bewegung/BewegungsMini";
 import { MUSTER_BILD } from "@/lib/bewegung";
 import { REGION_VAR, regionOf } from "@/lib/phasen/band";
 import { WarmupCatalogSection } from "@/components/warmup/WarmupCatalogSection";
+import { eineJeBewegung } from "@/lib/varianten";
+import { VariantenSchalter } from "@/components/workout/VariantenSchalter";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { geraetText } from "@/lib/equipment";
 import { PATTERN_LABEL } from "@/lib/exercises";
@@ -64,6 +66,7 @@ export default function ExerciseCatalogPage() {
     setzeAusgeblendeteUebungen,
     gyms,
     activeGym,
+    log,
   } = useTraining();
   // Ausgeblendete Übungen plant weder der Basisplan noch ATLAS. Sind es viele,
   // bleibt kaum Auswahl; ein Tipp blendet alle wieder ein (mit Rückgängig).
@@ -81,6 +84,7 @@ export default function ExerciseCatalogPage() {
   const [q, setQ] = useState("");
   const [patFilter, setPatFilter] = useState<Pattern | null>(null);
   const [muscleFilter, setMuscleFilter] = useState<Muscle | null>(null);
+  const [varianten, setVarianten] = useState(false);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [selected, setSelected] = useState<Exercise | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -102,7 +106,7 @@ export default function ExerciseCatalogPage() {
 
   // Suche + Muster-/Muskel-Filter; am Ort nur, was er hergibt. Ort „nur an
   // Geräten“: Gruppen je Gerät, sonst nach Bewegungsmuster.
-  const groups = useMemo<Gruppe[]>(() => {
+  const { gruppen: groups, weitere } = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const match = (e: Exercise) => {
       if (needle) {
@@ -124,25 +128,33 @@ export default function ExerciseCatalogPage() {
       } else if (onlyAvailable && !reqOk(e, has)) return false;
       return true;
     };
+    const alle = allLib.filter(match);
+    const ort = ortSicht ?? (onlyAvailable ? activeGym : null);
+    const kompakt = ort ? eineJeBewegung(alle, {
+      log, ort: ort.name, ortId: ort.id, equip: ort.equip, disabled: disabledExercises,
+    }) : alle;
+    const weitere = alle.length - kompakt.length;
+    const liste = varianten ? alle : kompakt;
     const sortiert = (l: Exercise[]) => l.sort((a, b) => a.name.localeCompare(b.name, "de"));
     if (nachGeraet) {
       const out: Gruppe[] = GERAETE_REIHENFOLGE.map((k) => ({
         key: k,
         titel: geraetName(k),
         geraet: k,
-        list: sortiert(allLib.filter((e) => geraetVon(e) === k && match(e))),
+        list: sortiert(liste.filter((e) => geraetVon(e) === k)),
       }));
-      const rest = sortiert(allLib.filter((e) => geraetVon(e) === null && match(e)));
+      const rest = sortiert(liste.filter((e) => geraetVon(e) === null));
       if (rest.length) out.push({ key: "weitere", titel: "Weitere Geräte", list: rest });
-      return out.filter((g) => g.list.length > 0);
+      return { gruppen: out.filter((g) => g.list.length > 0), weitere };
     }
-    return PATTERN_ORDER.map((pat) => ({
+    const gruppen: Gruppe[] = PATTERN_ORDER.map((pat) => ({
       key: pat,
       titel: PATTERN_LABEL[pat],
       pat,
-      list: sortiert(allLib.filter((e) => e.pattern === pat && match(e))),
+      list: sortiert(liste.filter((e) => e.pattern === pat)),
     })).filter((g) => g.list.length > 0);
-  }, [allLib, q, patFilter, muscleFilter, onlyAvailable, has, ortSicht, hasSicht, nachGeraet, modelleAmOrt]);
+    return { gruppen, weitere };
+  }, [allLib, q, patFilter, muscleFilter, onlyAvailable, has, ortSicht, hasSicht, nachGeraet, modelleAmOrt, activeGym, disabledExercises, log, varianten]);
 
   const shown = groups.reduce((a, g) => a + g.list.length, 0);
 
@@ -224,6 +236,7 @@ export default function ExerciseCatalogPage() {
           </ChipToggle>
         )}
       </div>
+      <VariantenSchalter anzahl={weitere} offen={varianten} umschalten={() => setVarianten((v) => !v)} />
       <div className="mb-4 flex min-h-8 items-center justify-between gap-2 px-1 text-sm text-muted">
         <span className="tabular-nums">{shown} Treffer</span>
         {(patFilter || muscleFilter || onlyAvailable) && (
@@ -485,7 +498,7 @@ export default function ExerciseCatalogPage() {
         </ul>
       </Sheet>
 
-      <GuideSheet modelle={selected ? modelleAmOrt.get(selected.id)?.liste : undefined} open={!!selected} onClose={() => setSelected(null)} ex={selected} />
+      <GuideSheet ort={ortSicht} modelle={selected ? modelleAmOrt.get(selected.id)?.liste : undefined} open={!!selected} onClose={() => setSelected(null)} ex={selected} />
       <CustomExerciseEditor
         open={editorOpen}
         onClose={() => setEditorOpen(false)}

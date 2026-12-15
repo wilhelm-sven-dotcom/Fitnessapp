@@ -14,12 +14,15 @@ import { GuideSheet } from "@/components/workout/GuideSheet";
 import {
   itemExercise,
   prefillFor,
+  prescForItem,
   startScale,
   type ActiveSessionState,
 } from "@/lib/active-session";
 import { effectiveProfile } from "@/lib/athlete";
 import { hatBewegung } from "@/lib/bewegung";
-import { fmtGewicht } from "@/lib/format";
+import { studioVerlauf } from "@/lib/lf-uebernahme";
+import { pauseStufe } from "@/lib/progression";
+import { fmtGewicht, fmtSatz } from "@/lib/format";
 import { REGION_AUF, REGION_FLAECHE, regionOf } from "@/lib/phasen/band";
 import { modelleFuer } from "@/lib/life-fitness";
 import { geraetVon } from "@/lib/geraete";
@@ -91,6 +94,8 @@ export function SessionCard({
 }) {
   const {
     equip,
+    activeGym,
+    log,
     lastPerf,
     settings,
     body,
@@ -103,6 +108,9 @@ export function SessionCard({
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
 
   const zeilen = useMemo(() => {
+    const uebernommen = activeGym?.nurLifeFitness
+      ? studioVerlauf(log, activeGym).uebernommen.slice().reverse()
+      : [];
     const opts = {
       allLib,
       lastPerf,
@@ -136,11 +144,30 @@ export function SessionCard({
           : session.variant === "exam" && ex.weighted && lastTop > 0
             ? "5 · 4 · 3 Wdh"
             : zielVon(arbeit.length || it.sets, it.repLow, it.repHigh, ex.unit === "Sek");
-      return [{ it, ex, weight, plus, ziel, geschaetzt: !lp && !entries && !!weight }];
+      let vergleich;
+      if (lp && !entries && (session.variant ?? "normal") === "normal" && ex.pattern !== "cardio") {
+        const vorschlag = prescForItem(ex, { ...opts, pause: pauseStufe(daysAgo) }, lp);
+        const zeit = ex.unit === "Sek";
+        const vorher = lp.sets.filter((s) => !s.warmup && Number(s.reps) > 0);
+        if (vorher.length && vorschlag.r) {
+          const arbeitssaetze = vorher.map((s) => fmtSatz(s.weight, s.reps, zeit));
+          vergleich = {
+            zuletzt: new Set(arbeitssaetze).size === 1 && arbeitssaetze.length > 1
+              ? `${arbeitssaetze.length} Sätze mit je ${arbeitssaetze[0]}`
+              : arbeitssaetze.join(" · "),
+            heute: fmtSatz(vorschlag.w, vorschlag.r, zeit),
+          };
+        }
+      }
+      const alt = !lp && !entries ? uebernommen.find(e => e.ziel?.id === ex.id)?.von : undefined;
+      const vergleichAlt = alt && `${alt.name} · ${alt.sets.filter(s=> !s.warmup && Number(s.reps)>0).map(s=>fmtSatz(s.weight,s.reps,false)).join(" · ")}`;
+      return [{ it, ex, weight, plus, ziel, vergleich, vergleichAlt, geschaetzt: !lp && !entries && !!weight }];
     });
   }, [
     session.items,
     session.variant,
+    activeGym,
+    log,
     byId,
     allLib,
     lastPerf,
@@ -292,6 +319,8 @@ export function SessionCard({
                     ? ""
                     : ` · ${aktiv.geschaetzt ? "ca. " : ""}${fmtGewicht(aktiv.weight)} kg`),
                 why: aktiv.it.why,
+                vergleich: aktiv.vergleich,
+                vergleichAlt: aktiv.vergleichAlt,
                 aktualisiert: vorschau.planId !== session.id,
                 wechseln: (index) => setVorschau({ ...vorschau, index }),
               }
