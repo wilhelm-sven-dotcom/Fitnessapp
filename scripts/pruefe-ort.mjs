@@ -313,14 +313,15 @@ try {
     "H · 047 findet die Lineare Beinpresse auch bei eingeklappten Varianten");
 
   // ── I · Alte Sätze bleiben auch nach Auswahl des Studionamens sichtbar.
-  const alt = JSON.stringify([{
+  const alterEintrag = {
     date: new Date(Date.now() - 864000000).toISOString(),
     dayKey: "today", dayName: "Rücken", focus: "Rücken", ort: "Studio",
     exercises: [{
       id: "row_machine", name: "Rudermaschine", unit: "Wdh", note: "Polster 4",
       sets: [{ weight: "20", reps: "5", warmup: true }, { weight: "52.5", reps: "10", rir: 1 }],
     }],
-  }]);
+  };
+  const alt = JSON.stringify([alterEintrag]);
   await pg.evaluate((s) => localStorage.setItem("wilhelm-training-log", s), alt);
   await pg.goto(BASE + "/settings#lf1=Test%20Studio", { waitUntil: "networkidle" });
   const uebernehmen = pg.getByRole("button", { name: "Studio übernehmen", exact: true });
@@ -333,15 +334,39 @@ try {
   pruefe(await pg.getByText(/069 · Rudern am Kabel/).isVisible() &&
     (await orteLesen()).some((g) => g.name === "Test Studio" && g.equip.join() === STUDIO_LF1.join()),
     "I · Vorlage verknüpft den Arbeitssatz mit Gerät 069 und behält die 38 Modelle");
-  await pg.goto(BASE + "/uebungen", { waitUntil: "networkidle" });
-  await pg.getByLabel("Übung suchen", { exact: true }).fill("069");
-  await pg.getByRole("button", { name: /^Rudern am Kabel/ }).first().click();
-  await dialog.getByRole("button", { name: "Verlauf", exact: true }).click();
-  await dialog.getByText("1 Satz übernommen", { exact: true }).waitFor({ timeout: 8000 });
-  pruefe(await dialog.getByText("52,5 kg × 10 · RIR 1", { exact: true }).isVisible() &&
-    await dialog.getByText("Polster 4", { exact: true }).isVisible() &&
-    (await pg.evaluate(() => localStorage.getItem("wilhelm-training-log"))) === alt,
-    "I · Sätze, Reserve und Notiz sind sichtbar, das Logbuch bleibt unverändert");
+  const logLesen = () => pg.evaluate(() => localStorage.getItem("wilhelm-training-log"));
+  const pruefeRudersatz = async (log, schritt) => {
+    await pg.goto(BASE + "/uebungen", { waitUntil: "networkidle" });
+    await pg.getByLabel("Übung suchen", { exact: true }).fill("069");
+    await pg.getByRole("button", { name: /^Rudern am Kabel/ }).first().click();
+    await dialog.getByRole("button", { name: "Verlauf", exact: true }).click();
+    await dialog.getByText("1 Satz übernommen", { exact: true }).waitFor({ timeout: 8000 });
+    pruefe(await dialog.getByText("52,5 kg × 10 · RIR 1", { exact: true }).isVisible() &&
+      await dialog.getByText("Polster 4", { exact: true }).isVisible() && (await logLesen()) === log,
+      `I · ${schritt} zeigt Satz, Reserve und Notiz an 069 bei unverändertem Logbuch`);
+  };
+  await pruefeRudersatz(alt, "Erste Einrichtung");
+
+  // Ein früher individuell benanntes Studio, dessen Protokoll nur den Namen kennt.
+  const individuell = JSON.stringify([{ ...alterEintrag, ort: "Test Studio" }]);
+  await pg.evaluate((s) => localStorage.setItem("wilhelm-training-log", s), individuell);
+  await pg.goto(BASE + "/settings#lf1=Test%20Nord", { waitUntil: "networkidle" });
+  const ortsname = pg.getByRole("textbox", { name: "Name", exact: true });
+  const pruefeUmbenennung = async (name, schritt) => {
+    await pg.reload({ waitUntil: "networkidle" });
+    await pg.getByText("Deine bisherigen Sätze · 1 zugeordnet", { exact: true }).click({ timeout: 8000 });
+    pruefe((await ortsname.inputValue()) === name &&
+      await pg.getByText(/069 · Rudern am Kabel/).isVisible() && (await logLesen()) === individuell,
+      `I · ${schritt} erhält nach Reload den Satz am Gerät 069 und das unveränderte Logbuch`);
+  };
+  await uebernehmen.click();
+  await uebernehmen.waitFor({ state: "hidden" });
+  await pruefeUmbenennung("Test Nord", "Erneute Vorlage");
+  await ortsname.fill("Test West");
+  await ortsname.press("Enter");
+  await pg.getByRole("button", { name: /^Test West, 38 Geräte$/ }).waitFor({ timeout: 8000 });
+  await pruefeUmbenennung("Test West", "Umbenennung per Enter");
+  await pruefeRudersatz(individuell, "Zweite Umbenennung");
 } catch (e) {
   pruefe(false, `Ablauf abgebrochen: ${e instanceof Error ? e.message : String(e)}`);
 }

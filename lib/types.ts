@@ -104,6 +104,8 @@ export interface Template {
 export interface GymProfile {
   id: string;
   name: string;
+  /** Namensverlauf für ältere Einheiten, die noch keine Orts-ID haben. */
+  fruehereNamen?: string[];
   equip: EquipKey[];
   /** Die persönliche Studio-Vorlage wurde bereits einmal übernommen. */
   studioLF1?: boolean;

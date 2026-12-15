@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { LIB, STUDIO_BISHER, STUDIO_EQUIP } from "@/lib/exercises";
-import { hasFuer, ORT_STUDIO_ID } from "@/lib/orte";
+import { hasFuer, mitOrtsbezug, mitOrtsnamen, ORT_STUDIO_ID } from "@/lib/orte";
 import { katalogNr, modelleFuer } from "@/lib/life-fitness";
 import { modellPlan, modellZuordnung, satzAnzahl, studioVerlauf } from "@/lib/lf-uebernahme";
 import { reqOk } from "@/lib/progression";
@@ -18,6 +18,37 @@ const ort = {
 const frueher = hasFuer({ equip: STUDIO_BISHER, nurGeraete: true });
 
 describe("Übernahme der Sätze auf Life Fitness", () => {
+  it("behält bei mehreren Namenswechseln Sätze und Gewichtsvorschläge ohne doppelte Einträge", () => {
+    const alt = { ...ort, name: "Fitness Nord" };
+    const neu = mitOrtsnamen(mitOrtsnamen(alt, "Fit Nord"), "Test Studio");
+    const protokoll = [
+      einheit(8, [uebung("row_machine", [satz(55, 10)])], { ort: "Fitness Nord" }),
+      einheit(6, [uebung("leg_press", [satz(90, 8)])], { ort: " FIT NORD " }),
+      einheit(3, [uebung("leg_press", [satz(130, 9)])], { ort: "Fitness Nord", ortId: "anderer" }),
+    ];
+    const vorher = structuredClone(protokoll);
+    const gyms = [neu, { ...alt, id: "anderer" }];
+    const log = mitOrtsbezug(protokoll, gyms);
+    const verlauf = studioVerlauf(log, neu);
+    assert.equal(satzAnzahl(verlauf.uebernommen), 1);
+    assert.equal(verlauf.uebernommen[0].ziel?.id, "cable_row");
+    assert.equal(satzAnzahl(verlauf.gleich), 1);
+    assert.equal(lastPerfOf(log, "leg_press", neu.name, LIB, neu.id)?.sets[0].weight, "90");
+    assert.equal(lastPerfOf(log, "leg_press", alt.name, LIB, "anderer")?.sets[0].weight, "130");
+    assert.deepEqual(mitOrtsbezug(log, gyms), log);
+    assert.deepEqual(protokoll, vorher);
+  });
+
+  it("rät bei mehrdeutigen früheren Namen nicht und ignoriert defekte Importe", () => {
+    const eins = { ...ort, fruehereNamen: ["Nord"] };
+    const zwei = { ...eins, id: "zweiter", name: "West" };
+    const defekt = { ...ort, fruehereNamen: "Nord" as unknown as string[] };
+    const alt = einheit(5, [uebung("leg_press", [satz(110, 10)])], { ort: "Nord" });
+    assert.equal(mitOrtsbezug([alt], [eins, zwei])[0], alt);
+    assert.equal(mitOrtsbezug([alt], [defekt])[0], alt);
+    assert.deepEqual(mitOrtsnamen(mitOrtsnamen(eins, "Nord"), ort.name).fruehereNamen, ["Nord"]);
+  });
+
   it("kennt bei der alten Studioauswahl alle Entsprechungen außer der Hack-Squat", () => {
     const alt = LIB.filter((e) => reqOk(e, frueher));
     const map = modellZuordnung(ort);

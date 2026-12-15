@@ -1,7 +1,7 @@
 import { ALLE_GERAETE, MASCHINEN_KEYS, STUDIO_EQUIP } from "@/lib/exercises";
 import { istModell, ohneDoppelteGeraete, ortFunktionen } from "@/lib/life-fitness";
 import { NUR_GERAETE, NUR_LIFE_FITNESS } from "@/lib/progression";
-import type { AppSettings, EquipKey, GymProfile, Pattern } from "@/lib/types";
+import type { AppSettings, EquipKey, GymProfile, LoggedSession, Pattern } from "@/lib/types";
 
 /**
  * Trainingsorte („Zuhause“, „Studio“, frei benennbar). Im Code heißen sie
@@ -17,6 +17,41 @@ import type { AppSettings, EquipKey, GymProfile, Pattern } from "@/lib/types";
  *  Cloud-Union (Merge per id) keine Dubletten erzeugt. */
 export const ORT_ZUHAUSE_ID = "gym_zuhause";
 export const ORT_STUDIO_ID = "gym_studio";
+
+const namensKey = (name: string) => name.trim().toLowerCase();
+const fruehereNamen = (g: GymProfile) =>
+  Array.isArray(g.fruehereNamen)
+    ? g.fruehereNamen.filter((n): n is string => typeof n === "string" && !!n.trim())
+    : [];
+
+/** Beim Einrichten der Vorlage und beim manuellen Umbenennen dieselbe
+ * Verbindung zu den alten Einträgen erhalten. */
+export function mitOrtsnamen(ort: GymProfile, name: string): GymProfile {
+  if (ort.name === name) return ort;
+  const frueher = new Map(fruehereNamen(ort).map((n) => [namensKey(n), n]));
+  frueher.set(namensKey(ort.name), ort.name);
+  frueher.delete(namensKey(name));
+  return { ...ort, name, fruehereNamen: [...frueher.values()] };
+}
+
+/** Nur beim Lesen alte Namen auflösen. Das Originalprotokoll bleibt erhalten,
+ * eine vorhandene ID hat immer Vorrang. Neu angelegte Orte können einen
+ * früheren Namen wiederverwenden, ihre neuen Sätze tragen bereits eine ID. */
+export function mitOrtsbezug(log: LoggedSession[], gyms: GymProfile[]): LoggedSession[] {
+  const ids = new Map<string, string | null>();
+  for (const g of gyms) {
+    for (const name of fruehereNamen(g)) {
+      const key = namensKey(name);
+      ids.set(key, ids.has(key) && ids.get(key) !== g.id ? null : g.id);
+    }
+  }
+  if (!ids.size) return log;
+  return log.map((s) => {
+    if (s.ortId || typeof s.ort !== "string") return s;
+    const ortId = ids.get(namensKey(s.ort));
+    return ortId ? { ...s, ortId } : s;
+  });
+}
 
 /** Früherer Auto-Name des ersten Profils — nie vom Nutzer gewählt. */
 const ALT_NAME = "Mein Gym";

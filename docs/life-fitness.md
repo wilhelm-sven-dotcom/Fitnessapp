@@ -63,7 +63,9 @@ kannst du bis zu zwei Muskelgruppen vorziehen. Der Basisplan gibt ihnen
 Vorrang, wenn ihr Wochenziel noch offen ist und sie in den letzten
 48 Stunden keine direkten Arbeitssätze hatten. Der Muskelbedarf berücksichtigt
 alle Trainingsorte. Der Vergleich der Maschinengewichte verwendet dagegen
-die Orts-ID und die konkrete Übung. Für ältere Daten gilt der gespeicherte Ortsname.
+die Orts-ID und die konkrete Übung. Bei alten Einträgen ohne Orts-ID
+berücksichtigt die App auch frühere Namen des Studios. Beim Umbenennen
+bleibt der Name im ursprünglichen Protokoll erhalten.
 
 Für freie Übungen kannst du einen anderen Ort wählen. **Heute → Bearbeiten → Übung hinzufügen** bietet
 auch Laufband, Crosstrainer, Treppensteiger und Ergometer an. Die Dauer

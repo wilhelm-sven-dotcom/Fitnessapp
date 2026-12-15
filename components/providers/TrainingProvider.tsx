@@ -56,7 +56,10 @@ import { setCueVolume as setBeepCueVolume } from "@/lib/beep";
 import { weeklyMuscleVolume, type MuscleVolume } from "@/lib/volume";
 import { trainingLevel } from "@/lib/achievements";
 import { mergeCloudLocal } from "@/lib/merge";
-import { cleanEquip, ensureOrte, freierOrtsname, gewichtsstufe, hasFuer, mitLifeFitnessModus, ORT_STUDIO_ID } from "@/lib/orte";
+import {
+  cleanEquip, ensureOrte, freierOrtsname, gewichtsstufe, hasFuer,
+  mitLifeFitnessModus, mitOrtsbezug, mitOrtsnamen, ORT_STUDIO_ID,
+} from "@/lib/orte";
 import { prTimeline } from "@/lib/records";
 import {
   sanitizeBody,
@@ -434,7 +437,7 @@ export function useTraining(): TrainingContextValue {
 }
 
 export function TrainingProvider({ children }: { children: React.ReactNode }) {
-  const [log, setLog] = useState<LoggedSession[]>([]);
+  const [protokoll, setLog] = useState<LoggedSession[]>([]);
   // Flache Geräteliste: nur noch Spiegel/Fallback. Die Wahrheit sind die
   // Geräte des aktiven Orts (siehe `equip` weiter unten, lib/orte.ts).
   const [equipFlat, setEquipFlat] = useState<EquipKey[]>(DEFAULT_EQUIP);
@@ -446,6 +449,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const [hiddenCardio, setHiddenCardio] = useState<string[]>([]);
   const [disabledExercises, setDisabledExercises] = useState<string[]>([]);
   const [gyms, setGyms] = useState<GymProfile[]>([]);
+  const log = useMemo(() => mitOrtsbezug(protokoll, gyms), [protokoll, gyms]);
   const [exerciseVideos, setExerciseVideos] = useState<Record<string, string>>({});
   const [warmupVideos, setWarmupVideos] = useState<Record<string, string>>({});
   const [exerciseNotes, setExerciseNotes] = useState<Record<string, string>>({});
@@ -1321,7 +1325,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       if (!clean || gyms.some((g) => g.id !== ORT_STUDIO_ID && g.name.toLowerCase() === clean.toLowerCase())) return;
       const vorher = gyms.find((g) => g.id === ORT_STUDIO_ID);
       const studio: GymProfile = {
-        ...vorher, id: ORT_STUDIO_ID, name: clean, equip: [...STUDIO_EQUIP],
+        ...(vorher ? mitOrtsnamen(vorher, clean) : { id: ORT_STUDIO_ID, name: clean }),
+        equip: [...STUDIO_EQUIP],
         studioLF1: true, nurLifeFitness: true, nurGeraete: true,
       };
       void saveGyms(vorher ? gyms.map((g) => g.id === studio.id ? studio : g) : [...gyms, studio]);
@@ -1332,7 +1337,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       const clean = name.trim().slice(0, 40);
       if (!clean) return;
       const frei = freierOrtsname(clean, gyms, id);
-      void saveGyms(gyms.map((g) => (g.id === id ? { ...g, name: frei } : g)));
+      void saveGyms(gyms.map((g) => (g.id === id ? mitOrtsnamen(g, frei) : g)));
     };
     const removeGym = (id: string) => {
       if (gyms.length <= 1) return;
