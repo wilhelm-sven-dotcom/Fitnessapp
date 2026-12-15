@@ -344,7 +344,7 @@ try {
   }, { name: `${alt}d`, motiv });
   const soll = createHash("sha256").update(readFileSync(`public${motiv}`)).digest("base64");
   pruefe(bildHash === soll && bildAbrufe.length === 1 && bildAbrufe[0] === motiv,
-    `D · nur das veraltete Bild neu geladen (${bildAbrufe.length} Bildabrufe, Inhalt ${bildHash === soll ? "korrekt" : "falsch"})`);
+    `D · nur das veraltete Bild neu geladen (Abrufe: ${bildAbrufe.length}, Inhalt ${bildHash === soll ? "korrekt" : "falsch"})`);
 
   // ── E · Außerhalb des Trainings ────────────────────────────────────────
   // E1 · Das Fenster hat schon den neuen Code (der Normalfall nach einem

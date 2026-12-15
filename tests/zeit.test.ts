@@ -104,6 +104,7 @@ describe("Wochenziel", () => {
     const text = (weekCount: number) => homeChips({ daysAgo: 1, weekCount }).map((c) => c.text).join(" ");
     assert.ok(!text(WOCHENZIEL - 1).includes("Starke Woche"));
     assert.ok(text(WOCHENZIEL).includes("Starke Woche"));
+    assert.match(text(WOCHENZIEL), /Krafttage/);
   });
 });
 

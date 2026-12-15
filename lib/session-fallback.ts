@@ -145,7 +145,7 @@ function whyLine(
     return `Dein Fokus auf ${label} · Bis zum Wochenziel ${n === 1 ? "fehlt noch ein Satz" : `fehlen noch ${n} Sätze`}.`;
   }
   if (need?.days != null && need.days >= 5) return `${label} war ${Math.round(need.days)} Tage nicht dran — Zeit für einen Reiz.`;
-  if (need && need.deficit > 2) return `Zum Wochenziel für ${label} fehlen dir noch ${Math.ceil(need.deficit)} Sätze.`;
+  if (need && need.deficit > 2) return `${label} · Noch ${Math.ceil(need.deficit)} Sätze bis zum Wochenziel.`;
   if (ex.pattern === "core") return "Stabile Mitte trägt alles andere.";
   return `Hält ${label} in der Rotation.`;
 }

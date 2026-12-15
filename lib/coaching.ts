@@ -25,7 +25,7 @@ export function homeChips(opts: {
     chips.push({ tone: "info", text: "Länger pausiert. Wir steigen heute ruhig ein." });
   }
   if (opts.weekCount >= (opts.weekTarget ?? WOCHENZIEL)) {
-    chips.push({ tone: "emerald", text: "Starke Woche. Du hast dein Wochenziel erreicht." });
+    chips.push({ tone: "emerald", text: "Starke Woche. Ziel für Krafttage erreicht." });
   }
   return chips;
 }
