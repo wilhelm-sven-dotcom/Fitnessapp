@@ -16,11 +16,13 @@ import { plattenNummer } from "@/lib/platte";
 import { athletePersona, effectiveProfile } from "@/lib/athlete";
 import { atlasStrom, geraeteDatum } from "@/lib/atlas/client";
 import { ATLAS_FEHLER_TEXT, type AtlasFehlerArt } from "@/lib/atlas/fehler";
+import { studioUebungen } from "@/lib/atlas/studio";
 import { buildBriefing } from "@/lib/briefing";
 import { buildCoachContext, lageBlock } from "@/lib/coach-context";
 import { fatigueState } from "@/lib/fatigue";
 import { isoWeek } from "@/lib/format";
-import { resolveDailySession } from "@/lib/session-model";
+import { modellPlan } from "@/lib/lf-uebernahme";
+import { resolveDailySession, todayKey } from "@/lib/session-model";
 import { estimateSessionMin } from "@/lib/session-time";
 import { KEYS, storage } from "@/lib/storage";
 import { toast } from "@/lib/toast";
@@ -51,6 +53,9 @@ export default function CoachPage() {
     log,
     allLib,
     has,
+    nurStudio,
+    activeGym,
+    disabledExercises,
     body,
     cardio,
     settings,
@@ -63,12 +68,26 @@ export default function CoachPage() {
     deloadActive,
   } = useTraining();
 
+  // Für die Rückschau bleiben alle Übungen im Verlauf. Nur der Katalog für
+  // neue Vorschläge und die noch anstehende Einheit richten sich nach dem Studio.
+  const profil = useMemo(() => effectiveProfile(settings, body), [settings, body]);
+  const studio = useMemo(
+    () => nurStudio
+      ? studioUebungen(has, disabledExercises, { backSafe: backSafeActive, injuries: profil.injuries })
+      : undefined,
+    [nurStudio, has, disabledExercises, backSafeActive, profil.injuries],
+  );
+  const studioIds = studio?.map((e) => e.id);
+
   // Die ECHTE nächste Einheit: heute komponiert (todaySession). Ohne sie
   // (Ort noch nicht gewählt, oder erledigt) gibt es keine — früher stand hier
   // die A/B/C-Rotation, die immer „Ganzkörper A“ hieß.
   const nextSession = useMemo(() => {
-    if (todaySession && !todaySession.completedAt && todaySession.items.length) {
-      const resolved = resolveDailySession(todaySession, allLib, has);
+    if (todaySession && todaySession.date === todayKey() && !todaySession.completedAt && todaySession.items.length) {
+      if (studio && todaySession.ort && todaySession.ort.id !== activeGym?.id) return undefined;
+      const plan = studio && activeGym ? modellPlan(todaySession, activeGym, disabledExercises) : todaySession;
+      const resolved = resolveDailySession(plan, studio ?? allLib, has);
+      if (!resolved.length) return undefined;
       return {
         name: todaySession.name,
         focus: todaySession.focus,
@@ -80,7 +99,7 @@ export default function CoachPage() {
       };
     }
     return undefined;
-  }, [todaySession, allLib, has]);
+  }, [todaySession, allLib, has, studio, activeGym, disabledExercises]);
 
   const context = useMemo(
     () =>
@@ -97,8 +116,8 @@ export default function CoachPage() {
     [log, allLib, body, cardio, exerciseNotes, trainer, nextSession, backSafeActive, phase, deloadActive],
   );
   const persona = useMemo(
-    () => athletePersona(effectiveProfile(settings, body), settings.userName),
-    [settings, body],
+    () => athletePersona(profil, settings.userName),
+    [profil, settings.userName],
   );
 
   const briefing = useMemo(
@@ -185,7 +204,7 @@ export default function CoachPage() {
     laeuft.current = ctrl;
     const erg = await atlasStrom(
       "/api/atlas/chat",
-      { messages: base.slice(-12), context, persona, datum: geraeteDatum() },
+      { messages: base.slice(-12), context, persona, datum: geraeteDatum(), studioIds },
       {
         signal: ctrl.signal,
         beiText: (bisher) => {
@@ -225,7 +244,7 @@ export default function CoachPage() {
     setRapport("");
     const erg = await atlasStrom(
       "/api/atlas/briefing",
-      { facts: briefing.facts, persona, datum: geraeteDatum() },
+      { facts: briefing.facts, persona, datum: geraeteDatum(), studioIds },
       { beiText: setRapport },
     );
     setRapportBusy(false);

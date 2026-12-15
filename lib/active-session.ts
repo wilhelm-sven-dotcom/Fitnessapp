@@ -1,6 +1,8 @@
 import { eindeutigerPlan } from "@/lib/varianten";
+import { passtZumStudio } from "@/lib/lf-uebernahme";
 import type { EffectiveProfile } from "@/lib/athlete";
 import { aufwaermPlan } from "@/lib/aufwaermsaetze";
+import { istHantelUebung } from "@/lib/exercises";
 import { ENTLASTUNG_LAST, deloadAktiv } from "@/lib/periodization";
 import { pauseStufe, presc, warmupSets, type PauseStufe } from "@/lib/progression";
 import { NEUTRAL_SCALE, band, saetzeNachTagesform, scaleFor, type ReadinessScale } from "@/lib/readiness";
@@ -11,6 +13,7 @@ import { KEYS, storage } from "@/lib/storage";
 import type {
   AppSettings,
   Exercise,
+  GymProfile,
   LastPerf,
   Readiness,
   SetEntry,
@@ -130,17 +133,15 @@ async function leseAktiv(): Promise<{ state: ActiveSessionState; alt: boolean } 
   };
 }
 
-/** Die laufende Einheit zum Fortsetzen — `null`, wenn keine läuft oder sie
- *  liegengeblieben ist. */
-export async function loadActiveState(): Promise<ActiveSessionState | null> {
+/** Heute und der direkte Aufruf von /workout verwenden dieselbe Entscheidung.
+ * Offene Sätze aus einem früheren Modus zuerst zum Speichern anbieten. */
+export async function ladeTrainingsstand(studio?: GymProfile | null, disabled: string[] = []) {
   const g = await leseAktiv();
-  return g && !g.alt ? g.state : null;
-}
-
-/** Eine liegengebliebene Einheit mit eingetragenen Sätzen (älter als 6 h). */
-export async function loadLiegengeblieben(): Promise<ActiveSessionState | null> {
-  const g = await leseAktiv();
-  return g?.alt ? g.state : null;
+  if (!g) return { laufend: null, offen: null };
+  if (g.alt || (studio && !passtZumStudio(g.state.session, studio, disabled))) {
+    return { laufend: null, offen: hatEingetrageneSaetze(g.state) ? g.state : null };
+  }
+  return { laufend: g.state, offen: null };
 }
 
 /** Pause ab jetzt um `sek` verlängern bzw. (negativ) kürzen. Eine abgelaufene
@@ -229,11 +230,23 @@ export function planZumStart(
   });
 }
 
-export interface PrefillOpts {
+interface Gewichtsstufen {
+  weightStep?: number;
+  hantelStep?: number;
+}
+
+/** Die Stufe gehört zur jeweiligen Übung, auch nach einem Tausch oder
+ * beim Wechsel von der Maschine zur Hantel in der Pausenvorschau. */
+export function stufeFuerUebung(ex: Exercise, { weightStep, hantelStep }: Gewichtsstufen): number {
+  if (hantelStep != null && Number.isFinite(hantelStep) && hantelStep > 0 && istHantelUebung(ex))
+    return hantelStep;
+  return weightStep != null && Number.isFinite(weightStep) && weightStep > 0 ? weightStep : 2.5;
+}
+
+export interface PrefillOpts extends Gewichtsstufen {
   allLib: Exercise[];
   lastPerf: (id: string) => LastPerf | null;
   daysAgo: number | null;
-  weightStep?: number;
   scale: ReadinessScale;
   variant?: DailySession["variant"];
   /** Athleten-Profil für die Startgewichts-Schätzung ohne Historie. */
@@ -255,7 +268,7 @@ function initSetsFor(
   }));
   const warm =
     aufwaermen && ex.weighted && p.w && Number(p.w) > 0
-      ? warmupSets(Number(p.w), o.weightStep)
+      ? warmupSets(Number(p.w), stufeFuerUebung(ex, o))
       : [];
   return [...warm, ...working];
 }
@@ -274,7 +287,7 @@ function examSetsFor(ex: Exercise, sets: number, o: PrefillOpts): SetEntry[] {
       )
     : 0;
   if (!ex.weighted || !isFinite(best) || best <= 0) return initSetsFor(ex, sets, o, true);
-  const step = o.weightStep ?? 2.5;
+  const step = stufeFuerUebung(ex, o);
   // Strikt aufsteigend, Rundung darf die Stufen nicht kollabieren lassen;
   // der Test-Satz liegt einen Schritt ÜBER der letzten Bestleistung.
   const base = Math.max(step, Math.round(best / step) * step);
@@ -286,7 +299,7 @@ function examSetsFor(ex: Exercise, sets: number, o: PrefillOpts): SetEntry[] {
     { weight: String(w4), reps: "" },
     { weight: String(w3), reps: "" },
   ];
-  return [...warmupSets(w5, o.weightStep), ...working];
+  return [...warmupSets(w5, step), ...working];
 }
 
 /** Vorbelegung für EIN Item (auch beim Tausch/Hinzufügen mitten in der
@@ -437,27 +450,27 @@ export function itemExercise(base: Exercise, item: PlannedExercise): Exercise {
   return { ...base, sets: item.sets, repLow: item.repLow, repHigh: item.repHigh };
 }
 
-export interface PrescCtx {
+export interface PrescCtx extends Gewichtsstufen {
   lastPerf: (id: string) => LastPerf | null;
   profile?: EffectiveProfile;
   /** Einstieg nach einer Trainingslücke (ab 14 Tagen ruhig, ab 28 leichter). */
   pause?: PauseStufe;
   scale: ReadinessScale;
-  weightStep?: number;
 }
 
 /** Vorschlag für ein Item — dieselbe Rechnung wie die Bühne (ohne Historie
  *  liefert die Startgewichts-Schätzung den Anker). `ex` = `itemExercise(…)`. */
 export function prescForItem(ex: Exercise, ctx: PrescCtx, lp = ctx.lastPerf(ex.id)) {
+  const step = stufeFuerUebung(ex, ctx);
   const startW =
     lp || !ex.weighted || !ctx.profile
       ? undefined
-      : startWeight(ex, ctx.profile, { step: ctx.weightStep })?.w;
+      : startWeight(ex, ctx.profile, { step })?.w;
   return presc(ex, lp, {
     pause: ctx.pause,
     loadMult: ctx.scale.loadMult,
     cap: ctx.scale.cap,
-    step: ctx.weightStep,
+    step,
     startW,
   });
 }

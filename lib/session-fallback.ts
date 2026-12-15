@@ -1,5 +1,6 @@
 import { eineJeBewegung } from "@/lib/varianten";
-import { NUR_LIFE_FITNESS, passtZurSchonung, reqOk } from "@/lib/progression";
+import { NUR_LIFE_FITNESS, STUDIO_HANTELN, passtZurSchonung, reqOk } from "@/lib/progression";
+import { istHantelUebung } from "@/lib/exercises";
 import { technikTipp } from "@/lib/technik";
 import { fitToBudget, istGrunduebung } from "@/lib/session-time";
 import { muscleOf, MUSCLE_LABEL, MUSCLE_ORDER, volumeTargetFor } from "@/lib/volume";
@@ -196,18 +197,26 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
     const bedarf = (e: Exercise) => need.get(muskel(e))!;
     const eingeplant = new Set<Muscle>();
     const muster = new Set<Pattern>();
+    // Bei gleichem Bedarf im Studio mit einer Maschine beginnen und Hanteln
+    // einstreuen. Die Reihenfolge im Katalog würde sonst nur Hanteln liefern.
+    const mitHanteln = opts.has(STUDIO_HANTELN);
+    let hanteln = 0;
+    const passtZurAuswahl = (e: Exercise) =>
+      Number(mitHanteln && istHantelUebung(e) === (picked.length >= 3 * hanteln + 2));
     // Maßgeblich ist der tatsächliche Hauptmuskel. So verwechselt die
     // Planung z. B. Adduktion und Beinbeuger im selben Muster nicht.
     const nachBedarf = (a: Exercise, b: Exercise) =>
       bedarf(b).score - bedarf(a).score ||
       Number(muster.has(a.pattern)) - Number(muster.has(b.pattern)) ||
       Number(istGrunduebung(b)) - Number(istGrunduebung(a)) ||
+      passtZurAuswahl(b) - passtZurAuswahl(a) ||
       (lastUsed.get(a.id) ?? 0) - (lastUsed.get(b.id) ?? 0);
     const nimm = (ex?: Exercise) => {
       if (!ex) return;
       if (bedarf(ex).fokus && !eingeplant.has(muskel(ex))) prioritaet.add(ex.id);
       eingeplant.add(muskel(ex));
       muster.add(ex.pattern);
+      if (istHantelUebung(ex)) hanteln++;
       picked.push(ex);
     };
     const hauptuebung = (...patterns: Pattern[]) =>

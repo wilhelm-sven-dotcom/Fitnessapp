@@ -10,17 +10,14 @@ Rücken.
 
 ## Wie die App funktioniert
 
-**Heute (`/`)** — Zuerst die Frage „Wo trainierst du heute?“ (Zuhause,
-Studio oder eigene Orte, jeweils mit eigener Geräteliste), danach stellt
-ATLAS die Einheit aus genau den Übungen zusammen, die der Ort hergibt. Der Ort
-ist oben jederzeit umschaltbar; eine unberührte Einheit wird dann neu
-zusammengestellt. ATLAS stellt jeden Tag eine neue Einheit aus dem gesamten
-Katalog zusammen: bedarfsgerecht (Wochen-Volumen-Defizit + Tage seit letztem
-Reiz je Muskel), abwechslungsreich (am längsten nicht verwendete Übung je
-Muster) und passend zum Zeitbudget. Keine festen Pläne, keine Vorlagen. Die
-Einheit ist frei editierbar (tauschen, ergänzen, Sätze ändern, Wunsch-Feld
-„heute bitte Oberkörper"), Varianten: Rücken-Reset (gewichtsfrei) und
-„Die Prüfung" (Maximalkraft-Test). Unter dem Plan steht die Wochenübersicht.
+**Heute (`/`)** startet mit der persönlichen Studiovorlage direkt im Studio.
+ATLAS plant mit den gewählten Life-Fitness-Geräten und Hanteln. Die App
+berücksichtigt den Wochenbedarf, die Erholung und das Zeitbudget.
+Du kannst Übungen tauschen, ergänzen und die Satzzahl ändern.
+Unter **Einstellungen → Training → Orte & Geräte** gibt es zwei Schalter.
+„Hantelübungen im Studio“ steuert die Hanteln. Wer „Nur im Studio trainieren“
+ausschaltet, kann wieder zwischen den gespeicherten Orten wählen.
+Unter dem Plan steht die Wochenübersicht.
 Zeit, „Vorschau“ und „Los geht’s“ bleiben unten erreichbar.
 
 **Übungen vorab ansehen** — „Vorschau“ öffnet die erste Übung. Tippe auf
@@ -48,12 +45,12 @@ seinen eigenen Moment samt teilbarem Poster.
 persistiertem Verlauf — Antworten rendern strukturiert
 (Beobachtung/Einschätzung/Plan).
 
-**Katalog (`/uebungen`)** — 157 Übungen und Zeitblöcke mit deutschen
-Anleitungen. Filtere nach Ort, Muster und Muskel oder suche nach einem
-Modell. Unter **Einstellungen → Training → Orte & Geräte → Life Fitness**
+**Katalog (`/uebungen`)** zeigt im Studiomodus die passende Auswahl mit den
+Filtern Gesamt, Geräte und Hanteln. Filtere nach Muster und Muskel oder suche
+nach einem Modell. Unter **Einstellungen → Training → Orte & Geräte → Life Fitness**
 kannst du aus 147 bebilderten Geräten und Stationen wählen. Die
 [Studiovorlage mit 38 Modellen](docs/life-fitness.md) lässt sich jederzeit
-anpassen. Eigene Übungen fließen in die Planung und ins Wochenvolumen ein.
+anpassen. In der freien Ortswahl kannst du auch eigene Übungen anlegen.
 
 **Fortschritt (`/fortschritt`)** — vier Register: Übersicht (Level, Phase,
 Rekorde, Volumen je Woche, Verläufe je Übung als Liste mit Mini-Kurve), Verlauf

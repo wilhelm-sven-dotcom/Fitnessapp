@@ -123,6 +123,8 @@ export interface TrainerState {
 }
 
 export interface TrainerInput {
+  nurStudio?: boolean;
+  hantelStep?: number;
   log: LoggedSession[];
   allLib: Exercise[];
   settings: AppSettings;
@@ -235,6 +237,14 @@ function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDire
   // 1b · Rücken meldet sich (EIN rotes Signal oder Schonmodus, kein Arztfall)
   //      → gewichtsfreier Reset statt Eisen. Rücken schlägt Deload/Volumen.
   if (input.lastBackRed || input.backSpareToday) {
+    if (input.nurStudio) {
+      return {
+        kind: "back-reset",
+        severity: "warn",
+        text: "Heute den Rücken schonen.",
+        reason: "Trainiere nur schmerzfrei. Lass belastende Maschinen aus und pausiere bei Beschwerden.",
+      };
+    }
     return {
       kind: "back-reset",
       severity: "warn",
@@ -485,6 +495,7 @@ function watchFor(input: TrainerInput): WatchSignal[] {
   // Prognose: nur wenn die Top-Kernübung auf Kurs ist — kein Fantasie-Datum.
   const proj = projectionTargets(log, input.allLib, {
     weightStep: input.settings.weightStep,
+    hantelStep: input.hantelStep,
     max: 1,
     ref: input.ref,
   })[0];

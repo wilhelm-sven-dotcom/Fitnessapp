@@ -6,15 +6,27 @@
 
 import { STATIONEN, ZEITGERAETE } from "@/lib/studio";
 import { MASCHINEN } from "@/lib/exercises";
-import { fmtKg } from "@/lib/format";
+import { fmtGewicht } from "@/lib/format";
+import type { Exercise } from "@/lib/types";
+
+const EINE_KURZHANTEL = new Set([
+  "rdl_single", "row1", "pullover_db", "tri_oh", "concentration_curl", "calf_raise_db", "preacher_curl",
+]);
+
+/** Einarmige Sätze werden mit derselben Hantel auf beiden Seiten ausgeführt. */
+export function kurzhantelAnzahl(ex: Pick<Exercise, "id" | "req">): 1 | 2 | undefined {
+  if (!ex.req.some((k) => k === "db" || k === "dumbbell")) return undefined;
+  return EINE_KURZHANTEL.has(ex.id) ? 1 : 2;
+}
 
 /**
  * Hint shown under the weight input of a dumbbell set, e.g.
  * `dumbbellHint(17.5)` → „2 × 17,5 kg · 35 kg gesamt". Null for empty/zero.
  */
-export function dumbbellHint(weightKg: number): string | null {
+export function dumbbellHint(weightKg: number, anzahl: 1 | 2 = 2): string | null {
   if (!weightKg || weightKg <= 0) return null;
-  return `2 × ${fmtKg(weightKg)} kg · ${fmtKg(weightKg * 2)} kg gesamt`;
+  if (anzahl === 1) return `Eine Kurzhantel mit ${fmtGewicht(weightKg)} kg`;
+  return `2 × ${fmtGewicht(weightKg)} kg · ${fmtGewicht(weightKg * 2)} kg gesamt`;
 }
 
 const GERAET: Record<string, string> = {

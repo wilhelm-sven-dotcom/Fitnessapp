@@ -59,7 +59,7 @@ export function SetRow({
   isWarmup,
   unit,
   set,
-  isDumbbell,
+  dumbbellCount,
   state,
   ghostWeight,
   ghostReps,
@@ -81,7 +81,7 @@ export function SetRow({
   isWarmup: boolean;
   unit: Unit;
   set: SetEntry;
-  isDumbbell?: boolean;
+  dumbbellCount?: 1 | 2;
   state: SetState;
   /** Bisheriger Bestwert („20 kg × 8“) — Rekord-Zeile in der offenen Karte. */
   recordLabel?: string;
@@ -257,7 +257,7 @@ export function SetRow({
   }
 
   // ── Offen: die Satzkarte. ──
-  const dbHint = isDumbbell && !timed ? dumbbellHint(Number(w) || 0) : null;
+  const dbHint = dumbbellCount && !timed ? dumbbellHint(Number(w) || 0, dumbbellCount) : null;
   const oneTapReady = !timed && oneTapValues() != null && (set.reps === "" || set.reps == null);
   const v = oneTapValues();
   const knopf =
@@ -312,7 +312,7 @@ export function SetRow({
               Tipp ins Feld (Fokus markiert den Inhalt komplett). */}
           <div className="rounded-inner p-1">
             <p className="text-center text-sm font-bold text-muted">
-              Gewicht kg
+              {dumbbellCount === 2 ? "kg je Hantel" : "Gewicht kg"}
             </p>
             <input
               type="number"
@@ -330,7 +330,7 @@ export function SetRow({
               onKeyDown={blurOnEnter}
               onChange={(e) => setW(e.target.value)}
               placeholder={ghostWeight ?? "–"}
-              aria-label="Gewicht in kg"
+              aria-label={dumbbellCount === 2 ? "Gewicht in kg je Hantel" : "Gewicht in kg"}
               className={inputClass}
             />
             <div className="mt-2 flex justify-center gap-2.5">

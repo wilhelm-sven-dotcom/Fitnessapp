@@ -4,11 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
+import { STUDIO_EQUIP } from "@/lib/exercises";
 import {
   hatEingetrageneSaetze,
   istLiegengeblieben,
-  loadActiveState,
-  loadLiegengeblieben,
+  ladeTrainingsstand,
   type ActiveSessionState,
 } from "@/lib/active-session";
 import {
@@ -117,20 +117,46 @@ describe("Liegengebliebene Einheit", () => {
 
   test("eine frische Einheit wird fortgesetzt", async () => {
     ls.setItem(KEYS.active, JSON.stringify(stand(vorStunden(1), "12")));
-    assert.ok(await loadActiveState());
-    assert.equal(await loadLiegengeblieben(), null);
+    const { laufend, offen } = await ladeTrainingsstand();
+    assert.ok(laufend);
+    assert.equal(offen, null);
+  });
+
+  const studio = { id: "gym_studio", name: "Studio", equip: STUDIO_EQUIP, nurLifeFitness: true, studioHanteln: true };
+
+  test("nur Studio schützt offene Sätze von Zuhause auch bei einer verfügbaren Hantelübung", async () => {
+    const alt = stand(vorStunden(1), "12");
+    alt.session.ort = { id: "gym_zuhause", name: "Zuhause", sig: "alt" };
+    const daten = JSON.stringify(alt);
+    ls.setItem(KEYS.active, daten);
+    const { laufend, offen } = await ladeTrainingsstand(studio);
+    assert.equal(laufend, null);
+    assert.deepEqual(offen?.entries, alt.entries);
+    assert.equal(ls.getItem(KEYS.active), daten);
+  });
+
+  test("Studio setzt nur passende Übungen fort, leere alte Pläne blockieren kein Training", async () => {
+    const alt = stand(vorStunden(1), "12");
+    ls.setItem(KEYS.active, JSON.stringify(alt));
+    assert.ok((await ladeTrainingsstand(studio)).laufend);
+    assert.ok((await ladeTrainingsstand(studio, ["row1"])).offen);
+    const leer = stand(vorStunden(1), "");
+    leer.session.items[0].exerciseId = "pushup";
+    ls.setItem(KEYS.active, JSON.stringify(leer));
+    assert.deepEqual(await ladeTrainingsstand(studio), { laufend: null, offen: null });
   });
 
   test("eine alte Einheit mit Sätzen bleibt liegen, statt zu verschwinden", async () => {
     ls.setItem(KEYS.active, JSON.stringify(stand(vorStunden(20), "12")));
-    assert.equal(await loadActiveState(), null, "wird nicht still fortgesetzt");
-    assert.equal((await loadLiegengeblieben())?.session.name, "Ganzkörper · Zug");
+    const { laufend, offen } = await ladeTrainingsstand();
+    assert.equal(laufend, null, "wird nicht still fortgesetzt");
+    assert.equal(offen?.session.name, "Ganzkörper · Zug");
     assert.ok(ls.getItem(KEYS.active), "und nicht gelöscht");
   });
 
   test("eine alte Einheit ohne Sätze wird weggeräumt", async () => {
     ls.setItem(KEYS.active, JSON.stringify(stand(vorStunden(20), "")));
-    assert.equal(await loadLiegengeblieben(), null);
+    assert.equal((await ladeTrainingsstand()).offen, null);
     assert.equal(ls.getItem(KEYS.active), null);
   });
 });

@@ -86,7 +86,7 @@ export function modellPlan(
     if (
       !ex ||
       belegt.has(bewegungKey(ex.id)) ||
-      (ex.id !== it.exerciseId && disabled.includes(ex.id))
+      disabled.includes(ex.id)
     )
       return [];
     belegt.add(bewegungKey(ex.id));
@@ -105,4 +105,11 @@ export function modellPlan(
   return items.length === plan.items.length && items.every((it, i) => it === plan.items[i])
     ? plan
     : { ...plan, items };
+}
+
+/** Beim Fortsetzen dürfen bereits eingetragene Lasten und Sätze nie still
+ * auf andere Maschinen verschoben werden. Nur unverändert passende Pläne starten. */
+export function passtZumStudio(plan: DailySession, studio: GymProfile, disabled: string[]) {
+  return !plan.completedAt && (!plan.ort || plan.ort.id === studio.id) &&
+    modellPlan(plan, studio, disabled) === plan;
 }

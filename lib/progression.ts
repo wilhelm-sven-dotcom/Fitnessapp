@@ -6,7 +6,7 @@ import type {
   PrescReason,
   SetEntry,
 } from "@/lib/types";
-import { istGeraeteUebung, MASCHINEN_KEYS } from "@/lib/exercises";
+import { istGeraeteUebung, istHantelUebung, MASCHINEN_KEYS } from "@/lib/exercises";
 import { erfuellt } from "@/lib/life-fitness";
 import { STATIONEN } from "@/lib/studio";
 import { fmtGewicht } from "@/lib/format";
@@ -86,12 +86,14 @@ const REQ_ALIAS: Record<string, string> = { dumbbell: "db", kettlebell: "kb" };
  *  Tauschen, Zähler —, ohne dass jede Stelle den Ort kennen muss. */
 export const NUR_GERAETE = "nur-geraete";
 export const NUR_LIFE_FITNESS = "nur-life-fitness";
+export const STUDIO_HANTELN = "studio-hanteln";
 
 export function reqOk(ex: Exercise, has: (k: string) => boolean): boolean {
   // Im reinen Modellmodus reichen „irgendeine Maschine“ und freie Übungen
   // nicht. hasFuer stellt nur die Funktionen konkret ausgewählter Modelle bereit.
   if (has(NUR_LIFE_FITNESS) && (ex.custom || !ex.req?.length || ex.req.includes("machine") || ex.req.includes("none"))) return false;
-  if (has(NUR_GERAETE) && ex.pattern !== "cardio" && !istGeraeteUebung(ex)) return false;
+  if (has(NUR_GERAETE) && ex.pattern !== "cardio" && !istGeraeteUebung(ex) &&
+      !(has(STUDIO_HANTELN) && istHantelUebung(ex))) return false;
   return (ex.req || ["none"]).every((tok) => {
     if (tok === "none") return true;
     if (tok === "weight") return has("db") || has("kb") || has("bar");

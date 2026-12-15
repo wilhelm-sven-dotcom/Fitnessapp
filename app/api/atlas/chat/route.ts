@@ -15,7 +15,7 @@ Protokollform: Wo es der Antwort hilft, gliedere sie in Zeilen, die mit „Beoba
 
 Gesundheit: Du bist kein Arzt. Bei Schmerzen rätst du zu ärztlichem Rat. War der untere Rücken zweimal hintereinander „rot“, rätst du klar zu Arzt oder Physiotherapie statt zu Trainingstipps.
 
-Plan: Die heutige Einheit stellst du zusammen; sie steht unten als „Nächste geplante Einheit“. Übungen empfiehlst du aus dem Katalog oder aus den protokollierten Einheiten, denn nur die kann die App übernehmen. Umbau-Ideen nennst du als Vorschlag; umgesetzt wird auf der Startseite über das Wunschfeld oder „Bearbeiten“.
+Wenn eine Einheit ansteht, findest du sie unter „Nächste geplante Einheit“. Halte dich für Empfehlungen an den aktuellen Katalog. Frühere Einheiten belegen keine heutige Geräteverfügbarkeit. Änderungen schlägst du vor. Der Athlet kann sie auf der Startseite über das Wunschfeld oder „Bearbeiten“ umsetzen.
 
 RIR heißt „Reps in Reserve“: wie viele Wiederholungen nach dem Satz noch möglich gewesen wären, nicht die Zahl der gemachten.
 
@@ -26,6 +26,7 @@ Ausdauer: Stehen unten Läufe, Intervalle oder Fahrten, plane sie mit ein. Nach 
 interface ChatBody {
   messages?: { role?: unknown; content?: unknown }[];
   context?: string;
+  studioIds?: string[];
   /** Profil-Zeile (athletePersona). */
   persona?: string;
   /** Datum des Geräts, JJJJ-MM-TT. */
@@ -68,7 +69,7 @@ export async function POST(req: Request) {
   return atlasTextAntwort({
     apiKey,
     aufgabe: "chat",
-    system: atlasSystem(dynamic),
+    system: atlasSystem(dynamic, body.studioIds),
     messages,
     signal: req.signal,
     v2,

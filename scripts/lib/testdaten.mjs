@@ -36,6 +36,7 @@ export const LOG = [
 ];
 export const BODY = [28, 21, 14, 7, 1].map((d, i) => ({ date: day(d), weightKg: [84.1, 83.6, 83.4, 82.9, 82.6][i], waistCm: [92, 91.5, 91, 90.5, 90][i] }));
 export const SETTINGS = (theme) => ({
+  nurStudioId: null, // Diese Testdaten umfassen Studio und Zuhause.
   timeBudgetMin: 45, autoregOn: true, theme, themeMigratedM72: true, onboarded: true,
   benchMigrated: true, splash: "aus", userName: "Sven",
 });

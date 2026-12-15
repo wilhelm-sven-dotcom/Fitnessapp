@@ -142,6 +142,7 @@ describe("Übernahme der Sätze auf Life Fitness", () => {
       ],
     );
     assert.equal(modellPlan(neu, ort), neu);
+    assert.ok(!modellPlan(neu, ort, ["leg_press"]).items.some((it) => it.exerciseId === "leg_press"));
     assert.deepEqual(
       modellPlan(alt, ort, ["calf_extension"]).items.map((it) => it.exerciseId),
       ["cable_row", "leg_press"],

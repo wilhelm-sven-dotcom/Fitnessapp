@@ -10,6 +10,7 @@ const RAPPORT_RULES = `Schreib den Wochen-Rückblick für deinen Athleten; die N
 
 interface BriefingBody {
   facts?: string;
+  studioIds?: string[];
   persona?: string;
   /** Datum des Geräts, JJJJ-MM-TT. */
   datum?: string;
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   return atlasTextAntwort({
     apiKey,
     aufgabe: "bericht",
-    system: atlasSystem(dynamic),
+    system: atlasSystem(dynamic, body.studioIds),
     messages: [{ role: "user", content: facts }],
     signal: req.signal,
     v2,

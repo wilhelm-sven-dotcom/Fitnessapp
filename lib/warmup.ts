@@ -1,5 +1,8 @@
+import { istHantelUebung } from "@/lib/exercises";
+import { LIFE_FITNESS, modelleFuer, type Modell } from "@/lib/life-fitness";
+import { passtZurSchonung, reqOk } from "@/lib/progression";
 import { band, readinessScore, type ReadinessBand } from "@/lib/readiness";
-import type { EquipKey, Exercise, Pattern, Readiness } from "@/lib/types";
+import type { EquipKey, Exercise, InjuryArea, Pattern, Readiness } from "@/lib/types";
 import type { PlannedExercise } from "@/lib/session-model";
 
 /**
@@ -32,6 +35,8 @@ export interface WarmupDrill {
    *  Vorher stand hier „band“, das Gerät heißt aber „bands“: die Band-Drills
    *  erschienen deshalb nie. */
   equipment?: EquipKey[];
+  /** Im Studio zeigt der Player das konkrete Gerät mit LF1-Nummer. */
+  modell?: Modell;
   /** Figure key in `FIG` to animate. Defaults to the drill `id` when omitted. */
   figure?: string;
   /** Animations-Tempo im Player (ms pro Zyklus) — Default 2600. */
@@ -387,6 +392,9 @@ export interface WarmupOpts {
   bike?: boolean;
   /** Equipment-Predicate des heutigen Orts (z. B. has("bands")). */
   has?: (tag: string) => boolean;
+  nurStudio?: boolean;
+  disabled?: readonly string[];
+  injuries?: InjuryArea[];
   /** Rotations-Seed — Datum der Einheit (Reload-stabil). */
   seed?: string;
 }
@@ -399,6 +407,57 @@ function budgetSec(b: ReadinessBand): number {
 const SWITCH_SEC = 5;
 const totalSec = (list: WarmupDrill[]) =>
   list.reduce((s, d) => s + d.durationSec, 0) + SWITCH_SEC * Math.max(0, list.length - 1);
+
+const STUDIO_CARDIO = ["block_c_lauf", "block_c_cross", "block_c_treppe"];
+
+/** Ein kurzer Timer am ausgewählten Modell. Die geplanten Arbeitssätze und
+ * ihre separaten Aufwärmsätze bleiben unverändert. */
+function studioAufwaermen(
+  exs: Exercise[],
+  byId: Map<string, Exercise>,
+  opts: WarmupOpts,
+  form: ReadinessBand,
+): WarmupDrill[] {
+  const { has } = opts;
+  if (!has || !exs.length) return [];
+  const modelle = LIFE_FITNESS.filter((m) => has(m.key)).map((m) => m.key);
+  const backSafe = !!opts.backSafe || !!opts.lastBackRed || (opts.readiness?.back ?? 3) <= 1;
+  // Das angeforderte Bike oder ein bereits eingeplantes Ausdauergerät hat
+  // Vorrang. Ohne Cardio-Gerät an der ersten passenden Kraftstation beginnen.
+  const kandidaten = new Set([
+    ...(opts.bike ? ["block_bike"] : []),
+    ...exs.filter((e) => e.pattern === "cardio").map((e) => e.id),
+    ...STUDIO_CARDIO,
+    ...exs.filter((e) => !istHantelUebung(e)).map((e) => e.id),
+  ]);
+  for (const id of kandidaten) {
+    const ex = byId.get(id);
+    if (!ex || opts.disabled?.includes(id) || !reqOk(ex, has) ||
+      !passtZurSchonung(ex, { backSafe, injuries: opts.injuries })) continue;
+    const modell = modelleFuer(ex, modelle)[0];
+    if (!modell) continue;
+    const cardio = ex.pattern === "cardio";
+    const hinweis = ex.req.includes("m_assist")
+      ? "Wähle viel Unterstützung."
+      : ex.weighted ? "Wähle einen sehr leichten Widerstand." : "Beginne mit kleinen Bewegungen.";
+    return [{
+      id: `studio-${modell.key}-${id}`,
+      modell,
+      equipment: [modell.key],
+      name: cardio ? modell.deutsch : ex.name,
+      cue: cardio
+        ? "Starte langsam und ohne Anstrengung. Du solltest dabei entspannt sprechen können."
+        : `${hinweis} Mach ein paar langsame Wiederholungen und pausiere dann.`,
+      durationSec: cardio ? (form === "high" ? 120 : 180) : 60,
+      kind: "activation",
+      phase: cardio ? "raise" : "activate",
+      patterns: [ex.pattern],
+      priority: 5,
+      backLoad: "neutral",
+    }];
+  }
+  return [];
+}
 
 /**
  * Stellt das Aufwärmen für die HEUTIGE Einheit zusammen: Raise → Mobilise
@@ -416,6 +475,8 @@ export function warmupFor(
   const exs = items
     .map((it) => byId.get(it.exerciseId))
     .filter((e): e is Exercise => !!e);
+  const b: ReadinessBand = opts.readiness ? band(readinessScore(opts.readiness)) : "mid";
+  if (opts.nurStudio) return studioAufwaermen(exs, byId, opts, b);
   const patterns = new Set<Pattern>(exs.map((e) => e.pattern));
   const seed = opts.seed ?? "heute";
   const hasEq = opts.has ?? (() => false);
@@ -428,7 +489,6 @@ export function warmupFor(
     !!opts.lastBackRed ||
     exs.some((e) => e.backCaution);
 
-  const b: ReadinessBand = opts.readiness ? band(readinessScore(opts.readiness)) : "mid";
   const budget = budgetSec(b);
 
   const out: WarmupDrill[] = [];

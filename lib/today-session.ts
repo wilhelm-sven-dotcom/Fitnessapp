@@ -5,7 +5,7 @@ import type { AtlasFehlerArt } from "@/lib/atlas/fehler";
 import { buildCoachContext, lageBlock } from "@/lib/coach-context";
 import { fatigueState } from "@/lib/fatigue";
 import type { PhaseState } from "@/lib/periodization";
-import { passtZurSchonung, reqOk } from "@/lib/progression";
+import { passtZurSchonung, reqOk, STUDIO_HANTELN } from "@/lib/progression";
 import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 import type { DailySession, SessionVariant } from "@/lib/session-model";
 import type {
@@ -147,6 +147,9 @@ export async function requestAtlasSession(
       bedarf.get(m)?.fokus && avail.some((e) => muscleOf(e).primary === m)
     ) ?? [];
     const contextParts = [
+      req.has(STUDIO_HANTELN)
+        ? "Trainiere an den ausgewählten Life-Fitness-Maschinen. Ergänze passende Kurz- oder Langhantelübungen, wenn Erholung, Trainingsziel und Zeit es erlauben. Vermeide doppelte Bewegungen."
+        : "",
       req.fokusMuskeln?.length && (!req.variant || req.variant === "normal")
         ? fokus.length
           ? `Heute nur diese Profilschwerpunkte bevorzugen, je eine passende Übung einplanen: ${fokus.map((m) => MUSCLE_LABEL[m]).join(", ")}.`

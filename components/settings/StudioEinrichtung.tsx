@@ -51,9 +51,10 @@ export function StudioEinrichtung() {
           <>
             {" "}
             {alt ? `Ersetzt die Ausstattung von „${alt.name}“` : "Erstellt dein Studio"} mit den{" "}
-            {STUDIO_LF1.length} ausgewählten Life-Fitness-Geräten und wählt den Ort für dein
-            Training. Die Maschinen werden auf {fmtGewicht(LF_GEWICHTSSTUFE)} kg pro Stufe eingestellt.
-            Deine bisherigen Sätze bleiben erhalten.
+            {STUDIO_LF1.length} ausgewählten Life-Fitness-Geräten, Kurz- und Langhanteln und einer Bank.
+            Andere Trainingsorte werden deaktiviert.
+            Die Maschinen werden auf {fmtGewicht(LF_GEWICHTSSTUFE)} kg pro Stufe eingestellt.
+            Deine bisherigen Sätze und die anderen Orte bleiben gespeichert.
           </>
         )}
       </p>

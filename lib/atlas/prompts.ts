@@ -1,5 +1,5 @@
 import type { BetaTextBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { LIB, PATTERN_LABEL } from "@/lib/exercises";
+import { istGeraeteUebung, istHantelUebung, LIB, PATTERN_LABEL } from "@/lib/exercises";
 import { fmtClock } from "@/lib/format";
 import { restSecFor, TIME } from "@/lib/session-time";
 import { technikTipp } from "@/lib/technik";
@@ -7,8 +7,8 @@ import { TRAINING_PRINCIPLES } from "@/lib/training-science";
 import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 
 /**
- * Gemeinsames, byte-stabiles System-Präfix aller ATLAS-Endpunkte. Der feste
- * Block (Persona + Prinzipien + kompletter Basis-Katalog) trägt
+ * Gemeinsames System-Präfix der ATLAS-Endpunkte. Der pro Übungsauswahl
+ * feste Block (Persona + Prinzipien + Katalog) trägt
  * `cache_control` und wird von Anthropic gecacht — jede weitere Anfrage
  * desselben Modells liest ihn zu einem Bruchteil des Preises. Alles, was sich
  * ändert (Datum, Nutzer, Aufgabe), kommt NACH dem Marker oder in die
@@ -30,8 +30,8 @@ Du schreibst normales, klares Deutsch und duzt. Benutze die Wörter der App (Ein
  *  eigene Übungen des Nutzers ändern sich und kommen je Anfrage dazu. Die
  *  Pause steht dabei, weil sie über die Dauer einer Übung entscheidet und das
  *  Modell sie sonst raten müsste. */
-function catalogBlock(): string {
-  const lines = LIB.map((e) => {
+function catalogBlock(katalog = LIB): string {
+  const lines = katalog.map((e) => {
     const m = muscleOf(e);
     const mus =
       MUSCLE_LABEL[m.primary] + (m.secondary ? `/${MUSCLE_LABEL[m.secondary]}` : "");
@@ -43,16 +43,38 @@ function catalogBlock(): string {
 }
 
 // Einmal gebaut, danach byte-identisch — Voraussetzung für Cache-Treffer.
-const STATIC_PREFIX = [ATLAS_PERSONA, TRAINING_PRINCIPLES, catalogBlock()].join("\n\n");
+const GRUNDLAGEN = [ATLAS_PERSONA, TRAINING_PRINCIPLES].join("\n\n");
+const STATIC_PREFIX = [GRUNDLAGEN, catalogBlock()].join("\n\n");
+
+/** Nur bekannte Katalogeinträge übernehmen. Eine leere Auswahl darf nicht
+ *  dazu führen, dass wieder der vollständige Katalog angeboten wird. */
+function studioPrefix(studioIds: unknown): string {
+  const ids = new Set(Array.isArray(studioIds) ? studioIds : []);
+  const katalog = LIB.filter((e) =>
+    ids.has(e.id) && (istGeraeteUebung(e) || istHantelUebung(e) || e.pattern === "cardio"),
+  );
+  return [
+    GRUNDLAGEN,
+    katalog.some(istHantelUebung)
+      ? "Der Athlet trainiert ausschließlich im Studio an Life-Fitness-Geräten und mit den im Studiokatalog freigegebenen Hanteln."
+      : "Der Athlet trainiert ausschließlich an seinen Life-Fitness-Geräten im Studio.",
+    "Frühere Einheiten, Rekorde und Chatnachrichten dienen der Rückschau. Verwende ein Maschinengewicht nur für dieselbe Übung am selben Gerät und Ort.",
+    katalog.length
+      ? "Empfiehl für künftige Einheiten ausschließlich Übungen aus dem folgenden Studiokatalog. Wähle je Bewegung nur eine Variante. Wenn eine Übung fehlt, biete eine passende verfügbare Alternative an oder benenne die Lücke."
+      : "Im Studio ist aktuell keine passende Übung freigegeben. Empfiehl keine konkreten Übungen. Bitte den Athleten, seine Geräteauswahl und aktiven Übungen zu prüfen.",
+    katalog.length ? catalogBlock(katalog) : "",
+  ].filter(Boolean).join("\n\n");
+}
 
 /**
  * System-Blöcke für eine Anfrage: fester Teil mit Cache-Marker, optional
  * gefolgt vom veränderlichen Zusatz (Aufgabe und Regeln der Route, Datum,
  * Profil, Trainingsdaten).
  */
-export function atlasSystem(dynamic?: string): BetaTextBlockParam[] {
+export function atlasSystem(dynamic?: string, studioIds?: unknown): BetaTextBlockParam[] {
+  const prefix = studioIds === undefined ? STATIC_PREFIX : studioPrefix(studioIds);
   const blocks: BetaTextBlockParam[] = [
-    { type: "text", text: STATIC_PREFIX, cache_control: { type: "ephemeral" } },
+    { type: "text", text: prefix, cache_control: { type: "ephemeral" } },
   ];
   const d = dynamic?.trim();
   if (d) blocks.push({ type: "text", text: d });

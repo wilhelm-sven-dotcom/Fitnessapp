@@ -32,8 +32,7 @@ import {
   doneWorkSets,
   itemDone,
   itemExercise,
-  loadActiveState,
-  loadLiegengeblieben,
+  ladeTrainingsstand,
   nextOpenItemIndex,
   nextSetPreview,
   persistActiveState,
@@ -42,6 +41,7 @@ import {
   reconcileEntries,
   shiftRest,
   startScale,
+  stufeFuerUebung,
   workSetNo,
   type ActiveSessionState,
   type PrefillOpts,
@@ -49,6 +49,7 @@ import {
   type RestState,
 } from "@/lib/active-session";
 import type { CoachReactAdjustment } from "@/lib/atlas/live-tool";
+import { studioUebungen } from "@/lib/atlas/studio";
 import { buildDebriefFacts, buildSessionTranscript } from "@/lib/atlas/transcript";
 import { athletePersona, effectiveProfile } from "@/lib/athlete";
 import { bandOfActive, regionOf, type Region } from "@/lib/phasen/band";
@@ -109,6 +110,7 @@ export function SessionRunner() {
   const {
     todaySession,
     activeGym,
+    nurStudio,
     setTodaySession,
     allLib,
     has,
@@ -127,6 +129,7 @@ export function SessionRunner() {
     amendLastDebrief,
     discardActive,
     weightStep,
+    hantelStep,
     saving,
     exerciseNotes,
     disabledExercises,
@@ -234,6 +237,7 @@ export function SessionRunner() {
     lastPerf,
     daysAgo,
     weightStep,
+    hantelStep,
     scale,
     variant,
     profile,
@@ -266,8 +270,8 @@ export function SessionRunner() {
 
   // Eine Rechenvorschrift für Vorschläge: Bühne und Pausen-Vorschau.
   const prescCtx = useMemo<PrescCtx>(
-    () => ({ lastPerf, profile, pause, scale, weightStep }),
-    [lastPerf, profile, pause, scale, weightStep],
+    () => ({ lastPerf, profile, pause, scale, weightStep, hantelStep }),
+    [lastPerf, profile, pause, scale, weightStep, hantelStep],
   );
   // Was nach der Pause kommt — neu nur bei neuem Satz oder geändertem
   // Protokoll, nicht jede Sekunde des Countdowns.
@@ -348,6 +352,7 @@ export function SessionRunner() {
       lastPerf,
       daysAgo,
       weightStep,
+      hantelStep,
       scale: sc,
       profile,
     });
@@ -374,7 +379,7 @@ export function SessionRunner() {
     if (bootedRef.current) return;
     bootedRef.current = true;
     let alive = true;
-    void Promise.all([loadActiveState(), loadLiegengeblieben()]).then(([saved, liegt]) => {
+    void ladeTrainingsstand(nurStudio ? activeGym : null, disabledExercises).then(({ laufend: saved, offen: liegt }) => {
       if (!alive) return;
       // Eine liegengebliebene Einheit mit Sätzen darf nicht überschrieben
       // werden: erst auf Heute speichern oder verwerfen.
@@ -447,10 +452,13 @@ export function SessionRunner() {
             lastBackRed,
             bike: !!settings.bikeWarmup,
             has,
+            nurStudio,
+            disabled: disabledExercises,
+            injuries: profile.injuries,
             seed: active.startedAt.slice(0, 10),
           })
         : [],
-    [active, allLib, lastBackRed, settings.bikeWarmup, has],
+    [active, allLib, lastBackRed, settings.bikeWarmup, has, nurStudio, disabledExercises, profile.injuries],
   );
 
   // Beobachtet den 1-px-Sentinel über dem Kopf (Muster FigurePanel) —
@@ -551,7 +559,7 @@ export function SessionRunner() {
     const sets = st.entries[itemId] ?? [];
     if (!sets.some((x) => !x.warmup && (x.reps === "" || x.reps == null)))
       return undefined;
-    const value = liveCoachGewicht(Number(lastSet.weight), adj.value, weightStep);
+    const value = liveCoachGewicht(Number(lastSet.weight), adj.value, stufeFuerUebung(ex, prescCtx));
     return value === undefined ? undefined : { kind: "weight", value };
   };
 
@@ -578,7 +586,7 @@ export function SessionRunner() {
       records: recordMap,
       exerciseNotes,
       budgetMin: settings.timeBudgetMin,
-      weightStep,
+      weightStep: stufeFuerUebung(ex, prescCtx),
     });
     const gen = coachGenRef.current;
     try {
@@ -793,9 +801,15 @@ export function SessionRunner() {
     } catch {
       return; // die festen Zeilen bleiben stehen
     }
+    const studioIds = nurStudio
+      ? studioUebungen(has, disabledExercises, {
+          backSafe: state.backSafe || state.backTraffic === "red",
+          injuries: profile.injuries,
+        }).map((e) => e.id)
+      : undefined;
     const erg = await atlasStrom(
       "/api/atlas/debrief",
-      { facts, persona },
+      { facts, persona, studioIds },
       {
         beiText: (bisher) => {
           const lines = toLines(bisher);
@@ -953,8 +967,17 @@ export function SessionRunner() {
   if (st.phase === "warmup") {
     const drills = warmupDrills;
     const toExercise = () => patch((s) => ({ ...s, phase: "exercise" }));
+    if (!drills.length) {
+      return (
+        <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
+          <p>Für diese Einheit ist kein passendes Aufwärmgerät ausgewählt.</p>
+          <Button onClick={toExercise}>Zur ersten Übung</Button>
+        </div>
+      );
+    }
     return (
       <WarmupPlayer
+        key={drills[0].id}
         drills={drills}
         voiceOn={!!settings.voiceCues}
         onCountdown={onWarmupCountdown}
@@ -984,6 +1007,7 @@ export function SessionRunner() {
   const baseEx = item ? byId.get(item.exerciseId) : undefined;
   if (!item || !baseEx) return null;
   const ex = itemExercise(baseEx, item);
+  const aktuelleStufe = stufeFuerUebung(ex, prescCtx);
   const sets = st.entries[item.id] ?? [];
   // Ohne Historie liefert die Startgewichts-Engine den Anker — presc macht
   // daraus Vorschlag, Platzhalter und Ein-Tap-Eintrag.
@@ -1062,7 +1086,7 @@ export function SessionRunner() {
         record={recordMap.get(ex.id) ?? null}
         isExam={isExam}
         aidNote={exerciseNotes[ex.id]}
-        weightStep={weightStep}
+        weightStep={aktuelleStufe}
         zoetropOn={settings.zoetrope !== false}
         onOpenGuide={() => setGuideOpen(true)}
         onSwap={
@@ -1086,7 +1110,7 @@ export function SessionRunner() {
         presc={p}
         record={recordMap.get(ex.id) ?? null}
         readiness={scale}
-        weightStep={weightStep}
+        weightStep={aktuelleStufe}
         lastPerf={curLp}
         isExam={isExam}
         motivateOn={settings.coachMotivation !== false}

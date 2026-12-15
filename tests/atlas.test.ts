@@ -22,9 +22,11 @@ import { COACH_REACT_SCHEMA, sanitizeCoachReact } from "@/lib/atlas/live-tool";
 import { ATLAS_ERSATZ_MODEL, AUFGABEN, kannServerFallback } from "@/lib/atlas/models";
 import { atlasSystem, zeitmodell } from "@/lib/atlas/prompts";
 import { DAILY_SESSION_SCHEMA, sanitizeDailySession } from "@/lib/atlas/session-tool";
+import { studioUebungen } from "@/lib/atlas/studio";
 import { buildSessionTranscript, TRANSKRIPT_MAX } from "@/lib/atlas/transcript";
 import { zugangStatus } from "@/lib/atlas/zugang";
 import { LIB } from "@/lib/exercises";
+import { hasFuer } from "@/lib/orte";
 
 console.info = () => {}; // das Protokoll der Aufrufe gehört nicht in die Testausgabe
 
@@ -150,6 +152,49 @@ describe("Form der Anfrage", () => {
     assert.equal(a[1].text, "eins");
     assert.match(a[0].text, /Pause 2:00/);
     assert.equal(/Peloton/.test(a[0].text), false, "nichts Persönliches im festen Teil");
+  });
+});
+
+describe("Studioauswahl für Chat, Wochenrückblick und Abschluss", () => {
+  const has = hasFuer({ nurLifeFitness: true, equip: ["lf:ss-lp", "lf:splllp", "lf:symbio-runner"] });
+
+  test("nur vorhandene und aktive Übungen, einschließlich Cardio und mit Rücksicht auf die Schonung", () => {
+    const auswahl = studioUebungen(has, ["leg_press"], { injuries: [] });
+    assert.deepEqual(auswahl.map((e) => e.id), ["linear_leg_press", "block_c_lauf"]);
+    assert.deepEqual(studioUebungen(has, [], { injuries: ["knie"] }).map((e) => e.id), ["block_c_lauf"]);
+    assert.deepEqual(studioUebungen(() => false, [], { injuries: [] }), []);
+  });
+
+  test("behält die Rückschau und beschränkt ausschließlich den Katalog für neue Vorschläge", () => {
+    const verlauf = "Letzte Einheit mit Langhantel-Kniebeuge und Beinpresse.";
+    const ids = studioUebungen(has, ["leg_press"], { injuries: [] }).map((e) => e.id);
+    const [katalog, daten] = atlasSystem(verlauf, ids);
+    assert.equal(daten.text, verlauf);
+    assert.match(katalog.text, /- linear_leg_press · Lineare Beinpresse/);
+    assert.match(katalog.text, /- block_c_lauf ·/);
+    assert.doesNotMatch(katalog.text, /- (leg_press|squat_bar|cable_row) ·/);
+    assert.equal(katalog.text, atlasSystem("Andere Daten", [...ids].reverse())[0].text);
+  });
+
+  test("erlaubt Hantelübungen aus der Studioliste und lässt andere Varianten aus", () => {
+    const mitHanteln = hasFuer({ nurLifeFitness: true, studioHanteln: true, equip: ["lf:ss-lp"] });
+    const ids = studioUebungen(mitHanteln, ["squat_bar"], { injuries: [] }).map((e) => e.id);
+    const [katalog] = atlasSystem("", ids);
+    assert.match(katalog.text, /freigegebenen Hanteln/);
+    assert.match(katalog.text, /- squat_db ·/);
+    assert.match(katalog.text, /- curl_bar ·/);
+    assert.match(katalog.text, /- bench_db ·/);
+    assert.match(katalog.text, /- leg_press ·/);
+    assert.doesNotMatch(katalog.text, /- (squat_bw|squat_bar|linear_leg_press) ·/);
+  });
+
+  test("bei leerer oder fehlerhafter Auswahl bleibt der Katalog gesperrt", () => {
+    for (const ids of [[], null, "leg_press", ["squat_bw", "erfunden"]]) {
+      const [katalog] = atlasSystem("", ids);
+      assert.match(katalog.text, /keine passende Übung/);
+      assert.doesNotMatch(katalog.text, /- (leg_press|squat_bw) ·|erfunden/);
+    }
+    assert.match(atlasSystem()[0].text, /- squat_bar ·/);
   });
 });
 

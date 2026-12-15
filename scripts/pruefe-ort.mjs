@@ -2,6 +2,7 @@
  * Nachweis für die Ortswahl (Zuhause / Studio) — was man nur am laufenden
  * System sehen kann:
  *
+ *   S  Bestandsprofil → nur Studio. Hanteln, Katalog und Rückkehr zur Ortswahl prüfen.
  *   A  Zwei Orte → Heute fragt „Wo trainierst du heute?“, und VOR der Wahl
  *      geht keine Anfrage an ATLAS (keine Opus-Runde für den falschen Ort).
  *   B  Studio gewählt → genau eine Anfrage; sie nennt den Ort mit seinen
@@ -18,7 +19,7 @@
  *   G  Leere Auswahl verhindern und Studiovorlage wiederherstellen.
  *   H  Kompakte Übungsliste, vollständige Varianten und Modellsuche prüfen.
  *   I  Studiovorlage und Satzübernahme mit einem alten Maschinenprotokoll.
- *   J  Nach der Übernahme greifen an Maschinen die 2,5-kg-Stufen.
+ *   J  Die aktive Übung übernimmt die eingestellten 2,5-kg-Stufen.
  *
  * Läuft gegen den Produktions-Build auf Port 3199 (wie scripts/smoke.mjs).
  * Aufruf: npm run build && npm run pruefe:ort
@@ -53,52 +54,195 @@ const pruefe = (ok, text) => {
 };
 
 // Maschinen- und Kabel-Übungen direkt aus dem Katalog (eine Quelle).
-const { LIB } = require("../lib/exercises.ts", import.meta.url);
-const { STUDIO_LF1 } = require("../lib/life-fitness.ts", import.meta.url);
+const { LIB, istGeraeteUebung, istHantelUebung } = require("../lib/exercises.ts", import.meta.url);
+const { modelleFuer, STUDIO_LF1 } = require("../lib/life-fitness.ts", import.meta.url);
 const idsMit = (passt) => new Set(LIB.filter((ex) => ex.req.some(passt)).map((ex) => ex.id));
 const MASCHINE = idsMit((req) => req.startsWith("m_"));
 const KABEL = idsMit((req) => req === "cable");
 pruefe(MASCHINE.size >= 5 && KABEL.size >= 5, `Katalog gelesen (${MASCHINE.size} Maschine, ${KABEL.size} Kabel)`);
 
 const browser = await chromium.launch({ executablePath: exe });
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-// Seed nur, wenn noch nichts da ist — ein Reload soll den gewählten Ort
-// behalten (der Seed würde activeGymId sonst jedes Mal verwerfen).
-await ctx.addInitScript(() => {
-  if (!localStorage.getItem("wilhelm-training-settings"))
-    localStorage.setItem(
-      "wilhelm-training-settings",
-      JSON.stringify({
-        timeBudgetMin: 25,
-        autoregOn: true,
-        theme: "dark",
-        onboarded: true,
-        benchMigrated: true,
-        themeMigratedM72: true,
-        splash: "aus",
-      }),
-    );
-});
-
-/** Jede ATLAS-Anfrage wird mitgeschrieben und mit „nichts“ beantwortet —
- *  der Basisplan bleibt stehen, die Anfrage selbst ist das Prüfobjekt. */
-const anfragen = [];
-await ctx.route("**/api/atlas/session", async (route) => {
-  anfragen.push(route.request().postDataJSON());
-  await route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ ok: false }),
+async function testprofil(settings, daten = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  // Ein Reload soll die Wahl behalten. Jedes Profil nur einmal einrichten.
+  await ctx.addInitScript((start) => {
+    if (localStorage.getItem("wilhelm-training-settings")) return;
+    for (const [key, wert] of Object.entries(start))
+      localStorage.setItem("wilhelm-training-" + key, JSON.stringify(wert));
+  }, {
+    settings: {
+      timeBudgetMin: 25,
+      autoregOn: true,
+      theme: "dark",
+      onboarded: true,
+      benchMigrated: true,
+      themeMigratedM72: true,
+      splash: "aus",
+      ...settings,
+    },
+    ...daten,
   });
-});
 
-const pg = await ctx.newPage();
-const listenIds = () =>
-  pg.locator("[data-exercise-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-exercise-id")));
-const ohne = (ids, ...sets) => ids.filter((id) => sets.some((s) => s.has(id)));
-const ortKnopf = (name) => pg.getByRole("button", { name, exact: true });
+  // Jede ATLAS-Anfrage mitschreiben, der lokale Basisplan bleibt stehen.
+  const anfragen = [];
+  await ctx.route("**/api/atlas/session", async (route) => {
+    anfragen.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: false }),
+    });
+  });
+  const pg = await ctx.newPage();
+  const listenIds = () =>
+    pg.locator("[data-exercise-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-exercise-id")));
+  const lesen = (key) => pg.evaluate((k) => JSON.parse(localStorage.getItem("wilhelm-training-" + k)), key);
+  return { ctx, pg, anfragen, listenIds, lesen };
+}
+
+const studioSchalter = (pg) => pg.getByRole("switch", { name: "Nur im Studio trainieren", exact: true });
+const hantelSchalter = (pg) => pg.getByRole("switch", { name: "Hantelübungen im Studio", exact: true });
+const hantelStufe = (pg) => pg.getByRole("group", { name: "Gewichtsstufe für Hanteln", exact: true });
+const gewaehlteStufe = (gruppe) => gruppe.locator('[aria-pressed="true"]').innerText();
+
+async function pruefeStudiostandard() {
+  // Altes Profil ohne nurStudioId. Zuhause war zuletzt aktiv.
+  const { ctx, pg, anfragen, listenIds, lesen } = await testprofil(
+    { orteM1: true, geraeteM1: true, activeGymId: "gym_zuhause" },
+    {
+      equip: ["db"],
+      gyms: [
+        { id: "gym_zuhause", name: "Zuhause", equip: ["db"] },
+        { id: "gym_studio", name: "Testhalle", studioLF1: true, nurLifeFitness: true, nurGeraete: true, equip: STUDIO_LF1 },
+      ],
+      disabled: ["pushup", "leg_extension"],
+    },
+  );
+  try {
+    const ortswahl = pg.getByRole("group", { name: "Trainingsort heute" });
+    const ortBearbeiten = pg.getByRole("group", { name: "Ort bearbeiten" });
+    const schalter = studioSchalter(pg);
+    const hanteln = hantelSchalter(pg);
+    const maschinenStufe = pg.getByRole("group", { name: "Gewichtsstufe an diesem Ort", exact: true });
+    const hatVorlage = async () => (await lesen("gyms")).find((g) => g.id === "gym_studio")
+      ?.equip.join() === STUDIO_LF1.join();
+    await pg.goto(BASE + "/", { waitUntil: "networkidle" });
+    await pg.getByText("Los geht").first().waitFor({ timeout: 15000 });
+    const settings = await lesen("settings");
+    const ids = await listenIds();
+    const mitGeraet = LIB.filter((e) =>
+      (istGeraeteUebung(e) || e.pattern === "cardio") && modelleFuer(e, STUDIO_LF1).length);
+    const mitHantel = LIB.filter((e) => istHantelUebung(e) &&
+      (!e.req.some((k) => k.startsWith("m_")) || modelleFuer(e, STUDIO_LF1).length));
+    const studioUebungen = [...mitGeraet, ...mitHantel];
+    const kraftIds = new Set(studioUebungen.filter((e) => e.pattern !== "cardio").map((e) => e.id));
+    const erlaubt = (id) => id !== "leg_extension" && kraftIds.has(id);
+    pruefe(settings.activeGymId === "gym_studio" && (await lesen("today"))?.ort?.id === "gym_studio" &&
+      await pg.getByText("Wo trainierst du heute?").isHidden() && await ortswahl.isHidden(),
+      "S · das bisherige Profil startet direkt im Studio ohne Ortsfrage und Umschalter");
+    const { ort, availableIds = [] } = anfragen[0] ?? {};
+    pruefe(ids.length > 0 && ids.every(erlaubt) && anfragen.length === 1 && await hatVorlage() &&
+      ort?.name === "Testhalle" && ort.nurGeraete === false &&
+      ["Kurzhanteln", "Langhantel", "Hantelbank"].every((g) => ort.geraete.includes(g)) &&
+      availableIds.includes("bench_db") && availableIds.includes("bench_bar") && availableIds.every(erlaubt),
+      "S · Plan und ATLAS erlauben die 38 Modelle und Hanteln und beachten ausgeblendete Übungen");
+
+    await pg.goto(BASE + "/uebungen", { waitUntil: "networkidle" });
+    await pg.getByRole("button", { name: /Varianten anzeigen/ }).click({ timeout: 8000 });
+    const ausstattung = pg.getByRole("group", { name: "Ausstattung im Studio" });
+    const pruefeAuszug = async (label, erwartet) => {
+      await ausstattung.getByRole("button", { name: label, exact: true }).click();
+      await pg.getByText(`${erwartet.length} Treffer`, { exact: true }).waitFor({ timeout: 8000 });
+      const namen = new Set(await pg.getByRole("button").locator("span").allTextContents());
+      pruefe(erwartet.every((e) => namen.has(e.name)),
+        `S · ${label} enthält genau die ${erwartet.length} passenden Übungen einschließlich Varianten`);
+    };
+    await pruefeAuszug("Hanteln", mitHantel);
+    pruefe(await pg.getByText("Kurzhantel-Bankdrücken", { exact: true }).isVisible() &&
+      await pg.getByText("Langhantel-Bankdrücken", { exact: true }).isVisible(),
+      "S · Bankdrücken ist mit Kurzhanteln und Langhantel auswählbar");
+    await pruefeAuszug("Geräte", mitGeraet);
+    await pruefeAuszug("Gesamt", studioUebungen);
+    pruefe(await pg.getByRole("group", { name: "Katalog für Ort" }).isHidden() &&
+      await pg.getByRole("button", { name: "Alle", exact: true }).isHidden() &&
+      await pg.getByRole("button", { name: "Eigene Übung anlegen", exact: true }).isHidden(),
+      "S · im Studiokatalog sind die Ortswahl und das Anlegen eigener Übungen ausgeblendet");
+    await pg.getByRole("button", { name: "Alle einblenden", exact: true }).click();
+    await pg.getByRole("button", { name: "Rückgängig", exact: true }).waitFor();
+    pruefe((await lesen("disabled")).join() === "pushup",
+      "S · „Alle einblenden“ betrifft nur Studioübungen");
+    const suche = pg.getByLabel("Übung suchen", { exact: true });
+    await suche.fill("Liegestütze");
+    await pg.getByText("0 Treffer", { exact: true }).waitFor({ timeout: 8000 });
+    pruefe(await pg.getByText("Nichts gefunden", { exact: true }).isVisible(),
+      "S · die Studiosuche bietet keine Liegestütze an");
+
+    await pg.goto(BASE + "/settings", { waitUntil: "networkidle" });
+    pruefe((await schalter.getAttribute("aria-checked")) === "true" && await ortBearbeiten.isHidden() &&
+      (await hanteln.getAttribute("aria-checked")) === "true" &&
+      await gewaehlteStufe(maschinenStufe) === "2,5 kg" && await gewaehlteStufe(hantelStufe(pg)) === "2,5 kg",
+      "S · im Studio sind Hanteln aktiv und beide Gewichtsstufen starten bei 2,5 kg");
+    await hantelStufe(pg).getByRole("button", { name: "1,25 kg", exact: true }).click();
+    await pg.reload({ waitUntil: "networkidle" });
+    pruefe(await gewaehlteStufe(hantelStufe(pg)) === "1,25 kg" && await gewaehlteStufe(maschinenStufe) === "2,5 kg",
+      "S · nur die Hanteln wechseln auf 1,25 kg, die Maschinen bleiben bei 2,5 kg");
+    await hanteln.click();
+    await pg.reload({ waitUntil: "networkidle" });
+    pruefe((await hanteln.getAttribute("aria-checked")) === "false" &&
+      (await schalter.getAttribute("aria-checked")) === "true" && await hatVorlage(),
+      "S · das Abschalten der Hanteln behält Studiomodus und Modellauswahl bei");
+    await pg.goto(BASE + "/uebungen", { waitUntil: "networkidle" });
+    await pg.getByText("28 Treffer", { exact: true }).waitFor({ timeout: 8000 });
+    await suche.fill("hantel-Bankdrücken");
+    await pg.getByText("0 Treffer", { exact: true }).waitFor({ timeout: 8000 });
+    pruefe(await pg.getByText("Nichts gefunden", { exact: true }).isVisible(),
+      "S · ohne Hanteln verbleiben 28 Studioübungen und kein Hantel-Bankdrücken");
+    await pg.goto(BASE + "/settings", { waitUntil: "networkidle" });
+    await hanteln.click();
+    pruefe(await gewaehlteStufe(hantelStufe(pg)) === "1,25 kg" && await hatVorlage(),
+      "S · nach dem Einschalten gelten die eigene Hantelstufe und dieselben 38 Modelle");
+    await schalter.click();
+    await ortBearbeiten.waitFor({ timeout: 8000 });
+    await pg.reload({ waitUntil: "networkidle" });
+    pruefe((await schalter.getAttribute("aria-checked")) === "false" &&
+      (await lesen("settings")).nurStudioId === null &&
+      await ortBearbeiten.getByRole("button", { name: /^Zuhause/ }).isVisible(),
+      "S · nach dem Ausschalten und Neuladen ist Zuhause wieder verfügbar");
+    await pg.goto(BASE + "/", { waitUntil: "networkidle" });
+    await ortswahl.getByRole("button", { name: "Zuhause", exact: true }).waitFor({ timeout: 8000 });
+    await pg.goto(BASE + "/uebungen", { waitUntil: "networkidle" });
+    const katalog = pg.getByRole("group", { name: "Katalog für Ort" });
+    const zuhause = katalog.getByRole("button", { name: "Zuhause", exact: true });
+    await zuhause.click({ timeout: 8000 });
+    await suche.fill("Liegestütze");
+    await pg.getByText("Liegestütze", { exact: true }).first().waitFor({ timeout: 8000 });
+    pruefe((await zuhause.getAttribute("aria-pressed")) === "true" &&
+      await katalog.getByRole("button", { name: "Alle", exact: true }).isVisible() &&
+      await pg.getByRole("button", { name: "Eigene Übung anlegen", exact: true }).isVisible(),
+      "S · im Katalog ist Zuhause wieder auswählbar und die Suche findet Liegestütze");
+    await pg.goto(BASE + "/settings", { waitUntil: "networkidle" });
+    await schalter.click();
+    await ortBearbeiten.waitFor({ state: "hidden", timeout: 8000 });
+    await pg.reload({ waitUntil: "networkidle" });
+    pruefe((await schalter.getAttribute("aria-checked")) === "true" &&
+      (await lesen("settings")).nurStudioId === "gym_studio" && await ortBearbeiten.isHidden(),
+      "S · der erneut aktivierte Studiomodus bleibt nach dem Neuladen bestehen");
+  } finally {
+    await ctx.close();
+  }
+}
 
 try {
+  await pruefeStudiostandard();
+} catch (e) {
+  pruefe(false, `S · Studiomodus abgebrochen: ${e instanceof Error ? e.message : String(e)}`);
+}
+
+try {
+  const { pg, anfragen, listenIds, lesen } = await testprofil({ nurStudioId: null });
+  const ohne = (ids, ...sets) => ids.filter((id) => sets.some((s) => s.has(id)));
+  const ortKnopf = (name) => pg.getByRole("button", { name, exact: true });
+
   // ── A · Frage vor der Einheit, keine Anfrage vor der Wahl ─────────────
   await pg.goto(BASE + "/", { waitUntil: "networkidle" });
   await pg.getByText("Wo trainierst du heute?").first().waitFor({ timeout: 15000 });
@@ -226,11 +370,11 @@ try {
   const lf = pg.getByRole("button", { name: /^Life Fitness/ });
   const nurLF = pg.getByRole("switch", { name: "Nur Life Fitness", exact: true });
   const gewicht = pg.getByRole("group", { name: "Gewichtsstufe an diesem Ort" });
-  const stufe = () => gewicht.locator('[aria-pressed="true"]').innerText();
+  const stufe = () => gewaehlteStufe(gewicht);
   const kraft = pg.getByRole("button", { name: "Kraftgeräte", exact: true });
   const nurModelle = async () => (await nurLF.getAttribute("aria-checked")) === "true" &&
     await kraft.isHidden() && await pg.getByText("Kraftgeräte einzeln", { exact: true }).isHidden();
-  const orteLesen = () => pg.evaluate(() => JSON.parse(localStorage.getItem("wilhelm-training-gyms")));
+  const orteLesen = () => lesen("gyms");
   const hatVorlage = (orte) => orte.find((g) => g.name === "Studio")?.equip.join() === STUDIO_LF1.join();
   pruefe(await nurModelle(), "F · Nur Life Fitness ist aktiv, pauschale Kraftgeräte sind ausgeblendet");
   pruefe((await lf.innerText()).includes("38 ausgewählt") && hatVorlage(await orteLesen()),
@@ -336,6 +480,10 @@ try {
   await uebernehmen.click();
   await uebernehmen.waitFor({ state: "hidden" });
   await pg.reload({ waitUntil: "networkidle" });
+  pruefe((await studioSchalter(pg).getAttribute("aria-checked")) === "true" &&
+    (await lesen("settings")).nurStudioId === "gym_studio" &&
+    await pg.getByRole("group", { name: "Ort bearbeiten" }).isHidden(),
+    "I · Studio übernehmen aktiviert den Studiomodus und blendet die Ortswahl aus");
   await pg.getByText("Deine bisherigen Sätze · 1 zugeordnet", { exact: true }).click();
   pruefe(await pg.getByText(/069 · Rudern am Kabel/).isVisible() &&
     (await orteLesen()).some((g) => g.name === "Test Studio" && g.equip.join() === STUDIO_LF1.join()),
@@ -361,7 +509,8 @@ try {
   const pruefeUmbenennung = async (name, schritt) => {
     await pg.reload({ waitUntil: "networkidle" });
     await pg.getByText("Deine bisherigen Sätze · 1 zugeordnet", { exact: true }).click({ timeout: 8000 });
-    pruefe((await ortsname.inputValue()) === name &&
+    pruefe((await orteLesen()).find((g) => g.id === "gym_studio")?.name === name &&
+      (await ortsname.inputValue()) === name &&
       await pg.getByText(/069 · Rudern am Kabel/).isVisible() && (await logLesen()) === individuell,
       `I · ${schritt} erhält nach Reload den Satz am Gerät 069 und das unveränderte Logbuch`);
   };
@@ -370,11 +519,16 @@ try {
   await pruefeUmbenennung("Test Nord", "Erneute Vorlage");
   await ortsname.fill("Test West");
   await ortsname.press("Enter");
-  await pg.getByRole("button", { name: /^Test West, 38 Geräte$/ }).waitFor({ timeout: 8000 });
+  await pg.waitForFunction(() => JSON.parse(localStorage.getItem("wilhelm-training-gyms"))
+    .some((g) => g.id === "gym_studio" && g.name === "Test West"), null, { timeout: 8000 });
   await pruefeUmbenennung("Test West", "Umbenennung per Enter");
+  // F hat für freie Gewichte 5 kg hinterlegt. In J kann eine Hantelübung zuerst kommen.
+  await hantelStufe(pg).getByRole("button", { name: "2,5 kg", exact: true }).click();
+  pruefe(await gewaehlteStufe(hantelStufe(pg)) === "2,5 kg" && await stufe() === "2,5 kg",
+    "I · beide Gewichtsstufen sind für die nächste Einheit auf 2,5 kg eingestellt");
   await pruefeRudersatz(individuell, "Zweite Umbenennung");
 
-  // ── J · Im gemischten Modus sind seit Abschnitt F noch 5 kg gespeichert.
+  // ── J · Direkt an der ersten Übung des Studioplans prüfen.
   await pg.goto(BASE + "/", { waitUntil: "networkidle" });
   await pg.getByText("Los geht", { exact: false }).first().click();
   await pg.getByText("Überspringen").first().click();

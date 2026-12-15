@@ -26,6 +26,7 @@ import { fmtGewicht, fmtSatz } from "@/lib/format";
 import { REGION_AUF, REGION_FLAECHE, regionOf } from "@/lib/phasen/band";
 import { modelleFuer } from "@/lib/life-fitness";
 import { geraetVon } from "@/lib/geraete";
+import { kurzhantelAnzahl } from "@/lib/equipment";
 import { figurFor } from "@/lib/phasen/figuren";
 import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 import type { DailySession } from "@/lib/session-model";
@@ -101,6 +102,7 @@ export function SessionCard({
     body,
     daysAgo,
     weightStep,
+    hantelStep,
     has,
     disabledExercises,
     todayReadiness,
@@ -116,6 +118,7 @@ export function SessionCard({
       lastPerf,
       daysAgo,
       weightStep,
+      hantelStep,
       variant: session.variant,
       scale: startScale(settings, todayReadiness),
       profile: effectiveProfile(settings, body),
@@ -174,6 +177,7 @@ export function SessionCard({
     settings,
     body,
     weightStep,
+    hantelStep,
     daysAgo,
     todayReadiness,
     entries,
@@ -237,6 +241,7 @@ export function SessionCard({
             const m = muscleOf(z.ex);
             const region = regionOf(z.ex);
             const modell = modelleFuer(z.ex, equip)[0];
+            const hanteln = kurzhantelAnzahl(z.ex);
             const geraet = geraetVon(z.ex);
             return (
               <li
@@ -287,6 +292,7 @@ export function SessionCard({
                       )}
                     </span>
                     <span className="mt-1 block break-words text-xs leading-tight text-muted">
+                      {hanteln === 2 ? "Pro Hantel · " : hanteln === 1 ? "Eine Kurzhantel · " : ""}
                       {modell?.label ??
                         (z.ex.pattern === "cardio" ? z.ex.tag : MUSCLE_LABEL[m.primary])}
                     </span>

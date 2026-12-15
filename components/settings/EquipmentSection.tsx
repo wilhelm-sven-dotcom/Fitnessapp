@@ -20,6 +20,10 @@ import type { EquipItem } from "@/lib/types";
 import { eineJeBewegung } from "@/lib/varianten";
 import { muscleOf, MUSCLE_ORDER } from "@/lib/volume";
 
+const stufen = [1.25, 2.5, 5].map((value) => ({
+  value, label: `${String(value).replace(".", ",")} kg`,
+}));
+
 /**
  * Orte & Geräte — Setup, kein Tagesgeschäft. Das Register wählt nur, WELCHEN
  * Ort du hier bearbeitest; wo du heute trainierst, entscheidet die Heute-Seite
@@ -31,6 +35,11 @@ export function EquipmentSection() {
   const {
     gyms,
     activeGym,
+    nurStudio,
+    setNurStudio,
+    setStudioHanteln,
+    hantelStep,
+    setHantelStep,
     toggleEquip,
     setOrtGeraete,
     setNurGeraete,
@@ -46,7 +55,7 @@ export function EquipmentSection() {
   const [editId, setEditId] = useState<string | null>(null);
   const [neuerOrt, setNeuerOrt] = useState("");
   const [loeschen, setLoeschen] = useState(false);
-  const ort = gyms.find((g) => g.id === editId) ?? activeGym ?? gyms[0] ?? null;
+  const ort = nurStudio ? activeGym : gyms.find((g) => g.id === editId) ?? activeGym ?? gyms[0] ?? null;
 
   const stats = useMemo(() => {
     if (!ort) return { count: 0, cov: 0 };
@@ -91,7 +100,7 @@ export function EquipmentSection() {
         Orte & Geräte
       </Kicker>
 
-      {gyms.length > 1 && (
+      {!nurStudio && gyms.length > 1 && (
         <Segment
           label="Ort bearbeiten"
           options={gyms.map((g) => ({
@@ -104,11 +113,28 @@ export function EquipmentSection() {
           className="mb-2"
         />
       )}
-      <p className="mb-4 text-sm leading-relaxed text-muted">
-        {heute
-          ? "Hier trainierst du heute."
-          : `Heute trainierst du: ${activeGym?.name ?? "–"}. Den Ort wählst du auf der Heute-Seite.`}
-      </p>
+      {!nurStudio && (
+        <p className="mb-4 text-sm leading-relaxed text-muted">
+          {heute
+            ? "Hier trainierst du heute."
+            : `Heute trainierst du in „${activeGym?.name ?? "–"}“. Den Ort wählst du auf der Heute-Seite.`}
+        </p>
+      )}
+      {ort.nurLifeFitness && (
+        <div className="mb-4">
+          <Toggle
+            checked={nurStudio}
+            onChange={(an) => {
+              setEditId(ort.id);
+              setNurStudio(an ? ort.id : null);
+            }}
+            label="Nur im Studio trainieren"
+            hint={nurStudio
+              ? "Dein Plan startet direkt in diesem Studio. Schalte diese Option aus, um andere Orte wieder zu nutzen."
+              : `Nur die Ausstattung in „${ort.name}“ nutzen. Andere Orte bleiben gespeichert.`}
+          />
+        </div>
+      )}
 
       <label className="mb-4 block">
         <span className="mb-1.5 block text-3xs font-bold text-muted">
@@ -129,7 +155,7 @@ export function EquipmentSection() {
         />
       </label>
 
-      <div className="mb-3">
+      {!nurStudio && <div className="mb-3">
         <Toggle
           checked={!!ort.nurLifeFitness}
           onChange={(an) => setNurLifeFitness(ort.id, an)}
@@ -142,8 +168,18 @@ export function EquipmentSection() {
                 : `Beim Einschalten ersetzen die ${STUDIO_LF1.length} Life-Fitness-Geräte der Studiovorlage die bisherige Ausstattung an diesem Ort.`
           }
         />
-      </div>
+      </div>}
       <LifeFitnessAuswahl key={ort.id} ort={ort} />
+      {nurStudio && (
+        <div className="mt-4">
+          <Toggle
+            checked={!!ort.studioHanteln}
+            onChange={setStudioHanteln}
+            label="Hantelübungen im Studio"
+            hint="Kurz- und Langhanteln mit Hantelbank ergänzen deine Life-Fitness-Maschinen."
+          />
+        </div>
+      )}
       {ort.nurLifeFitness && <StudioVerlauf ort={ort} />}
       {!ort.nurLifeFitness && (
         <>
@@ -185,7 +221,7 @@ export function EquipmentSection() {
       )}
 
       <div className="mt-4">
-        <p className="text-sm font-medium text-fg">Gewichtsstufe an diesem Ort</p>
+        <p className="text-sm font-medium text-fg">{nurStudio ? "Gewichtsstufe an Maschinen" : "Gewichtsstufe an diesem Ort"}</p>
         <p className="mb-2 mt-0.5 text-xs leading-relaxed text-muted">
           {ort.nurLifeFitness
             ? "Gilt für alle Life-Fitness-Maschinen hier. Vorschläge, Aufwärmsätze und die Plus- und Minustasten nutzen diese Stufe."
@@ -193,14 +229,22 @@ export function EquipmentSection() {
         </p>
         <Segment
           label="Gewichtsstufe an diesem Ort"
-          options={[1.25, 2.5, 5].map((stufe) => ({
-            value: stufe,
-            label: `${String(stufe).replace(".", ",")} kg`,
-          }))}
+          options={stufen}
           value={gewichtsstufe(ort, settings)}
           onChange={(stufe) => setWeightStep(stufe, ort.id)}
         />
       </div>
+      {hantelStep !== undefined && (
+        <div className="mt-4">
+          <p className="mb-2 text-sm font-medium text-fg">Gewichtsstufe für Hanteln</p>
+          <Segment
+            label="Gewichtsstufe für Hanteln"
+            options={stufen}
+            value={hantelStep}
+            onChange={setHantelStep}
+          />
+        </div>
+      )}
 
       <p className="mt-3 flex items-center justify-between gap-2 rounded-inner bg-surface-0 px-3 py-2.5 text-sm text-muted">
         <span>
@@ -213,7 +257,7 @@ export function EquipmentSection() {
         </span>
       </p>
 
-      {gyms.length > 1 && (
+      {!nurStudio && gyms.length > 1 && (
         <Pressable
           onClick={() => setLoeschen(true)}
           className="mt-3 flex min-h-11 items-center rounded-pill text-sm font-semibold text-gefahr focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
@@ -222,7 +266,7 @@ export function EquipmentSection() {
         </Pressable>
       )}
 
-      <div className="mt-5 border-t border-line-card pt-4">
+      {!nurStudio && <div className="mt-5 border-t border-line-card pt-4">
         <Kicker className="mb-2">Neuer Ort</Kicker>
         <div className="flex gap-2">
           <input
@@ -245,9 +289,9 @@ export function EquipmentSection() {
             Anlegen
           </Button>
         </div>
-      </div>
+      </div>}
 
-      <Sheet open={loeschen} onClose={() => setLoeschen(false)} title={`„${ort.name}“ löschen?`}>
+      <Sheet open={!nurStudio && loeschen} onClose={() => setLoeschen(false)} title={`„${ort.name}“ löschen?`}>
         <p className="mb-4 text-sm leading-relaxed text-muted">
           Der Ort und seine Geräteliste verschwinden. Gespeicherte Einheiten bleiben,
           wie sie sind.

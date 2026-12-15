@@ -12,6 +12,7 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { EASE_OUT } from "@/lib/motion";
 import { beep, beepEnd, beepStart, primeAudio, setCueVolume as setBeepCueVolume } from "@/lib/beep";
 import { hatBewegung } from "@/lib/bewegung";
+import { katalogNr, modellBild } from "@/lib/life-fitness";
 import { useOffline } from "@/lib/use-offline";
 import { speak } from "@/lib/voice";
 import { cn } from "@/lib/utils";
@@ -229,7 +230,7 @@ export function WarmupPlayer({
   const fig = FIG[showing.figure ?? showing.id];
   // Eigenes Drill-Video (stumm, loopend): Countdown-Töne und Spotify-Ducking
   // bleiben by construction hörbar (mute=1). Offline → Figur-Fallback.
-  const embed = offline
+  const embed = offline || showing.modell
     ? null
     : youtubeEmbedUrl(warmupVideos[showing.id], { autoplay: !reduce, loop: true });
 
@@ -285,17 +286,28 @@ export function WarmupPlayer({
       </div>
 
       {/* drill */}
-      <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
+      <div className={cn("flex flex-1 flex-col items-center px-8 text-center",
+        showing.modell ? "min-h-0 overflow-y-auto py-3" : "justify-center")}>
         {/* Media-Bühne mit EIGENEM Key (Drill-Id): weil `showing` in der
             Wechsel-Phase schon der NÄCHSTE Drill ist, mountet das iframe im
             5-s-Fenster (Preload) und remountet beim Drill-Start NICHT. */}
         <motion.div
           key={`media:${showing.id}`}
+          className={showing.modell ? "mt-auto" : undefined}
           initial={reduce ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4, ease: EASE_OUT }}
         >
-          {embed ? (
+          {showing.modell ? (
+            <figure className="mb-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={modellBild(showing.modell)} alt=""
+                className="mx-auto h-[clamp(6rem,22dvh,14rem)] w-60 max-w-full rounded-card border-dick border-rand bg-white object-contain p-2" />
+              <figcaption className="mt-2 text-sm font-bold text-muted">
+                {katalogNr(showing.modell)} · {showing.modell.label}
+              </figcaption>
+            </figure>
+          ) : embed ? (
             <div
               className="mb-3 overflow-hidden rounded-card border-dick border-rand bg-surface-1"
               style={{ height: "min(32vh, 300px)", aspectRatio: "9 / 16" }}
@@ -355,7 +367,7 @@ export function WarmupPlayer({
             {switching ? "Position wechseln — gleich weiter" : showing.cue}
           </p>
         </motion.div>
-        <p className="mt-6 font-display text-readout-lg font-extrabold leading-none tabular-nums text-fg">
+        <p className={cn("mt-6 font-display text-readout-lg font-extrabold leading-none tabular-nums text-fg", showing.modell && "mb-auto")}>
           {left}
         </p>
       </div>

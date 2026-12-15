@@ -67,6 +67,7 @@ await page.addInitScript(() => {
       "wilhelm-training-settings",
       JSON.stringify({
         timeBudgetMin: 25,
+        nurStudioId: null, // Ortswechsel zwischen Zuhause und Studio prüfen.
         autoregOn: true,
         theme: "dark",
         onboarded: true,
@@ -292,7 +293,7 @@ try {
   await splashPage.locator("#splash").waitFor({ state: "visible", timeout: 3000 });
   // … und danach restlos weg (Abgang + display:none), nicht bloß transparent.
   await splashPage.locator("#splash").waitFor({ state: "hidden", timeout: 6000 });
-  await splashPage.getByText("Deine Einheit heute", { exact: false }).first().waitFor({ timeout: 3000 });
+  await splashPage.getByText("Studio · Geräte & Hanteln", { exact: true }).waitFor({ timeout: 3000 });
   await splashCtx.close();
   console.log("OK startbild: Splash läuft und räumt sich ab");
 

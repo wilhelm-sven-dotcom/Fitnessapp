@@ -124,7 +124,7 @@ export const LIB: Exercise[] = [
 
   /* ── HPULL — horizontales Ziehen ── */
   { id: "row1", name: "Einarmiges Rudern, abgestützt", pattern: "hpull", tag: "Rücken", req: ["dumbbell"], weighted: true, sets: 3, repLow: 10, repHigh: 12, unit: "Wdh", muscle: "back", muscleSecondary: "biceps", cue: "Eine Hand abstützen, Rücken gerade. Pro Arm.",
-    steps: ["Eine Hand auf Box/Stuhl, Rücken parallel zum Boden.", "Hantel eng zur Hüfte ziehen.", "Kontrolliert absenken. Seite wechseln."], back: "Halte den Rücken lang und den Nacken in Verlängerung der Wirbelsäule.", easier: "Höher abstützen, leichter." },
+    steps: ["Eine Hand stabil auf einer Bank abstützen, Rücken gerade halten.", "Hantel eng zur Hüfte ziehen.", "Kontrolliert absenken. Seite wechseln."], back: "Halte den Rücken lang und den Nacken in Verlängerung der Wirbelsäule.", easier: "Höher abstützen, leichter." },
   { id: "ringrow", name: "Ring-Rudern (Inverted Row)", pattern: "hpull", tag: "Rücken", req: ["rings"], weighted: false, sets: 3, repLow: 10, repHigh: 12, unit: "Wdh", muscle: "back", muscleSecondary: "biceps", cue: "Körper gerade wie ein Brett, Schulterblätter zusammen.",
     steps: ["Unter die Ringe, gestreckt aufhängen, Fersen am Boden.", "Brust zu den Ringen ziehen.", "Kontrolliert ablassen."], back: "Körper bleibt ein gerades Brett.", easier: "Aufrechter stellen." },
   { id: "band_row", name: "Rudern mit Band", pattern: "hpull", tag: "Rücken", req: ["bands"], weighted: false, sets: 3, repLow: 12, repHigh: 15, unit: "Wdh", muscle: "back", muscleSecondary: "biceps", cue: "Band fixieren, eng zum Bauch ziehen.",
@@ -292,6 +292,14 @@ export const MASCHINEN_KEYS: EquipKey[] = MASCHINEN.map((m) => m.key);
 
 /** Alle bekannten Geräte (Grundausstattung + Einzelgeräte). */
 export const ALLE_GERAETE: EquipItem[] = [...EQUIP_LIST, ...MASCHINEN, ...LIFE_FITNESS];
+
+/** Kurzhanteln, Langhantel und deren Übungen auf der Bank. Keine weiteren Hilfsmittel. */
+export function istHantelUebung(ex: Pick<Exercise, "req">): boolean {
+  const hantel = ["bar", "db", "dumbbell", "weight"];
+  const bank = ["bench", "m_sitzbank", "m_negativbank", "m_military", "m_curlbank"];
+  return !!ex.req?.some((k) => hantel.includes(k)) &&
+    ex.req.every((k) => bank.includes(k) || hantel.includes(k));
+}
 
 /** Übung an einem Gerät: Maschine (`m_*`, alt `machine`) oder Kabelzug. */
 export function istGeraeteUebung(ex: Pick<Exercise, "req">): boolean {

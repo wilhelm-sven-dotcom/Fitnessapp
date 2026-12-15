@@ -1,6 +1,6 @@
 import { ALLE_GERAETE, MASCHINEN_KEYS, STUDIO_EQUIP } from "@/lib/exercises";
 import { istModell, ohneDoppelteGeraete, ortFunktionen } from "@/lib/life-fitness";
-import { NUR_GERAETE, NUR_LIFE_FITNESS } from "@/lib/progression";
+import { NUR_GERAETE, NUR_LIFE_FITNESS, STUDIO_HANTELN } from "@/lib/progression";
 import type { AppSettings, EquipKey, GymProfile, LoggedSession, Pattern } from "@/lib/types";
 
 /**
@@ -17,6 +17,23 @@ import type { AppSettings, EquipKey, GymProfile, LoggedSession, Pattern } from "
  *  Cloud-Union (Merge per id) keine Dubletten erzeugt. */
 export const ORT_ZUHAUSE_ID = "gym_zuhause";
 export const ORT_STUDIO_ID = "gym_studio";
+
+/** Nur die persönliche Vorlage automatisch zur einzigen Trainingsoption
+ * machen. Andere Orte und ihre Geräte bleiben für Verlauf und Rückkehr erhalten. */
+export function nurStudioOrt(
+  gyms: readonly GymProfile[],
+  settings: Pick<AppSettings, "nurStudioId" | "studioHanteln">,
+): GymProfile | undefined {
+  const id = settings.nurStudioId;
+  if (id === null) return undefined;
+  const ort = gyms.find((g) => g.id === (id ?? ORT_STUDIO_ID));
+  if (!ort?.nurLifeFitness) return undefined;
+  // Ältere Exporte enthalten die Modellliste ohne das Vorlagen-Flag.
+  if (id === undefined && !ort.studioLF1 &&
+      !(ort.equip.length === STUDIO_EQUIP.length && STUDIO_EQUIP.every((k) => ort.equip.includes(k))))
+    return undefined;
+  return { ...ort, studioHanteln: settings.studioHanteln !== false };
+}
 
 const namensKey = (name: string) => name.trim().toLowerCase();
 const fruehereNamen = (g: GymProfile) =>
@@ -106,10 +123,13 @@ export function gewichtsstufe(
 }
 
 /** Geräte und Trainingsregeln eines Orts, auch für noch unbereinigte Entwürfe. */
-export function hasFuer(g: Pick<GymProfile, "equip" | "nurGeraete" | "nurLifeFitness">): (k: string) => boolean {
+export function hasFuer(g: Pick<GymProfile, "equip" | "nurGeraete" | "nurLifeFitness" | "studioHanteln">): (k: string) => boolean {
   const nurLF = g.nurLifeFitness === true;
   const vorhanden = ortFunktionen(nurLF ? g.equip.filter(istModell) : g.equip);
   if (nurLF) vorhanden.add(NUR_LIFE_FITNESS);
+  if (nurLF && g.studioHanteln) {
+    for (const k of [STUDIO_HANTELN, "db", "bar", "bench"]) vorhanden.add(k);
+  }
   if (nurLF || g.nurGeraete) vorhanden.add(NUR_GERAETE);
   return (k) => vorhanden.has(k);
 }
@@ -123,10 +143,10 @@ const equipKey = (equip: readonly string[]) => [...equip].sort().join(",");
  *  Übungen ein- oder ausblendet, bekommt die Einheit neu zusammengestellt.
  *  Ohne ausgeblendete Übungen bleibt die Signatur wie bisher. */
 export function ortSignatur(
-  g: Pick<GymProfile, "id" | "equip" | "nurGeraete" | "nurLifeFitness">,
+  g: Pick<GymProfile, "id" | "equip" | "nurGeraete" | "nurLifeFitness" | "studioHanteln">,
   ausgeblendet?: readonly string[],
 ): string {
-  const ort = `${g.id}|${equipKey(g.equip)}${g.nurGeraete ? "|nurGeraete" : ""}${g.nurLifeFitness ? "|nurLifeFitness" : ""}`;
+  const ort = `${g.id}|${equipKey(g.equip)}${g.nurGeraete ? "|nurGeraete" : ""}${g.nurLifeFitness ? "|nurLifeFitness" : ""}${g.studioHanteln ? "|hanteln" : ""}`;
   if (!ausgeblendet?.length) return ort;
   let h = 5381;
   for (const ch of [...ausgeblendet].sort().join(",")) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
@@ -198,6 +218,7 @@ export function ensureOrte(
     const ort: GymProfile = { ...g, name: name === ALT_NAME ? "Zuhause" : name, equip: cleanEquip(g.equip) };
     if (ort.nurGeraete !== true) delete ort.nurGeraete;
     if (typeof ort.nurLifeFitness !== "boolean") delete ort.nurLifeFitness;
+    delete ort.studioHanteln;
     return ort;
   });
 
@@ -243,7 +264,10 @@ export function ensureOrte(
   let next = settings;
   if (erstlauf) next = { ...next, orteM1: true };
   if (geraeteErstlauf) next = { ...next, geraeteM1: true };
-  if (!gyms.some((g) => g.id === next.activeGymId))
+  const studio = nurStudioOrt(gyms, next);
+  if (studio && next.activeGymId !== studio.id)
+    next = { ...next, activeGymId: studio.id };
+  else if (!gyms.some((g) => g.id === next.activeGymId))
     next = { ...next, activeGymId: gyms[0].id };
 
   const changed =

@@ -4,6 +4,7 @@
    Deterministisch; ehrliche Zustände statt Fantasie-Daten. */
 
 import { isoWeek } from "@/lib/format";
+import { istHantelUebung } from "@/lib/exercises";
 import { exercise1RMHistory, MIN_POINTS, project, weeksToTarget } from "@/lib/projection";
 import { exerciseRecords } from "@/lib/records";
 import type { Exercise, LoggedSession } from "@/lib/types";
@@ -38,13 +39,13 @@ const HORIZON_WEEKS = 26;
 export function projectionTargets(
   log: LoggedSession[],
   allLib: Exercise[],
-  opts: { weightStep?: number; max?: number; ref?: Date } = {},
+  opts: { weightStep?: number; hantelStep?: number; max?: number; ref?: Date } = {},
 ): ProjectionTarget[] {
   const { weightStep, max = 3, ref = new Date() } = opts;
-  const step = Math.max(weightStep ?? 2.5, 2.5);
+  const uebungen = new Map(allLib.map((ex) => [ex.id, ex]));
 
   const candidates = exerciseRecords(log)
-    .filter((r) => r.kind === "weight")
+    .filter((r) => r.kind === "weight" && uebungen.has(r.exId))
     .map((r) => ({ r, series: exercise1RMHistory(log, allLib, r.exId) }))
     .filter((c) => c.series.length >= MIN_POINTS)
     // Deterministisch: meiste Datenpunkte zuerst, dann stabiler Id-Tiebreak.
@@ -52,6 +53,9 @@ export function projectionTargets(
     .slice(0, max);
 
   return candidates.map(({ r, series }) => {
+    const ex = uebungen.get(r.exId)!;
+    const step = istHantelUebung(ex) && opts.hantelStep
+      ? opts.hantelStep : Math.max(weightStep ?? 2.5, 2.5);
     const current = series.reduce((m, p) => Math.max(m, p.value), 0);
     const targetKg = Math.floor(current / step) * step + step;
     const p = project(series, 8);

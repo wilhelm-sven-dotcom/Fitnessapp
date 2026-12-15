@@ -111,6 +111,8 @@ export interface GymProfile {
   studioLF1?: boolean;
   /** Nur die ausgewählten Life-Fitness-Modelle nutzen. false ist eine bewusste Abwahl. */
   nurLifeFitness?: boolean;
+  /** Effektives Studio-Profil, die gespeicherte LF-Modellauswahl bleibt unabhängig. */
+  studioHanteln?: boolean;
   /** Hier wird nur an Geräten trainiert (Maschinen + Kabelzug): Planung,
    *  Tauschen und Katalog lassen freie Gewichte und Körpergewicht weg. */
   nurGeraete?: boolean;
@@ -275,6 +277,11 @@ export interface AppSettings {
   /** Aktiver Trainingsort (GymProfile-Id) — „wo trainierst du heute?“. Seine
    *  Geräte SIND die Geräteliste der App (lib/orte.ts). */
   activeGymId?: string;
+  /** Ausschließlich hier trainieren. Ohne Eintrag gilt die persönliche
+   * Studiovorlage, null gibt die Wahl zwischen den Orten wieder frei. */
+  nurStudioId?: string | null;
+  /** Im Studiomodus zusätzlich Kurz- und Langhanteln mit Bank zulassen. */
+  studioHanteln?: boolean;
   /** Einmal-Migration gelaufen: Orte „Zuhause“/„Studio“ angelegt (lib/orte.ts).
    *  Danach kommt ein gelöschtes Studio nicht wieder. */
   orteM1?: boolean;

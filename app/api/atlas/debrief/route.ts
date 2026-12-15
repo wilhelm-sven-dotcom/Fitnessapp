@@ -13,6 +13,7 @@ Zeile 3: der eine Auftrag für die nächste Einheit.`;
 
 interface DebriefBody {
   facts?: string;
+  studioIds?: string[];
   persona?: string;
 }
 
@@ -32,7 +33,7 @@ export async function POST(req: Request) {
   return atlasTextAntwort({
     apiKey,
     aufgabe: "auswertung",
-    system: atlasSystem([DEBRIEF_RULES, text(body.persona, 400)].filter(Boolean).join("\n\n")),
+    system: atlasSystem([DEBRIEF_RULES, text(body.persona, 400)].filter(Boolean).join("\n\n"), body.studioIds),
     messages: [{ role: "user", content: facts }],
     signal: req.signal,
     v2,

@@ -2,8 +2,21 @@
 
 ## Auswahl und Training
 
-1. Öffne **Einstellungen → Training → Orte & Geräte** und wähle den Ort,
-   dessen Ausstattung du ändern möchtest.
+Die persönliche Vorlage startet mit **Nur im Studio trainieren**. Andere
+Orte und ihr Verlauf bleiben gespeichert. Wer den Schalter unter
+**Einstellungen → Training → Orte & Geräte** ausschaltet, kann sie wieder
+auswählen. Offene Arbeitssätze aus früheren Trainings lassen sich vor dem
+nächsten Start unter ihrem ursprünglichen Ort speichern.
+
+**Hantelübungen im Studio** ergänzt Kurz- und Langhanteln mit Bank.
+Der Katalog trennt Geräte und Hanteln. Übungen an der Scottbank und der
+Schulterdrückbank benötigen zusätzlich das jeweils passende Modell.
+Maschinen haben eine eigene Gewichtsstufe von 2,5 kg. Für Hanteln gilt
+die bisherige Ortsstufe, die du separat ändern kannst. Bei zwei Kurzhanteln
+trägst du das Gewicht je Hantel ein.
+
+1. Öffne **Einstellungen → Training → Orte & Geräte**. In der freien
+   Ortswahl wählst du zuerst den gewünschten Ort aus.
 2. Tippe auf **Life Fitness**. Suche nach Nummer, Name oder Modellcode.
    Ein Tipp auf die Karte setzt den Haken. Die Lupe zeigt das Foto groß
    und öffnet auf Wunsch die Herstellerseite.
@@ -26,7 +39,7 @@ sieben Bänke und Stationen sowie vier Ausdauergeräte. Ein persönlicher Link
 mit dem Fragment `/settings#lf1=Studiobezeichnung` zeigt die Vorlage an.
 Erst **Studio übernehmen** setzt die 38 Modelle und den gewählten Namen.
 
-Mit **Nur Life Fitness** ergeben sich für diese Vorlage 24
+Ohne Hanteln ergeben sich für diese Vorlage 24
 Kraftbewegungen mit insgesamt 36 Varianten. Im Katalog am Ort zeigt
 **12 Varianten anzeigen** die weiteren Ausführungen. Die Suche findet
 auch eingeklappte Varianten anhand ihrer Nummer. Im Trainingsplan

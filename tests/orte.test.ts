@@ -1,7 +1,10 @@
 /** Orte: Gewichtsstufe, ein Ort je Name (lib/orte.ts). */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { ensureOrte, freierOrtsname, gewichtsstufe, ORT_ZUHAUSE_ID, ortSignatur } from "@/lib/orte";
+import { ensureOrte, freierOrtsname, gewichtsstufe, hasFuer, nurStudioOrt, ORT_STUDIO_ID, ORT_ZUHAUSE_ID, ortSignatur } from "@/lib/orte";
+import { LIB, STUDIO_EQUIP, istGeraeteUebung, istHantelUebung } from "@/lib/exercises";
+import { reqOk } from "@/lib/progression";
+import { generateFallbackSession } from "@/lib/session-fallback";
 import type { AppSettings, GymProfile } from "@/lib/types";
 
 describe("Gewichtsstufe je Ort", () => {
@@ -36,8 +39,50 @@ describe("Gewichtsstufe je Ort", () => {
   });
 });
 
+describe("Nur im Studio trainieren", () => {
+  const zuhause: GymProfile = { id: ORT_ZUHAUSE_ID, name: "Zuhause", equip: ["db", "rings", "bands"] };
+  const studio: GymProfile = {
+    id: ORT_STUDIO_ID, name: "Meine Halle", equip: STUDIO_EQUIP, nurGeraete: true, nurLifeFitness: true, studioLF1: true,
+  };
+  const settings = { orteM1: true, geraeteM1: true, activeGymId: zuhause.id } as AppSettings;
+  const gyms = [zuhause, studio];
+
+  test("aktiviert die Vorlage auch bei vorheriger Wahl von Zuhause, ohne andere Orte zu ändern", () => {
+    const neu = ensureOrte(gyms, zuhause.equip, settings);
+    assert.equal(neu.settings.activeGymId, studio.id);
+    assert.deepEqual(neu.gyms, gyms);
+    assert.equal(ensureOrte(neu.gyms, [], neu.settings).changed, false);
+    assert.equal(nurStudioOrt(neu.gyms, neu.settings)?.studioHanteln, true);
+    const frei = { ...settings, nurStudioId: null };
+    assert.equal(nurStudioOrt(gyms, frei), undefined);
+    assert.equal(ensureOrte(gyms, [], frei).settings.activeGymId, zuhause.id);
+    assert.equal(nurStudioOrt([zuhause], { nurStudioId: studio.id }), undefined);
+  });
+
+  test("Hanteln und die gewählten LF-Bänke sind erlaubt, Fremdgeräte und freie Übungen bleiben aus", () => {
+    const ort = nurStudioOrt(gyms, settings)!;
+    const ids = LIB.filter((ex) => reqOk(ex, hasFuer(ort))).map((ex) => ex.id);
+    for (const id of ["leg_press", "bench_db", "bench_bar", "preacher_curl", "military_seated"])
+      assert.ok(ids.includes(id), id);
+    for (const id of ["kb_row", "box_squat", "pushup", "ringrow", "band_row", "hack_squat", "decline_bar"])
+      assert.ok(!ids.includes(id), id);
+    const ohne = nurStudioOrt(gyms, { studioHanteln: false })!;
+    assert.notEqual(ortSignatur(ort), ortSignatur(ohne));
+    assert.ok(!LIB.some((ex) => reqOk(ex, hasFuer(ohne)) && istHantelUebung(ex)));
+    assert.equal(ohne.equip.length, 38);
+  });
+
+  test("der lokale Einstieg mischt Maschinen und Hanteln und berücksichtigt deaktivierte Übungen", () => {
+    const has = hasFuer(nurStudioOrt(gyms, settings)!);
+    const plan = generateFallbackSession({ allLib: LIB, has, log: [], budgetMin: 45, disabled: ["bench_db"] });
+    const exs = plan.items.map((it) => LIB.find((e) => e.id === it.exerciseId)!);
+    assert.ok(exs.some(istGeraeteUebung) && exs.some(istHantelUebung));
+    assert.ok(exs.every((e) => e.id !== "bench_db" && reqOk(e, has)));
+  });
+});
+
 describe("Ein Ort je Name", () => {
-  const fertig = { orteM1: true, geraeteM1: true } as AppSettings;
+  const fertig = { orteM1: true, geraeteM1: true, nurStudioId: null } as AppSettings;
   const alt: GymProfile = { id: "gym_abc", name: "Zuhause", equip: ["db", "bench"] };
   const vorbelegt: GymProfile = { id: ORT_ZUHAUSE_ID, name: "Zuhause", equip: ["db", "kb", "bar"] };
   const studio: GymProfile = { id: "gym_studio", name: "Studio", equip: ["cable"], nurGeraete: true };

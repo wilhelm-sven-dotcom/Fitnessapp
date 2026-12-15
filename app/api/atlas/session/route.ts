@@ -109,7 +109,7 @@ export async function POST(req: Request) {
             : ""
         }`
       : "",
-    `Heute verfügbar sind nur diese Übungs-Ids (nach Geräten gefiltert); andere kann die App nicht übernehmen:\n${availableIds.join(", ")}`,
+    `Heute verfügbar sind ausschließlich die folgenden Übungs-IDs. Das gilt auch für Empfehlungen im Briefing und in den Feldern why und intro. Frühere Einheiten belegen keine aktuelle Verfügbarkeit.\n${availableIds.join(", ")}`,
     `Aktuelle Trainingsdaten:\n${context.trim() || "keine"}`,
     wish ? `Wunsch des Athleten für heute: „${wish}“. Geh darauf ein, soweit es zum Training passt.` : "",
   ]

@@ -58,8 +58,10 @@ import { trainingLevel } from "@/lib/achievements";
 import { mergeCloudLocal } from "@/lib/merge";
 import {
   cleanEquip, ensureOrte, freierOrtsname, gewichtsstufe, hasFuer,
-  LF_GEWICHTSSTUFE, mitLifeFitnessModus, mitOrtsbezug, mitOrtsnamen, ORT_STUDIO_ID,
+  LF_GEWICHTSSTUFE, mitLifeFitnessModus, mitOrtsbezug, mitOrtsnamen, nurStudioOrt, ORT_STUDIO_ID,
 } from "@/lib/orte";
+import { modellPlan, passtZumStudio } from "@/lib/lf-uebernahme";
+import { availableExercises } from "@/lib/today-session";
 import { prTimeline } from "@/lib/records";
 import {
   sanitizeBody,
@@ -325,6 +327,10 @@ interface TrainingContextValue {
   gyms: GymProfile[];
   /** Der Ort, an dem heute trainiert wird — seine Geräte sind `equip`. */
   activeGym: GymProfile | null;
+  /** Nur die gewählten Maschinen eines Studios anbieten, andere Orte behalten. */
+  nurStudio: boolean;
+  setNurStudio: (id: string | null) => void;
+  setStudioHanteln: (an: boolean) => void;
   /** „Wo trainierst du heute?“ — setzt den aktiven Ort. */
   waehleOrt: (id: string) => void;
   /** Neuen Ort anlegen (wechselt NICHT den heutigen Ort) — liefert die Id. */
@@ -351,6 +357,9 @@ interface TrainingContextValue {
   setSplash: (v: NonNullable<AppSettings["splash"]>) => void;
   /** Gewichtsstufe des heutigen Orts (lib/orte.ts `gewichtsstufe`). */
   weightStep: number;
+  /** Separate Hantelstufe im Studio, sonst gilt die normale Ortsstufe. */
+  hantelStep: number | undefined;
+  setHantelStep: (step: number) => void;
   /** Setzt die Gewichtsstufe eines Orts (Vorgabe: der heutige). */
   setWeightStep: (step: number, gymId?: string) => void;
   setBikeWarmup: (on: boolean) => void;
@@ -885,11 +894,19 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   }, [custom]);
   // Der aktive Ort ist die Wahrheit für die Geräte (lib/orte.ts). Die flache
   // Liste greift nur im Augenblick, bevor die Orte geladen sind.
+  const { nurStudioId, studioHanteln } = settings;
+  const studio = useMemo(
+    () => nurStudioOrt(gyms, { nurStudioId, studioHanteln }),
+    [gyms, nurStudioId, studioHanteln],
+  );
+  const nurStudio = !!studio;
   const activeGym = useMemo(
-    () => gyms.find((g) => g.id === settings.activeGymId) ?? gyms[0] ?? null,
-    [gyms, settings.activeGymId],
+    () => studio ?? gyms.find((g) => g.id === settings.activeGymId) ?? gyms[0] ?? null,
+    [studio, gyms, settings.activeGymId],
   );
   const weightStep = gewichtsstufe(activeGym, settings);
+  const hantelStep = studio?.studioHanteln
+    ? gewichtsstufe({ weightStep: studio.weightStep }, settings) : undefined;
   const equip = useMemo<EquipKey[]>(
     () => (activeGym ? activeGym.equip : equipFlat),
     [activeGym, equipFlat],
@@ -927,8 +944,16 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   // Vorlage TEMPLATE[nextIndex] — weil neue Einheiten mit dayKey „today“
   // gespeichert werden, war das immer „Ganzkörper A“, und ATLAS sagte „Plan
   // steht: Ganzkörper A“, während eine ganz andere Einheit geplant war.
-  const heuteAktuell =
-    todaySession && todaySession.date === todayKey() ? todaySession : null;
+  const heuteAktuell = useMemo(() => {
+    if (!todaySession || todaySession.date !== todayKey()) return null;
+    if (!studio) return todaySession;
+    if (todaySession.completedAt || (todaySession.ort && todaySession.ort.id !== studio.id)) return null;
+    return modellPlan(todaySession, studio, disabledExercises);
+  }, [todaySession, studio, disabledExercises]);
+  const trainingsLib = useMemo(
+    () => nurStudio ? availableExercises(allLib, has, disabledExercises) : allLib,
+    [nurStudio, allLib, has, disabledExercises],
+  );
   const recTpl = useMemo<Template>(
     () => ({
       key: "today",
@@ -988,8 +1013,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         cardio,
         body,
         fatigueBand: fatigue.band,
-      }).filter((c) => !dismissed.includes(c.kind + (c.exId ?? ""))),
-    [log, allLib, settings, seeDoctor, lastBackRed, muscleVolumes, cardio, body, dismissed, fatigue],
+      }).filter((c) =>
+        !dismissed.includes(c.kind + (c.exId ?? "")) &&
+        (!nurStudio || (c.action !== "back-reset" && (!c.exId || trainingsLib.some((e) => e.id === c.exId))))),
+    [log, allLib, settings, seeDoctor, lastBackRed, muscleVolumes, cardio, body, dismissed, fatigue, nurStudio, trainingsLib],
   );
 
   const cardioTip = useMemo(() => cardioAdvice(cardio), [cardio]);
@@ -1001,8 +1028,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const trainerInput = useMemo<TrainerInput>(
     () => ({
       log,
-      allLib,
+      allLib: trainingsLib,
       settings: { ...settings, weightStep },
+      nurStudio,
+      hantelStep,
       cardio,
       muscleVolumes,
       fatigue,
@@ -1021,7 +1050,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       storedTargets: mission?.targets,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [log, allLib, settings, weightStep, cardio, muscleVolumes, fatigue, phase, weekSetStats,
+    [log, trainingsLib, settings, weightStep, nurStudio, hantelStep, cardio, muscleVolumes, fatigue, phase, weekSetStats,
      seeDoctor, lastBackRed, backSpareToday, todayReadiness, cardioTip, recTpl, recList, estimatedMin, weekCount, daysAgo, mission],
   );
   const trainer = useMemo<TrainerState>(() => {
@@ -1033,9 +1062,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       // niederzureißen. Die Sanitizer in loadAll sollten das nie auslösen.
       // eslint-disable-next-line no-console
       console.error("trainerState fehlgeschlagen — ATLAS degradiert:", err);
-      return trainerState({ ...trainerInput, log: [], allLib: LIB, cardio: [], storedTargets: undefined });
+      return trainerState({ ...trainerInput, log: [], allLib: nurStudio ? trainingsLib : LIB, cardio: [], storedTargets: undefined });
     }
-  }, [trainerInput]);
+  }, [trainerInput, nurStudio, trainingsLib]);
 
   // Wochen-Rollover: Montag friert ATLAS neue Ziele ein; die Vorwoche wird
   // reviewt und füttert den Rapport. Guard (weekKey identisch) verhindert
@@ -1306,10 +1335,18 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     // nur (Export, ältere gecachte App-Stände). Jeder Handler schreibt Settings
     // höchstens EINMAL — zwei Schreiber im selben Handler verlören den ersten.
     const waehleOrt = (id: string) => {
+      if (nurStudio) return;
       const g = gyms.find((x) => x.id === id);
       if (!g || settings.activeGymId === id) return;
       void updateSettings({ activeGymId: id });
       void saveEquip([...g.equip]);
+    };
+    const setNurStudio = (id: string | null) => {
+      if (id === null) return void updateSettings({ nurStudioId: null });
+      const ort = gyms.find((g) => g.id === id && g.nurLifeFitness);
+      if (!ort) return;
+      void updateSettings({ activeGymId: id, nurStudioId: id });
+      void saveEquip([...ort.equip]);
     };
     const addGym = (name: string, equipPreset?: EquipKey[]): string => {
       const g: GymProfile = {
@@ -1332,7 +1369,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         lifeFitnessWeightStep: LF_GEWICHTSSTUFE,
       };
       void saveGyms(vorher ? gyms.map((g) => g.id === studio.id ? studio : g) : [...gyms, studio]);
-      void updateSettings({activeGymId: studio.id});
+      void updateSettings({ activeGymId: studio.id, nurStudioId: studio.id, studioHanteln: true });
       void saveEquip(studio.equip);
     };
     const renameGym = (id: string, name: string) => {
@@ -1342,7 +1379,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       void saveGyms(gyms.map((g) => (g.id === id ? mitOrtsnamen(g, frei) : g)));
     };
     const removeGym = (id: string) => {
-      if (gyms.length <= 1) return;
+      if (gyms.length <= 1 || nurStudio) return;
       const next = gyms.filter((g) => g.id !== id);
       void saveGyms(next);
       if (activeGym?.id === id) {
@@ -1355,6 +1392,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       if (ort.id === activeGym?.id) void saveEquip(ort.equip);
     };
     const setNurLifeFitness = (id: string, an: boolean) => {
+      if (nurStudio && !an) return;
       const ort = gyms.find((g) => g.id === id);
       if (ort) speichereAusstattung(mitLifeFitnessModus(ort, an));
     };
@@ -1363,6 +1401,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       if (!ort) return;
       const equip = cleanEquip(keys, ort.nurLifeFitness);
       if (ort.nurLifeFitness && !equip.length) return;
+      if (studio?.id === gymId && !settings.nurStudioId) void updateSettings({ nurStudioId: gymId });
       speichereAusstattung({ ...ort, equip });
     };
     const toggleEquip = (k: EquipKey, gymId?: string) => {
@@ -1624,7 +1663,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setLog(newLog);
       // Heute-Einheit als erledigt stempeln — die Startseite zeigt dann Ruhe
       // statt eines abgearbeiteten Plans. Nur, wenn die Einheit von heute ist.
-      if (s.date === todayKey()) setTodaySession({ ...s, completedAt: new Date().toISOString() });
+      if (s.date === todayKey() && (!studio || passtZumStudio(s, studio, disabledExercises)))
+        setTodaySession({ ...s, completedAt: new Date().toISOString() });
       void storage.remove(KEYS.active);
       setTodayReadiness(null);
       setBackSpareToday(false);
@@ -1892,6 +1932,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setExerciseNote,
       gyms,
       activeGym,
+      nurStudio,
+      setNurStudio,
+      setStudioHanteln: (an) => void updateSettings({ studioHanteln: an }),
       waehleOrt,
       addGym,
       renameGym,
@@ -1909,6 +1952,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setZoetrope,
       setSplash,
       weightStep,
+      hantelStep,
+      setHantelStep: (step) => {
+        if (studio) void saveGyms(gyms.map((g) => g.id === studio.id ? { ...g, weightStep: step } : g));
+      },
       setWeightStep,
       setBikeWarmup,
       setKeepAwake,
@@ -1966,7 +2013,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     deloadActive,
     gyms,
     activeGym,
+    studio,
+    nurStudio,
     weightStep,
+    hantelStep,
     equipFlat,
     todaySession,
     jumps,

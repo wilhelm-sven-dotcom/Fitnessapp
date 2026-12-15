@@ -14,6 +14,9 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 export function GymSection() {
   const {
     settings,
+    nurStudio,
+    has,
+    disabledExercises,
     setVoiceCues,
     setCueVolume,
     setBikeWarmup,
@@ -32,12 +35,20 @@ export function GymSection() {
           label="Sprach-Ansagen"
           hint="Sagt den Pausen-Countdown und neue Rekorde an — freihändig im Gym. Browser muss Sprachausgabe unterstützen."
         />
-        <Toggle
-          checked={!!settings.bikeWarmup}
-          onChange={setBikeWarmup}
-          label="Auf dem Bike aufwärmen"
-          hint="Stellt jeder Einheit ein lockeres 3-Minuten-Einrollen voran — nur an Orten, deren Geräteliste ein Bike hat."
-        />
+        {nurStudio && (!has("bike") || disabledExercises.includes("block_bike")) ? (
+          <p className="text-sm text-muted">
+            Du wärmst dich an einem ausgewählten Ausdauergerät oder direkt an der ersten passenden Kraftmaschine auf.
+          </p>
+        ) : (
+          <Toggle
+            checked={!!settings.bikeWarmup}
+            onChange={setBikeWarmup}
+            label="Auf dem Bike aufwärmen"
+            hint={nurStudio
+              ? "Starte mit zwei bis drei lockeren Minuten auf dem Bike. Sonst wählt die App ein passendes Gerät aus deinem Studio."
+              : "Stellt jeder Einheit ein lockeres 3-Minuten-Einrollen voran — nur an Orten, deren Geräteliste ein Bike hat."}
+          />
+        )}
         <Toggle
           checked={settings.keepAwake !== false}
           onChange={setKeepAwake}

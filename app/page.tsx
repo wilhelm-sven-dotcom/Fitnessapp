@@ -22,8 +22,7 @@ import { athletePersona, effectiveProfile } from "@/lib/athlete";
 import { homeChips } from "@/lib/coaching";
 import { tap } from "@/lib/haptics";
 import {
-  loadActiveState,
-  loadLiegengeblieben,
+  ladeTrainingsstand,
   planZumStart,
   startScale,
   type ActiveSessionState,
@@ -76,6 +75,7 @@ export default function HomePage() {
     disabledExercises,
     gyms,
     activeGym,
+    nurStudio,
     waehleOrt,
     saveActiveSession,
     discardActive,
@@ -114,21 +114,22 @@ export default function HomePage() {
   const [running, setRunning] = useState<ActiveSessionState | null>(null);
   /** Erst nach dieser Prüfung darf ein Ortswechsel neu komponieren. */
   const [aktivGeprueft, setAktivGeprueft] = useState(false);
-  /** Eine Einheit von früher (älter als 6 h), in der schon Sätze stehen. */
+  /** Sätze aus einer älteren Einheit oder einem inzwischen deaktivierten Ort. */
   const [liegt, setLiegt] = useState<ActiveSessionState | null>(null);
   const [liegtBusy, setLiegtBusy] = useState(false);
+  const studio = nurStudio ? activeGym : null;
   useEffect(() => {
     let alive = true;
-    void Promise.all([loadActiveState(), loadLiegengeblieben()]).then(([st, alt]) => {
+    void ladeTrainingsstand(studio, disabledExercises).then(({ laufend, offen }) => {
       if (!alive) return;
-      setRunning(st);
-      setLiegt(alt);
+      setRunning(laufend);
+      setLiegt(offen);
       setAktivGeprueft(true);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [studio, disabledExercises]);
   const speichereLiegt = async () => {
     if (!liegt) return;
     setLiegtBusy(true);
@@ -167,7 +168,7 @@ export default function HomePage() {
   // ausgeblendete Übungen). compose()
   // stempelt sie auf die Einheit — weicht sie später ab, passt die Einheit
   // nicht mehr zum Ort.
-  const mehrereOrte = gyms.length >= 2;
+  const mehrereOrte = !nurStudio && gyms.length >= 2;
   const profil = effectiveProfile(settings, body);
   const ortJetzt = activeGym
     ? { id: activeGym.id, name: activeGym.name, sig: ortSignatur(activeGym, disabledExercises) }
@@ -265,8 +266,10 @@ export default function HomePage() {
           ort: activeGym
             ? {
                 name: activeGym.name,
-                geraete: geraeteLabels(activeGym.equip),
-                nurGeraete: !!activeGym.nurGeraete,
+                geraete: activeGym.studioHanteln
+                  ? ["Kurzhanteln", "Langhantel", "Hantelbank", ...geraeteLabels(activeGym.equip)]
+                  : geraeteLabels(activeGym.equip),
+                nurGeraete: !!activeGym.nurGeraete && !activeGym.studioHanteln,
               }
             : undefined,
         },
@@ -351,10 +354,16 @@ export default function HomePage() {
       ? modellPlan(todaySession, activeGym, disabledExercises)
       : eindeutigerPlan(todaySession);
   }, [todaySession, sessionLocked, activeGym, disabledExercises]);
-  const neuPlanen = aktivGeprueft && !needsCompose && !sessionLocked && !todaySession?.edited &&
-    (veraltet || profilGeaendert || bereinigt !== todaySession);
+  // Ein bearbeiteter Plan von Zuhause darf den Wechsel zu den Maschinen
+  // nicht blockieren. Passende eigene Zusammenstellungen im Studio behalten.
+  const fremderPlan = !!studio && !!todaySession && (
+    (!!todaySession.ort && todaySession.ort.id !== studio.id) ||
+    (todaySession.items.length > 0 && !bereinigt?.items.length)
+  );
+  const neuPlanen = aktivGeprueft && !needsCompose && !sessionLocked &&
+    (fremderPlan || (!todaySession?.edited && (veraltet || profilGeaendert || bereinigt !== todaySession)));
   useEffect(() => {
-    if (neuPlanen) compose({ wish: todaySession?.wish, variant: todaySession?.variant });
+    if (neuPlanen) compose(fremderPlan ? {} : { wish: todaySession?.wish, variant: todaySession?.variant });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [neuPlanen, ortJetzt?.sig]);
   const fehlendHier = useMemo(() => {
@@ -395,7 +404,7 @@ export default function HomePage() {
     if (todaySession.edited) {
       // Bearbeitete Einheit: Umfang anpassen statt neu komponieren.
       setTodaySession(
-        passeZeitAn(todaySession, allLib, has, min, {
+        passeZeitAn(bereinigt ?? todaySession, allLib, has, min, {
           protectCore: backSafeActive,
         }),
       );
@@ -465,7 +474,7 @@ export default function HomePage() {
           Sätze, Minuten). */}
       <header className="mb-4">
         <div className="flex items-baseline justify-between gap-2 text-3xs font-bold text-muted">
-          <span>Deine Einheit heute</span>
+          <span className="truncate">{studio ? `${studio.name} · ${studio.studioHanteln ? "Geräte & Hanteln" : "Life Fitness"}` : "Deine Einheit heute"}</span>
           <span className="whitespace-nowrap tabular-nums">{plattenDatum}</span>
         </div>
         <h1 className="mt-2 hyphens-auto break-words font-display text-3xl font-extrabold leading-tight text-fg">
@@ -516,7 +525,7 @@ export default function HomePage() {
         />
       )}
 
-      {veraltet && !sessionLocked && todaySession?.edited && todaySession.ort && activeGym && (
+      {veraltet && !fremderPlan && !sessionLocked && todaySession?.edited && todaySession.ort && activeGym && (
         <div className="mb-4 rounded-card border-dick border-rand bg-surface-1 px-4 py-3">
           <p className="text-sm leading-snug text-fg">
             {todaySession.ort.id !== activeGym.id
@@ -682,6 +691,7 @@ export default function HomePage() {
           wählen, dann komponieren) und nicht für eine erledigte Einheit. */}
       {!frageOffen &&
         !liegt &&
+        !fremderPlan &&
         todaySession &&
         !!plan?.items.length &&
         !todaySession.completedAt && (

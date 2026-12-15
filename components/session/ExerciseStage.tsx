@@ -17,6 +17,8 @@ import { fmtSatz } from "@/lib/format";
 import { SPRING } from "@/lib/motion";
 import { hatBewegung } from "@/lib/bewegung";
 import { useTraining } from "@/components/providers/TrainingProvider";
+import { istHantelUebung } from "@/lib/exercises";
+import { kurzhantelAnzahl } from "@/lib/equipment";
 import { modellBild, modelleFuer } from "@/lib/life-fitness";
 import { geraetBildUrl, geraetVon } from "@/lib/geraete";
 import { figurFor } from "@/lib/phasen/figuren";
@@ -84,7 +86,7 @@ export function ExerciseStage({
   record: ExRecord | null;
   isExam: boolean;
   aidNote?: string;
-  /** Gewichtsstufe des aktiven Trainingsorts. */
+  /** Gewichtsstufe der aktuellen Übung am Trainingsort. */
   weightStep?: number;
   /** Zoetrop-Gate (settings.zoetrope). */
   zoetropOn?: boolean;
@@ -346,12 +348,12 @@ export function ExerciseStage({
                     isWarmup={!!s.warmup}
                     unit={ex.unit}
                     set={s}
-                    isDumbbell={ex.req.includes("dumbbell") || ex.req.includes("db")}
+                    dumbbellCount={kurzhantelAnzahl(ex)}
                     state={state}
                     ghostWeight={s.warmup ? undefined : ghostWeight}
                     ghostReps={s.warmup ? undefined : ghostReps}
                     weightStep={weightStep}
-                    alignWeightToStep={activeGym?.nurLifeFitness}
+                    alignWeightToStep={activeGym?.nurLifeFitness && !istHantelUebung(ex)}
                     zielLabel={zielLabel}
                     lastLabel={lastInline}
                     vorschlag={state === "active" && !s.warmup ? vorschlag : undefined}
