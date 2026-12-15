@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { Monatscheck } from "@/components/fortschritt/Monatscheck";
 import { LevelSheet } from "@/components/progress/LevelSheet";
 import { MiniKurve } from "@/components/progress/MiniKurve";
 import { PhaseCard } from "@/components/progress/PhaseCard";
@@ -187,6 +188,8 @@ export function OverviewTab() {
           />
         </Pressable>
       </div>
+
+      <Monatscheck log={log} allLib={allLib} phase={phase} />
 
       {/* Volumen mit Zeitraum: Woche bzw. Monat als Balken, die laufende voll. */}
       <Card>

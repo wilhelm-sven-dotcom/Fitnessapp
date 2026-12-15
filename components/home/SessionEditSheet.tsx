@@ -43,7 +43,7 @@ export function SessionEditSheet({
   onChange: (next: DailySession) => void;
 }) {
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
-  const { disabledExercises } = useTraining();
+  const { heuteDeaktiviert: disabledExercises } = useTraining();
   const [swapFor, setSwapFor] = useState<string | null>(null);
   const [ansehen, setAnsehen] = useState<Exercise | null>(null);
   const [adding, setAdding] = useState(false);

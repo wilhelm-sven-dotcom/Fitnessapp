@@ -34,11 +34,7 @@ export function volumeBucket(sets: number): VolumeBucket {
   return "excess";
 }
 
-/**
- * Wochenziel: so viele Krafteinheiten je Woche. Daran messen sich
- * Wochenleiste, Serie („Wochen in Folge“), Mission, Wochen-Rückblick und der
- * Kontext für ATLAS — vorher stand die 3 an acht Stellen fest im Code.
- */
+/** Startwert ohne ausreichenden Verlauf. Das persönliche Ziel bestimmt lib/wochenziel.ts. */
 export const WOCHENZIEL = 3;
 
 /**

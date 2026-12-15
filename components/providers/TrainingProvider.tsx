@@ -29,8 +29,13 @@ import {
   todayKey,
   type DailySession,
 } from "@/lib/session-model";
-import { istLiegengeblieben, withDeload, type ActiveSessionState } from "@/lib/active-session";
-import { TAG_MS, weekStartMon } from "@/lib/zeit";
+import { supersatzErsparnisSek } from "@/lib/supersaetze";
+import { istLiegengeblieben, planZumStart, withDeload, type ActiveSessionState } from "@/lib/active-session";
+import { TAG_MS } from "@/lib/zeit";
+import { wochenziel } from "@/lib/wochenziel";
+import { muskelErholung, schontMuskeln, type Erholung, type ErholungsWahl } from "@/lib/erholung";
+import { erkennePlateaus, type Plateau } from "@/lib/plateau";
+import { schoneMuskeln } from "@/lib/tagesplan";
 import {
   ergaenze,
   nachDatum,
@@ -45,7 +50,6 @@ import {
 import type { JumpEntry } from "@/lib/jump";
 import {
   NEUTRAL_SCALE,
-  saetzeNachTagesform,
   band,
   scaleFor,
   type ReadinessScale,
@@ -110,7 +114,6 @@ import type {
   LoggedSession,
   Muscle,
   Pattern,
-  ResolvedSlot,
   SessionExercise,
   SetEntry,
   Template,
@@ -194,16 +197,6 @@ function pruneOldImports(list: CardioSession[]): CardioSession[] {
   return list.filter(
     (c) => c.source === "manual" || new Date(c.date).getTime() >= cutoff,
   );
-}
-
-/** Apply readiness set-count delta to weighted slots (clamped 2..sets+1). */
-function applyReadiness(list: ResolvedSlot[], scale: ReadinessScale): ResolvedSlot[] {
-  if (scale.setDelta === 0) return list;
-  return list.map((s) => {
-    if (!s.ex.weighted) return s;
-    const sets = saetzeNachTagesform(s.ex.sets, scale);
-    return sets === s.ex.sets ? s : { ...s, ex: { ...s.ex, sets } };
-  });
 }
 
 type StravaTokens = NonNullable<AppSettings["strava"]>;
@@ -290,6 +283,12 @@ interface TrainingContextValue {
   trainer: TrainerState;
   mission: StoredMission | null;
   weekCount: number;
+  weekTarget: number;
+  erholung: Erholung;
+  geschont: Muscle[];
+  heuteDeaktiviert: string[];
+  setErholungsWahl: (wahl: ErholungsWahl) => void;
+  plateaus: Plateau[];
   daysAgo: number | null;
   lastBackRed: boolean;
   /** „Rücken heute schonen" — manueller Tages-Schalter (Session-scoped). */
@@ -965,20 +964,47 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     [settings.autoregOn, todayReadiness, deloadActive],
   );
 
+  const jetzt = useMemo(
+    () => new Date(Math.max(zeitpunkt, Date.now())),
+    // Neu gespeicherte Einträge müssen im Zeitfenster liegen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [zeitpunkt, log, cardio],
+  );
+  const { ziel: weekTarget, anzahl: weekCount } = useMemo(() => wochenziel(log, jetzt), [log, jetzt]);
+  const wahl = settings.erholungHeute?.tag === todayKey(jetzt) ? settings.erholungHeute.wahl : undefined;
+  const erholung = useMemo(
+    () => muskelErholung(log, allLib, cardio, wahl, jetzt),
+    [log, allLib, cardio, wahl, jetzt],
+  );
+  const geschont = erholung.schonen;
+  const heuteDeaktiviert = useMemo(
+    () => geschont.length
+      ? [...new Set([...disabledExercises, ...allLib.filter(e => !schontMuskeln(e, geschont)).map(e => e.id)])]
+      : disabledExercises,
+    [allLib, geschont, disabledExercises],
+  );
+
   // Die Empfehlung IST die heutige Einheit. Vorher stand hier die A/B/C-
   // Vorlage TEMPLATE[nextIndex] — weil neue Einheiten mit dayKey „today“
   // gespeichert werden, war das immer „Ganzkörper A“, und ATLAS sagte „Plan
   // steht: Ganzkörper A“, während eine ganz andere Einheit geplant war.
   const heuteAktuell = useMemo(() => {
-    if (!todaySession || todaySession.date !== todayKey()) return null;
-    if (!studio) return todaySession;
-    if (todaySession.completedAt || (todaySession.ort && todaySession.ort.id !== studio.id)) return null;
-    return modellPlan(todaySession, studio, disabledExercises);
-  }, [todaySession, studio, disabledExercises]);
+    if (!todaySession || todaySession.date !== todayKey(jetzt) || todaySession.completedAt) return null;
+    if (studio && todaySession.ort && todaySession.ort.id !== studio.id) return null;
+    const basis = studio ? modellPlan(todaySession, studio, disabledExercises) : todaySession;
+    return planZumStart(
+      schoneMuskeln(basis, allLib, geschont), allLib, has, readinessScale,
+      settings.timeBudgetMin, backSafeActive, !phase.due && !phase.returning,
+    );
+  }, [todaySession, studio, disabledExercises, jetzt, allLib, geschont, has, readinessScale,
+    settings.timeBudgetMin, backSafeActive, phase.due, phase.returning]);
   const trainingsLib = useMemo(
-    () => nurStudio ? availableExercises(allLib, has, disabledExercises) : allLib,
-    [nurStudio, allLib, has, disabledExercises],
+    () => availableExercises(allLib, has, disabledExercises),
+    [allLib, has, disabledExercises],
   );
+  const plateaus = useMemo(() => erkennePlateaus(log, trainingsLib, {
+    ort: activeGym, phase, ref: jetzt, disabled: disabledExercises, geschont,
+  }), [log, trainingsLib, activeGym, phase, jetzt, disabledExercises, geschont]);
   const recTpl = useMemo<Template>(
     () => ({
       key: "today",
@@ -989,15 +1015,14 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     [heuteAktuell?.name, heuteAktuell?.focus],
   );
   const recList = useMemo(
-    () =>
-      heuteAktuell
-        ? applyReadiness(resolveDailySession(heuteAktuell, allLib, has), readinessScale)
-        : [],
-    [heuteAktuell, allLib, has, readinessScale],
+    () => heuteAktuell ? resolveDailySession(heuteAktuell, allLib, has) : [],
+    [heuteAktuell, allLib, has],
   );
   const estimatedMin = useMemo(
-    () => (recList.length ? estimateSessionMin(recList) : settings.timeBudgetMin),
-    [recList, settings.timeBudgetMin],
+    () => heuteAktuell && recList.length
+      ? Math.max(0, estimateSessionMin(recList) - Math.round(supersatzErsparnisSek(heuteAktuell, allLib) / 60))
+      : settings.timeBudgetMin,
+    [heuteAktuell, allLib, recList, settings.timeBudgetMin],
   );
 
   const lastDate = log.length ? new Date(log[log.length - 1].date) : null;
@@ -1005,23 +1030,18 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     ? Math.floor((Date.now() - lastDate.getTime()) / TAG_MS)
     : null;
 
-  const weekCount = useMemo(() => {
-    const mon = weekStartMon(new Date(zeitpunkt));
-    return log.filter((s) => new Date(s.date) >= mon).length;
-  }, [log, zeitpunkt]);
-
   const muscleVolumes = useMemo(
-    () => weeklyMuscleVolume(log, allLib, new Date(zeitpunkt)),
-    [log, allLib, zeitpunkt],
+    () => weeklyMuscleVolume(log, allLib, jetzt),
+    [log, allLib, jetzt],
   );
 
   // ATLAS-Substrat: Ermüdung, Phase und Wochen-Sätze einmal zentral rechnen —
   // vorher taten das mehrere Karten ad hoc mit vollen Log-Scans pro Render.
   const fatigue = useMemo(
-    () => fatigueState(log, cardio, new Date(Math.max(zeitpunkt, Date.now()))),
-    [log, cardio, zeitpunkt],
+    () => fatigueState(log, cardio, jetzt),
+    [log, cardio, jetzt],
   );
-  const weekSetStats = useMemo(() => weeklySetStats(log, new Date(zeitpunkt)), [log, zeitpunkt]);
+  const weekSetStats = useMemo(() => weeklySetStats(log, jetzt), [log, jetzt]);
 
   const coach = useMemo(
     () =>
@@ -1035,10 +1055,12 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         cardio,
         body,
         phase,
+        plateaus,
+        geschont,
       }).filter((c) =>
         !dismissed.includes(c.kind + (c.exId ?? "")) &&
         (!nurStudio || (c.action !== "back-reset" && (!c.exId || trainingsLib.some((e) => e.id === c.exId))))),
-    [log, allLib, settings, seeDoctor, lastBackRed, muscleVolumes, cardio, body, dismissed, phase, nurStudio, trainingsLib],
+    [log, allLib, settings, seeDoctor, lastBackRed, muscleVolumes, cardio, body, dismissed, phase, plateaus, geschont, nurStudio, trainingsLib],
   );
 
   const cardioTip = useMemo(() => cardioAdvice(cardio), [cardio]);
@@ -1068,12 +1090,15 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       recList,
       estimatedMin,
       weekCount,
+      weekTarget,
+      geschont,
+      plateaus,
       daysAgo,
-      storedTargets: mission?.targets,
+      storedTargets: mission?.targets?.weekKey === weekKeyOf(jetzt) ? mission.targets : undefined,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [log, trainingsLib, settings, weightStep, nurStudio, hantelStep, cardio, muscleVolumes, fatigue, phase, weekSetStats,
-     seeDoctor, lastBackRed, backSpareToday, todayReadiness, cardioTip, recTpl, recList, estimatedMin, weekCount, daysAgo, mission],
+     seeDoctor, lastBackRed, backSpareToday, todayReadiness, cardioTip, recTpl, recList, estimatedMin, weekCount, weekTarget, geschont, plateaus, daysAgo, mission, jetzt],
   );
   const trainer = useMemo<TrainerState>(() => {
     try {
@@ -1097,8 +1122,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     // Effekt-Wurf nicht die Root-Boundary (global-error) auslösen.
     try {
       const wk = weekKeyOf(new Date());
-      if (mission?.targets?.weekKey === wk) return;
-      const lastReview = mission ? reviewMission(mission.targets, log, allLib) : undefined;
+      const gleicheWoche = mission?.targets?.weekKey === wk;
+      // Eine gespeicherte Mission aus der Zeit des festen Dreier-Ziels
+      // einmal anpassen, ohne die laufende Woche als Rückblick zu werten.
+      if (gleicheWoche && mission.targets.sessionsTarget === weekTarget && mission.targets.adaptiv) return;
+      const lastReview = gleicheWoche ? mission.lastReview : mission ? reviewMission(mission.targets, log, allLib) : undefined;
       const next: StoredMission = {
         version: 1,
         targets: generateMissionTargets({ ...trainerInput, storedTargets: undefined }),
@@ -1112,7 +1140,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       console.error("Mission-Rollover übersprungen:", err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, mission, log, allLib]);
+  }, [loading, mission, log, allLib, weekTarget, zeitpunkt]);
 
   // Persistenz-Helfer: bewusst OHNE Closure über State (nur setState + storage),
   // dadurch stabil (useCallback []) — Effekte und das memoisierte Context-Value
@@ -1631,7 +1659,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         dayName: s.name,
         focus: s.focus,
         exercises,
-        estimatedMin: estimateSessionMin(resolveDailySession(s, allLib, has)),
+        estimatedMin: Math.max(0, estimateSessionMin(resolveDailySession(s, allLib, has))
+          - Math.round(supersatzErsparnisSek(s, allLib) / 60)),
       };
       if (state.backTraffic) newSession.backTraffic = state.backTraffic;
       const durationMin = liegengeblieben ? null : sessionMinutes(state.startedAt, jetzt);
@@ -1933,6 +1962,12 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       trainer,
       mission,
       weekCount,
+      weekTarget,
+      erholung,
+      geschont,
+      heuteDeaktiviert,
+      plateaus,
+      setErholungsWahl: (wahl) => void updateSettings({ erholungHeute: { tag: todayKey(), wahl } }),
       daysAgo,
       lastBackRed,
       backSpareToday,
@@ -2032,6 +2067,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     trainer,
     mission,
     weekCount,
+    weekTarget,
+    erholung,
+    geschont,
+    heuteDeaktiviert,
+    plateaus,
     daysAgo,
     lastBackRed,
     backSpareToday,

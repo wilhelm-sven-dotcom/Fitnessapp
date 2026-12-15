@@ -11,7 +11,11 @@ export interface Chip {
 export type CardioLevel = "none" | "ease" | "spare";
 
 /** Cues shown on the home screen. */
-export function homeChips(opts: { daysAgo: number | null; weekCount: number }): Chip[] {
+export function homeChips(opts: {
+  daysAgo: number | null;
+  weekCount: number;
+  weekTarget?: number;
+}): Chip[] {
   const chips: Chip[] = [];
   // Dieselben Stufen wie die Vorschläge im Training (`pauseStufe`).
   const pause = pauseStufe(opts.daysAgo);
@@ -20,8 +24,8 @@ export function homeChips(opts: { daysAgo: number | null; weekCount: number }): 
   } else if (pause === "ruhig") {
     chips.push({ tone: "info", text: "Länger pausiert. Wir steigen heute ruhig ein." });
   }
-  if (opts.weekCount >= WOCHENZIEL) {
-    chips.push({ tone: "emerald", text: "Starke Woche. Ein Ruhetag tut den Muskeln gut." });
+  if (opts.weekCount >= (opts.weekTarget ?? WOCHENZIEL)) {
+    chips.push({ tone: "emerald", text: "Starke Woche. Du hast dein Wochenziel erreicht." });
   }
   return chips;
 }

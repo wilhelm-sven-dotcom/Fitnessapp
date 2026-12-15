@@ -50,6 +50,11 @@ export interface DailySession {
   source: SessionSource;
   /** Profilvorgabe beim Erstellen, damit sich unberührte Pläne aktualisieren. */
   fokusMuskeln?: Muscle[];
+  /** Rahmen beim Planen, damit ein alter Entwurf auf Tagesänderungen reagiert. */
+  geschont?: Muscle[];
+  wochenziel?: number;
+  /** Freiwilliges Paar. Immer die stabilen Slot-IDs, nie Übungsnamen oder Indizes. */
+  supersatz?: [string, string];
   /** Optionaler Nutzer-Wunsch, der in die Komposition einging. */
   wish?: string;
   variant?: SessionVariant;
@@ -92,6 +97,7 @@ export function swapItem(
   if (s.items.some((it) => it.id !== itemId && bewegungKey(it.exerciseId) === bewegungKey(ex.id))) return s;
   return {
     ...s,
+    supersatz: s.supersatz?.includes(itemId) ? undefined : s.supersatz,
     edited: true,
     items: s.items.map((it) =>
       it.id === itemId
@@ -123,7 +129,12 @@ export function addItem(s: DailySession, ex: Exercise): DailySession {
 }
 
 export function removeItem(s: DailySession, itemId: string): DailySession {
-  return { ...s, edited: true, items: s.items.filter((it) => it.id !== itemId) };
+  return {
+    ...s,
+    edited: true,
+    supersatz: s.supersatz?.includes(itemId) ? undefined : s.supersatz,
+    items: s.items.filter((it) => it.id !== itemId),
+  };
 }
 
 export function moveItem(s: DailySession, itemId: string, dir: -1 | 1): DailySession {
@@ -144,6 +155,7 @@ export function setItemSets(
   const n = Math.max(1, Math.min(6, Math.round(sets)));
   return {
     ...s,
+    supersatz: n < 2 && s.supersatz?.includes(itemId) ? undefined : s.supersatz,
     edited: true,
     items: s.items.map((it) => (it.id === itemId ? { ...it, sets: n } : it)),
   };
@@ -223,7 +235,8 @@ export function passeZeitAn(
     });
   // Nie alles wegkürzen: eine leere Einheit wäre schlechter als eine zu lange.
   if (!items.length) return s;
-  return { ...s, items };
+  const bleibt = s.supersatz?.every((id) => items.some((it) => it.id === id && it.sets >= 2));
+  return { ...s, items, supersatz: bleibt ? s.supersatz : undefined };
 }
 
 /**

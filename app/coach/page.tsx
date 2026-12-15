@@ -13,6 +13,9 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { AtlasMark } from "@/components/trainer/AtlasMark";
 import { ProtokollBubble } from "@/components/coach/ProtokollBubble";
 import { plattenNummer } from "@/lib/platte";
+import { monatscheckKurz } from "@/lib/monatscheck";
+import { schoneMuskeln } from "@/lib/tagesplan";
+import { supersatzErsparnisSek } from "@/lib/supersaetze";
 import { planZumStart } from "@/lib/active-session";
 import { athletePersona, effectiveProfile } from "@/lib/athlete";
 import { atlasStrom, geraeteDatum } from "@/lib/atlas/client";
@@ -56,7 +59,10 @@ export default function CoachPage() {
     has,
     nurStudio,
     activeGym,
-    disabledExercises,
+    heuteDeaktiviert: disabledExercises,
+    geschont,
+    plateaus,
+    weekTarget,
     body,
     cardio,
     settings,
@@ -88,13 +94,13 @@ export default function CoachPage() {
     if (todaySession && todaySession.date === todayKey() && !todaySession.completedAt && todaySession.items.length) {
       if (studio && todaySession.ort && todaySession.ort.id !== activeGym?.id) return undefined;
       const plan = studio && activeGym ? modellPlan(todaySession, activeGym, disabledExercises) : todaySession;
-      const angepasst = planZumStart(plan, allLib, has, readinessScale, settings.timeBudgetMin, backSafeActive);
+      const angepasst = planZumStart(schoneMuskeln(plan, allLib, geschont), allLib, has, readinessScale, settings.timeBudgetMin, backSafeActive, !phase.due && !phase.returning);
       const resolved = resolveDailySession(angepasst, studio ?? allLib, has);
       if (!resolved.length) return undefined;
       return {
-        name: todaySession.name,
-        focus: todaySession.focus,
-        estimatedMin: estimateSessionMin(resolved),
+        name: angepasst.name,
+        focus: angepasst.focus,
+        estimatedMin: estimateSessionMin(resolved) - Math.round(supersatzErsparnisSek(angepasst, allLib) / 60),
         exercises: resolved.map(({ ex }) => ({
           name: ex.name,
           sets: ex.pattern === "cardio" ? 0 : ex.sets,
@@ -102,13 +108,14 @@ export default function CoachPage() {
       };
     }
     return undefined;
-  }, [todaySession, allLib, has, studio, activeGym, disabledExercises, readinessScale, settings.timeBudgetMin, backSafeActive]);
+  }, [todaySession, allLib, has, studio, activeGym, disabledExercises, geschont, readinessScale, settings.timeBudgetMin, backSafeActive, phase.due, phase.returning]);
 
   const context = useMemo(
     () =>
       [
-        buildCoachContext({ log, allLib, body, cardio, phase, exerciseNotes, nextSession }),
         lageBlock({ phase, deloadActive, fatigue: fatigueState(log, cardio) }),
+        buildCoachContext({ log, allLib, body, cardio, phase, exerciseNotes, nextSession, geschont, plateaus }),
+        monatscheckKurz(log, allLib, new Date(), phase),
         `ATLAS-Status:\n${trainerContextBlock(trainer)}`,
         backSafeActive
           ? "Heute aktiv: Rückenschonung. Die geplante Einheit ist schon rückenschonend zusammengestellt."
@@ -116,7 +123,7 @@ export default function CoachPage() {
       ]
         .filter(Boolean)
         .join("\n\n"),
-    [log, allLib, body, cardio, exerciseNotes, trainer, nextSession, backSafeActive, phase, deloadActive],
+    [log, allLib, body, cardio, exerciseNotes, trainer, nextSession, backSafeActive, phase, deloadActive, geschont, plateaus],
   );
   const persona = useMemo(
     () => athletePersona(profil, settings.userName),
@@ -134,8 +141,10 @@ export default function CoachPage() {
         exerciseNotes,
         missionReview: mission?.lastReview,
         phase,
+        geschont,
+        plateaus,
       }),
-    [log, cardio, body, allLib, settings, exerciseNotes, mission, phase],
+    [log, cardio, body, allLib, settings, exerciseNotes, mission, phase, geschont, plateaus],
   );
 
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -153,7 +162,7 @@ export default function CoachPage() {
   const laeuft = useRef<AbortController | null>(null);
   useEffect(() => () => laeuft.current?.abort(), []);
   const woche = weekKeyOf(new Date());
-  const lage = [phase.phase, phase.due, phase.returning, phase.strengthDays.join("-"), phase.reason].join("|");
+  const lage = [weekTarget, geschont.join(","), log.length, phase.phase, phase.due, phase.returning, phase.strengthDays.join("-"), phase.reason].join("|");
 
   // Verlauf und Wochen-Rückblick laden — beides überlebt Navigation und synct mit.
   useEffect(() => {

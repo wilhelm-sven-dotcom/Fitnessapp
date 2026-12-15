@@ -1,9 +1,10 @@
 import { cardioAdvice } from "@/lib/cardio-advice";
 import { ENTLASTUNG_PROZENT, type PhaseState } from "@/lib/periodization";
-import { isFilled, oneRm, workSets } from "@/lib/stats";
-import { VOLUME_LANDMARKS, volumeBucket } from "@/lib/training-science";
-import { MUSCLE_LABEL, muscleOf, type MuscleVolume } from "@/lib/volume";
-import { TAG_MS, weekStartMon } from "@/lib/zeit";
+import { erkennePlateaus, type Plateau, type PlateauOptionen } from "@/lib/plateau";
+import { wochenziel } from "@/lib/wochenziel";
+import { VOLUME_LANDMARKS } from "@/lib/training-science";
+import { MUSCLE_LABEL, type MuscleVolume } from "@/lib/volume";
+import { TAG_MS } from "@/lib/zeit";
 import type {
   AppSettings,
   BodyMetric,
@@ -79,42 +80,22 @@ export function examSignal(
   };
 }
 
-/** Per-exercise stall: no estimated-1RM gain over the last 3 sessions. */
+function plateauKarten(plateaus: readonly Plateau[]): CoachCard[] {
+  return plateaus.slice(0, 2).map((p) => ({
+    kind: "plateau",
+    severity: "info",
+    exId: p.exId,
+    title: p.name,
+    body: `${p.grund} ${p.tipp}`,
+  }));
+}
+
 export function plateauSignals(
-  log: LoggedSession[],
-  allLib: Exercise[],
+  log: readonly LoggedSession[],
+  allLib: readonly Exercise[],
+  opts: PlateauOptionen = {},
 ): CoachCard[] {
-  const byId = new Map(allLib.map((e) => [e.id, e]));
-  const hist: Record<string, number[]> = {};
-  log.forEach((s) =>
-    (s.exercises ?? []).forEach((e) => {
-      const ex = byId.get(e.id);
-      if (!ex || !ex.weighted) return;
-      const sets = workSets(e.sets).filter(isFilled);
-      if (!sets.length) return;
-      const best = Math.max(
-        ...sets.map((st) => oneRm(Number(st.weight) || 0, Number(st.reps) || 0)),
-      );
-      (hist[e.id] ??= []).push(best);
-    }),
-  );
-  const cards: CoachCard[] = [];
-  for (const [id, arr] of Object.entries(hist)) {
-    if (arr.length < 4) continue;
-    const recentBest = Math.max(...arr.slice(-3));
-    const priorBest = Math.max(...arr.slice(0, -3));
-    if (recentBest <= priorBest) {
-      const ex = byId.get(id)!;
-      cards.push({
-        kind: "plateau",
-        severity: "info",
-        exId: id,
-        title: `${ex.name} stagniert`,
-        body: "Seit drei Einheiten kein Fortschritt — wechsle das Wdh-Schema oder probier eine Variante.",
-      });
-    }
-  }
-  return cards.slice(0, 2);
+  return plateauKarten(erkennePlateaus(log, allLib, opts));
 }
 
 /**
@@ -155,38 +136,6 @@ export function recompSignal(body: BodyMetric[]): CoachCard | null {
   return null;
 }
 
-/**
- * Stalled lifts whose primary muscle still has room below the productive max →
- * suggest adding a set. Individual variability: when progress stalls, more volume
- * often breaks it. A suggestion (info), never an automatic change.
- */
-export function volumeBumpSignal(
-  plateaus: CoachCard[],
-  allLib: Exercise[],
-  vols: MuscleVolume[],
-): CoachCard | null {
-  if (!plateaus.length) return null;
-  const byId = new Map(allLib.map((e) => [e.id, e]));
-  const volBy = new Map(vols.map((v) => [v.muscle, v.sets]));
-  const muscles = new Set<Muscle>();
-  for (const p of plateaus) {
-    const ex = p.exId ? byId.get(p.exId) : undefined;
-    if (!ex) continue;
-    const m = muscleOf(ex).primary;
-    const b = volumeBucket(volBy.get(m) ?? 0);
-    if (b === "maintain" || b === "optimal") muscles.add(m);
-  }
-  if (!muscles.size) return null;
-  return {
-    kind: "volume-bump",
-    severity: "info",
-    title: "Plateau? Mehr Volumen testen",
-    body: `${[...muscles]
-      .map((m) => MUSCLE_LABEL[m])
-      .join(", ")} stagniert trotz solidem Volumen — häng pro Übung einen Satz dran. Wenn der Fortschritt stockt, reagiert oft mehr Volumen.`,
-  };
-}
-
 const SEV_RANK: Record<CoachSeverity, number> = { urgent: 0, warn: 1, info: 2 };
 
 export function coachCards(opts: {
@@ -200,6 +149,8 @@ export function coachCards(opts: {
   cardio: CardioSession[];
   body: BodyMetric[];
   phase: PhaseState;
+  plateaus?: readonly Plateau[];
+  geschont?: readonly Muscle[];
 }): CoachCard[] {
   const cards: CoachCard[] = [];
 
@@ -244,10 +195,7 @@ export function coachCards(opts: {
   const ex = examSignal(opts.log, opts.settings);
   if (ex) cards.push(ex);
 
-  const plateaus = plateauSignals(opts.log, opts.allLib);
-  cards.push(...plateaus);
-  const bump = volumeBumpSignal(plateaus, opts.allLib, opts.muscleVolumes);
-  if (bump) cards.push(bump);
+  cards.push(...plateauKarten(opts.plateaus ?? erkennePlateaus(opts.log, opts.allLib, { phase: opts.phase })));
 
   opts.muscleVolumes
     .filter((v) => v.status === "over")
@@ -263,18 +211,17 @@ export function coachCards(opts: {
   // Mid/late-week volume gap: muscles still below the minimum effective volume
   // after real training this week. Gated so it never fires on an empty Monday,
   // and only when it's a focused gap (≤ 4 muscles), not a generally light week.
-  const weekStart = weekStartMon();
-  const sessionsThisWeek = opts.log.filter((s) => new Date(s.date) >= weekStart).length;
-  if (sessionsThisWeek >= 2) {
+  const woche = wochenziel(opts.log);
+  if (woche.anzahl >= 2 && woche.anzahl < woche.ziel) {
     const low = opts.muscleVolumes
-      .filter((v) => volumeBucket(v.sets) === "low")
+      .filter((v) => v.status === "under" && !opts.geschont?.includes(v.muscle))
       .sort((a, b) => a.sets - b.sets);
     if (low.length >= 1 && low.length <= 4)
       cards.push({
         kind: "volume-under",
         severity: "info",
-        title: "Muskeln hängen zurück",
-        body: `${low.map((v) => MUSCLE_LABEL[v.muscle]).join(", ")} unter ~${VOLUME_LANDMARKS.mev} Sätzen diese Woche — in die nächste Einheit einbauen, um den Wachstumsbereich (${VOLUME_LANDMARKS.target}–${VOLUME_LANDMARKS.mav}) zu treffen.`,
+        title: "Nächster möglicher Schwerpunkt",
+        body: `Berücksichtige beim nächsten Termin ${low.map((v) => MUSCLE_LABEL[v.muscle]).join(", ")}, wenn du gut erholt bist.`,
       });
   }
 

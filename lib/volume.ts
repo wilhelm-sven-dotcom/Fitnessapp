@@ -1,6 +1,7 @@
 import { isFilled, sessionVolume, workSets } from "@/lib/stats";
 import { VOLUME_LANDMARKS } from "@/lib/training-science";
 import type { Exercise, LoggedSession, Muscle, Pattern } from "@/lib/types";
+import { wochenziel } from "@/lib/wochenziel";
 import { weekStartMon } from "@/lib/zeit";
 
 function volumeInWeek(log: LoggedSession[], start: Date): number {
@@ -73,13 +74,16 @@ const SMALL_MUSCLES: ReadonlySet<Muscle> = new Set([
   "adductors",
 ]);
 
-export function volumeTargetFor(m: Muscle): { min: number; max: number } {
-  return SMALL_MUSCLES.has(m)
+export function volumeTargetFor(m: Muscle, tage = 3): { min: number; max: number } {
+  const basis = SMALL_MUSCLES.has(m)
     ? {
         min: Math.round(VOLUME_LANDMARKS.target * 0.6),
         max: Math.round(VOLUME_LANDMARKS.mav * 0.7),
       }
     : VOLUME_TARGET;
+  // Wenige Termine verkleinern das Wochenziel, ohne dass der Trainer
+  // die Sätze der fehlenden Tage auf eine einzige Einheit konzentriert.
+  return tage >= 3 ? basis : { ...basis, min: Math.round(basis.min * tage / 3) };
 }
 
 export const MUSCLE_ORDER: Muscle[] = [
@@ -117,6 +121,7 @@ export interface MuscleVolume {
   muscle: Muscle;
   sets: number;
   status: VolumeStatus;
+  ziel?: { min: number; max: number };
 }
 
 /** Weekly working sets per muscle (primary 1.0, secondary 0.5), Monday-based. */
@@ -146,12 +151,13 @@ export function weeklyMuscleVolume(
         if (m.secondary) acc[m.secondary] = (acc[m.secondary] ?? 0) + n * 0.5;
       }),
     );
+  const tage = wochenziel(log, ref).ziel;
   return MUSCLE_ORDER.map((muscle) => {
     const sets = Math.round((acc[muscle] ?? 0) * 10) / 10;
-    const t = volumeTargetFor(muscle);
+    const t = volumeTargetFor(muscle, tage);
     const status: VolumeStatus =
       sets < t.min ? "under" : sets > t.max ? "over" : "in";
-    return { muscle, sets, status };
+    return { muscle, sets, status, ziel: t };
   });
 }
 
@@ -164,4 +170,3 @@ export function coverageCount(vols: MuscleVolume[]): { hit: number; total: numbe
 export function underservedMuscles(vols: MuscleVolume[]): MuscleVolume[] {
   return vols.filter((v) => v.status === "under").sort((a, b) => a.sets - b.sets);
 }
-

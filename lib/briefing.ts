@@ -5,7 +5,8 @@ import { fatigueState, type FatigueState } from "@/lib/fatigue";
 import { phaseState, type PhaseState } from "@/lib/periodization";
 import { weeklyPrs, type PrEvent } from "@/lib/records";
 import { sessionVolume } from "@/lib/stats";
-import { WOCHENZIEL } from "@/lib/training-science";
+import { wochenziel } from "@/lib/wochenziel";
+import type { Plateau } from "@/lib/plateau";
 import {
   coverageCount,
   MUSCLE_LABEL,
@@ -13,7 +14,7 @@ import {
   weeklyMuscleVolume,
 } from "@/lib/volume";
 import { TAG_MS, weekStartMon } from "@/lib/zeit";
-import type { BodyMetric, CardioSession, Exercise, LoggedSession } from "@/lib/types";
+import type { BodyMetric, CardioSession, Exercise, LoggedSession, Muscle } from "@/lib/types";
 
 /**
  * Weekly briefing — "deine Woche als Magazin-Ausgabe". Synthesizes the week from
@@ -24,6 +25,7 @@ import type { BodyMetric, CardioSession, Exercise, LoggedSession } from "@/lib/t
 export interface Briefing {
   kw: number;
   weekCount: number;
+  weekTarget: number;
   volT: number;
   volDeltaT: number;
   coverage: { hit: number; total: number };
@@ -42,6 +44,8 @@ export function buildBriefing(opts: {
   allLib: Exercise[];
   settings: { lastDeloadDate?: string };
   phase?: PhaseState;
+  geschont?: readonly Muscle[];
+  plateaus?: readonly Plateau[];
   /** Übungs-Id → Hilfsmittel-Notiz (z. B. „Unterstützungsband"). */
   exerciseNotes?: Record<string, string>;
   /** Review der Vorwochen-Mission (ATLAS) — fließt in Facts + Fallback-Note. */
@@ -66,11 +70,11 @@ export function buildBriefing(opts: {
   const volLastKg = sumVol(monLast, monThis);
   const volT = Math.round(volThisKg / 100) / 10;
   const volDeltaT = Math.round((volThisKg - volLastKg) / 100) / 10;
-  const weekCount = log.filter((s) => new Date(s.date) >= monThis).length;
+  const { anzahl: weekCount, ziel: weekTarget } = wochenziel(log, ref);
 
   const vols = weeklyMuscleVolume(log, allLib, ref);
   const coverage = coverageCount(vols);
-  const under = underservedMuscles(vols).map((v) => MUSCLE_LABEL[v.muscle]);
+  const under = underservedMuscles(vols).filter(v => !opts.geschont?.includes(v.muscle)).map((v) => MUSCLE_LABEL[v.muscle]);
 
   const prs = weeklyPrs(log, ref);
   const fatigue = fatigueState(log, cardio, ref);
@@ -80,13 +84,13 @@ export function buildBriefing(opts: {
   const prPart = prs.length
     ? `${prs.length} ${prs.length === 1 ? "neuer Rekord" : "neue Rekorde"} diese Woche — stark. `
     : "";
-  const volPart = `${weekCount}/${WOCHENZIEL} Einheiten, ${String(volT).replace(".", ",")} t bewegt${
+  const volPart = `${weekCount}/${weekTarget} Krafttage, ${String(volT).replace(".", ",")} t bewegt${
     volDeltaT ? ` (${volDeltaT > 0 ? "+" : ""}${String(volDeltaT).replace(".", ",")} t ggü. Vorwoche)` : ""
   }. `;
   const loadPart = fatigue.enough ? `${fatigue.title}. ` : "";
   const ruhig = phase.due || phase.returning || phase.phase === "entlastung";
   const nextPart = `${phase.due ? phase.reason + " " : ""}${phase.focus}${
-    !ruhig && under.length ? ` Berücksichtige beim nächsten Mal ${under.slice(0, 2).join(" und ")}.` : ""
+    !ruhig && weekCount < weekTarget && under.length ? ` Berücksichtige beim nächsten Mal ${under.slice(0, 2).join(" und ")}.` : ""
   }`;
   const missionPart = opts.missionReview
     ? `Mission zu ${Math.round(opts.missionReview.outcomePct * 100)} % erfüllt. `
@@ -95,9 +99,9 @@ export function buildBriefing(opts: {
 
   // Compact facts for the AI editorial prompt.
   const facts = [
-    buildCoachContext({ log, allLib, body, cardio, phase, exerciseNotes: opts.exerciseNotes, ref }),
+    buildCoachContext({ log, allLib, body, cardio, phase, exerciseNotes: opts.exerciseNotes, ref, geschont: opts.geschont, plateaus: opts.plateaus }),
     "",
-    `Diese Woche: ${weekCount}/${WOCHENZIEL} Einheiten, ${String(volT).replace(".", ",")} t (${
+    `Diese Woche: ${weekCount}/${weekTarget} Krafttage, ${String(volT).replace(".", ",")} t (${
       volDeltaT >= 0 ? "+" : ""
     }${String(volDeltaT).replace(".", ",")} t ggü. Vorwoche), Abdeckung ${coverage.hit}/${coverage.total}.`,
     prs.length
@@ -110,5 +114,5 @@ export function buildBriefing(opts: {
     .filter(Boolean)
     .join("\n");
 
-  return { kw: isoWeek(ref), weekCount, volT, volDeltaT, coverage, prs, fatigue, phase, under, facts, coachNote };
+  return { kw: isoWeek(ref), weekCount, weekTarget, volT, volDeltaT, coverage, prs, fatigue, phase, under, facts, coachNote };
 }

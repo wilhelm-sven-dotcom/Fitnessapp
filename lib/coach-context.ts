@@ -4,14 +4,16 @@ import { ENTLASTUNG_PROZENT, type PhaseState } from "@/lib/periodization";
 import { hoursSince, lastRide, weeklyCardio } from "@/lib/cardio";
 import { intensityLabel, kmLabel, sportLabel } from "@/lib/cardio-sport";
 import { isFilled, oneRm, sessionVolume, workSets } from "@/lib/stats";
-import { VOLUME_LANDMARKS, WOCHENZIEL } from "@/lib/training-science";
+import { wochenziel } from "@/lib/wochenziel";
+import type { Plateau } from "@/lib/plateau";
 import { MUSCLE_LABEL, underservedMuscles, weeklyMuscleVolume } from "@/lib/volume";
-import { weekStartMon } from "@/lib/zeit";
+
 import type {
   BodyMetric,
   CardioSession,
   Exercise,
   LoggedSession,
+  Muscle,
   TrafficLight,
 } from "@/lib/types";
 
@@ -93,26 +95,34 @@ export function buildCoachContext(opts: {
   nextSession?: NextSessionInfo;
   phase?: PhaseState;
   ref?: Date;
+  geschont?: readonly Muscle[];
+  plateaus?: readonly Plateau[];
   /** Übungs-Id → Hilfsmittel-Notiz (z. B. „Unterstützungsband"). */
   exerciseNotes?: Record<string, string>;
 }): string {
   const { log, allLib, body, cardio, nextSession, exerciseNotes } = opts;
+  const woche = wochenziel(log, opts.ref);
+  const lines: string[] = [
+    `Diese Woche: ${woche.anzahl} von ${woche.ziel} Krafttagen. ${woche.grund}`,
+    woche.ziel <= 2
+      ? "Wenn möglich Ganzkörper mit Beinübung, Druck und Zug. Keine ausgefallenen Sätze nachholen."
+      : woche.ziel >= 4
+        ? `Heute bevorzugt ${woche.anzahl % 2 === 0 ? "Oberkörper" : "Unterkörper"}. Erholung und persönliche Schwerpunkte gehen vor.`
+        : "Große Bewegungsmuster ausgewogen verteilen.",
+  ];
+  if (opts.geschont?.length) lines.push(
+    `Heute schonen: ${opts.geschont.map(m => MUSCLE_LABEL[m]).join(", ")}. Auch bei Alternativen und Zubehör auslassen.`,
+  );
+  for (const p of (opts.plateaus ?? []).slice(0, 3)) {
+    if (!opts.geschont?.includes(p.muskel)) lines.push(`Plateau ${p.name}. ${p.grund} ${p.tipp}`);
+  }
   if (!log.length && !cardio.length) {
     return [
+      ...lines,
       "Noch keine Einheiten protokolliert.",
       ...(nextSession?.exercises.length ? nextSessionLines(nextSession) : []),
     ].join("\n");
   }
-
-  const lines: string[] = [];
-
-  // Frequency this week (Monday-based, same as the home rings).
-  const mon = weekStartMon(opts.ref);
-  const weekCount = log.filter((s) => new Date(s.date) >= mon).length;
-  lines.push(
-    `Diese Woche: ${weekCount} von ${WOCHENZIEL} Einheiten. Insgesamt ${log.length} protokolliert.`,
-  );
-
   lines.push("", "Letzte Einheiten:");
   log.slice(-5).forEach((s) => {
     const back = s.backTraffic ? ` · Rücken ${BACK_DE[s.backTraffic]}` : "";
@@ -126,15 +136,15 @@ export function buildCoachContext(opts: {
   const vols = weeklyMuscleVolume(log, allLib, opts.ref);
   lines.push(
     "",
-    `Wochenvolumen je Muskel (Arbeitssätze; Wachstumsziel ${VOLUME_LANDMARKS.target}–${VOLUME_LANDMARKS.mav}):`,
+    "Arbeitssätze je Muskel und individuelle Wochenorientierung:",
   );
   lines.push(
     vols
-      .map((v) => `${MUSCLE_LABEL[v.muscle]} ${v.sets} (${STATUS_DE[v.status]})`)
+      .map((v) => `${MUSCLE_LABEL[v.muscle]} ${v.sets}/${v.ziel?.min} (${STATUS_DE[v.status]})`)
       .join(", "),
   );
-  const under = underservedMuscles(vols);
-  if (under.length && !(opts.phase?.due || opts.phase?.returning || opts.phase?.phase === "entlastung"))
+  const under = underservedMuscles(vols).filter(v => !opts.geschont?.includes(v.muscle));
+  if (under.length && woche.anzahl < woche.ziel && !(opts.phase?.due || opts.phase?.returning || opts.phase?.phase === "entlastung"))
     lines.push(
       `Unter Ziel, beim Planen bevorzugen: ${under.map((v) => MUSCLE_LABEL[v.muscle]).join(", ")}.`,
     );

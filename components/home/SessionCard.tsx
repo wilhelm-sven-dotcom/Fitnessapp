@@ -15,7 +15,6 @@ import {
   itemExercise,
   prefillFor,
   prescForItem,
-  startScale,
   type ActiveSessionState,
 } from "@/lib/active-session";
 import { effectiveProfile } from "@/lib/athlete";
@@ -77,6 +76,7 @@ export function SessionCard({
   atlasFehler,
   locked,
   spareSlot,
+  supersatzSlot,
 }: {
   ref?: Ref<() => void>;
   session: DailySession;
@@ -92,6 +92,7 @@ export function SessionCard({
   locked?: boolean;
   /** Slot für den „Rücken schonen"-Schalter der Startseite. */
   spareSlot?: React.ReactNode;
+  supersatzSlot?: React.ReactNode;
 }) {
   const {
     equip,
@@ -105,7 +106,7 @@ export function SessionCard({
     hantelStep,
     has,
     disabledExercises,
-    todayReadiness,
+    readinessScale,
   } = useTraining();
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
 
@@ -120,7 +121,7 @@ export function SessionCard({
       weightStep,
       hantelStep,
       variant: session.variant,
-      scale: startScale(settings, todayReadiness),
+      scale: readinessScale,
       profile: effectiveProfile(settings, body),
     };
     return session.items.flatMap((it) => {
@@ -179,7 +180,7 @@ export function SessionCard({
     weightStep,
     hantelStep,
     daysAgo,
-    todayReadiness,
+    readinessScale,
     entries,
   ]);
 
@@ -236,6 +237,7 @@ export function SessionCard({
             <BookOpen size={16} aria-hidden /> Übung antippen für die Anleitung
           </p>
         </div>
+        {supersatzSlot}
         <ol>
           {zeilen.map((z, i) => {
             const m = muscleOf(z.ex);
@@ -277,6 +279,11 @@ export function SessionCard({
                   <span className="min-w-0 flex-1">
                     <span className="sr-only">Anleitung für </span>
                     <span className="block break-words font-display text-base font-extrabold leading-tight text-fg">
+                      {session.supersatz?.includes(z.it.id) && (
+                        <span className="mr-1.5 inline-block rounded-kachel bg-sonne px-1.5 py-0.5 align-middle text-xs font-bold text-sonne-auf">
+                          {session.supersatz[0] === z.it.id ? "A" : "B"}
+                        </span>
+                      )}
                       {z.ex.name}
                     </span>
                     <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm leading-tight tabular-nums text-muted">

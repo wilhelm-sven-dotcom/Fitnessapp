@@ -27,7 +27,7 @@ function naechstesTeile(n: NextSetPreview): { was: string; werte: string } {
     return { was: n.exName, werte: `${n.minLow}–${n.minHigh} Min` };
   const werte = fmtSatz(n.weight, n.reps, n.timed);
   if (n.gleich) return { was: `Satz ${n.setNo}`, werte };
-  return { was: n.setNo > 1 ? `${n.exName} · Satz ${n.setNo}` : n.exName, werte };
+  return { was: n.wechsel || n.setNo > 1 ? `${n.exName} · Satz ${n.setNo}` : n.exName, werte };
 }
 
 /**
@@ -74,6 +74,7 @@ export function RestPanel({
   const over = left <= 0;
   const anteil = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0;
   const teile = next ? naechstesTeile(next) : null;
+  const wechsel = next?.kind === "satz" && next.wechsel;
   // Für Screenreader: einmal beim Start, einmal beim Ende — nicht jede Sekunde.
   const ansage = teile
     ? `${over ? "Pause vorbei." : `Pause ${fmtClock(total)}.`} Als Nächstes: ${teile.was}${teile.werte ? `, ${teile.werte}` : ""}.`
@@ -127,8 +128,10 @@ export function RestPanel({
 
         {teile && (
           <div className="mt-3 flex min-h-11 items-center gap-3 rounded-inner border-dick border-dashed border-rand px-3 py-2">
-            <span className="shrink-0 text-sm text-muted">Als Nächstes</span>
-            <span className="min-w-0 flex-1 truncate text-right text-base font-semibold text-fg">
+            {!wechsel && <span className="shrink-0 text-sm text-muted">Als Nächstes</span>}
+            <span className={cn("min-w-0 flex-1 text-base font-semibold text-fg",
+              wechsel ? "hyphens-auto leading-snug" : "truncate text-right")}>
+              {wechsel && <span className="block text-3xs font-bold text-muted">Supersatz · Als Nächstes</span>}
               {teile.was}
             </span>
             {teile.werte && (
@@ -162,7 +165,7 @@ export function RestPanel({
                 : "bg-surface-1 text-fg",
             )}
           >
-            Pause beenden
+            {wechsel ? "Wechseln" : "Pause beenden"}
           </Pressable>
         </div>
 

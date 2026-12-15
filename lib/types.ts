@@ -247,6 +247,8 @@ export interface AppSettings {
   autoregOn: boolean;
   /** ISO date of the last accepted deload week. */
   lastDeloadDate?: string;
+  /** Nur die Entscheidung für diesen lokalen Tag. Die Schätzung entsteht immer neu. */
+  erholungHeute?: { tag: string; wahl: Partial<Record<Muscle, "schonen" | "bereit">> };
   /** ISO date of the last completed ATLAS test week („Die Prüfung"). */
   lastExamDate?: string;
   /** Speak rest-timer countdown and PR cues aloud (Gym-Modus, hands-free). */

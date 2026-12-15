@@ -32,7 +32,7 @@ export interface RadarAxis {
 
 export function radarAxes(vols: MuscleVolume[]): RadarAxis[] {
   return vols.map((v) => {
-    const target = volumeTargetFor(v.muscle);
+    const target = v.ziel ?? volumeTargetFor(v.muscle);
     const frac = target.max > 0 ? v.sets / target.max : 0;
     return {
       muscle: v.muscle,

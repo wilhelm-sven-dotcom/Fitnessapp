@@ -8,7 +8,8 @@ import { pauseStufe, presc, warmupSets, type PauseStufe } from "@/lib/progressio
 import { NEUTRAL_SCALE, band, saetzeNachTagesform, scaleFor, type ReadinessScale } from "@/lib/readiness";
 import { startWeight } from "@/lib/start-weight";
 import { passeZeitAn, resolveDailySession, type DailySession, type PlannedExercise } from "@/lib/session-model";
-import { estimateSessionMin } from "@/lib/session-time";
+import { estimateSessionMin, restSecFor } from "@/lib/session-time";
+import { aktiverSupersatz, ordneSupersatz, SUPERSATZ_BUDGET_MIN, WECHSEL_SEK } from "@/lib/supersaetze";
 import { KEYS, storage } from "@/lib/storage";
 import type {
   AppSettings,
@@ -36,6 +37,8 @@ export interface ActiveSessionState {
   readiness?: Readiness;
   /** Beim Start eingefrorene Rücken-Schonung. */
   backSafe: boolean;
+  /** Das Aufwärmen des Paars wurde gemeinsam bestätigt. */
+  supersatzBereit?: boolean;
   backTraffic?: TrafficLight | null;
   note?: string;
   /** Laufende Satzpause — gehört zum Live-Stand, damit sie ein Neuladen
@@ -62,7 +65,7 @@ export interface RestState {
  *  mehr an. */
 const REST_STALE_MS = 5 * 60 * 1000;
 
-function gueltigePause(r: unknown): RestState | undefined {
+function gueltigePause(r: unknown, paar?: DailySession["supersatz"]): RestState | undefined {
   if (!r || typeof r !== "object") return undefined;
   const x = r as Partial<RestState>;
   if (
@@ -72,7 +75,9 @@ function gueltigePause(r: unknown): RestState | undefined {
     !Number.isFinite(x.total)
   )
     return undefined;
-  if (Date.now() - (x.endsAt as number) > REST_STALE_MS) return undefined;
+  // Im Supersatz wartet nach Ablauf der Wechsel zur Partnerübung. Auch bei
+  // längerer Bildschirmsperre bleibt er bis zur Bestätigung erreichbar.
+  if (Date.now() - (x.endsAt as number) > REST_STALE_MS && !(Array.isArray(paar) && paar.includes(x.itemId))) return undefined;
   return { itemId: x.itemId, setIdx: x.setIdx as number, endsAt: x.endsAt as number, total: x.total as number };
 }
 
@@ -117,7 +122,7 @@ async function leseAktiv(): Promise<{ state: ActiveSessionState; alt: boolean } 
     return null;
   }
   const { rest: gespeichertePause, ...ohnePause } = raw;
-  const rest = alt ? undefined : gueltigePause(gespeichertePause);
+  const rest = alt ? undefined : gueltigePause(gespeichertePause, raw.session.supersatz);
   return {
     alt,
     state: {
@@ -218,16 +223,20 @@ export function planZumStart(
   scale: ReadinessScale,
   budgetMin: number,
   backSafe: boolean,
+  supersatzErlaubt = true,
 ): DailySession {
-  basis = eindeutigerPlan(basis);
+  const erlaubt = supersatzErlaubt && budgetMin > 0 && budgetMin <= SUPERSATZ_BUDGET_MIN &&
+    !backSafe && !scale.cap && scale.loadMult >= 1;
+  basis = ordneSupersatz(eindeutigerPlan(basis), allLib, erlaubt);
   const session = applySetDelta(basis, allLib, scale);
   if (scale.setDelta <= 0 || basis.edited || basis.variant === "reset" || basis.variant === "exam")
     return session;
   const vorher = estimateSessionMin(resolveDailySession(basis, allLib, has));
-  return passeZeitAn(session, allLib, has, Math.max(budgetMin, vorher), {
+  const angepasst = passeZeitAn(session, allLib, has, Math.max(budgetMin, vorher), {
     protectCore: backSafe,
     nurKuerzen: true,
   });
+  return ordneSupersatz(angepasst, allLib, erlaubt);
 }
 
 interface Gewichtsstufen {
@@ -429,14 +438,67 @@ export function workSetNo(sets: SetEntry[], idx: number): number {
   return sets.slice(0, idx + 1).filter((s) => !s.warmup).length;
 }
 
+type Stand = Pick<ActiveSessionState, "session" | "entries">;
+
+/** Reihenfolge A1 – B1 – A2 – B2. Sobald nur noch eine Seite offen ist,
+ *  gelten wieder die normalen Satzpausen und die normale Navigation. */
+export function partnerIndex(st: Stand, itemId: string, byId: Map<string, Exercise>): number | null {
+  const paar = aktiverSupersatz(st.session, byId);
+  if (!paar?.includes(itemId)) return null;
+  const partner = paar[0] === itemId ? paar[1] : paar[0];
+  if (firstOpenWorkSet(st.entries[partner]) === -1) return null;
+  return st.session.items.findIndex(it => it.id === partner);
+}
+
+export function satzpauseSek(
+  st: Stand,
+  itemId: string,
+  ex: Exercise,
+  byId: Map<string, Exercise>,
+): number {
+  return st.session.supersatz?.[0] === itemId && partnerIndex(st, itemId, byId) != null
+    ? WECHSEL_SEK
+    : restSecFor(ex);
+}
+
+/** Erst nach der Bewertung wechseln. Ein manueller Sprung hat Vorrang. */
+export function nachPause(st: ActiveSessionState, byId: Map<string, Exercise>): ActiveSessionState {
+  const id = st.session.items[st.currentIndex]?.id;
+  const set = st.rest && st.entries[id]?.[st.rest.setIdx];
+  const partner = id && st.rest?.itemId === id && set && filledSet(set)
+    ? partnerIndex(st, id, byId)
+    : null;
+  return { ...st, rest: undefined, currentIndex: partner ?? st.currentIndex };
+}
+
+/** Bei Abbruch während der Wechselzeit oder einem Satz am Limit die
+ *  reguläre Pause anbieten. Die bereits verstrichene Zeit zählt mit. */
+export function vollePause(st: ActiveSessionState, byId: Map<string, Exercise>): ActiveSessionState {
+  const { rest } = st;
+  if (!rest || st.session.supersatz?.[0] !== rest.itemId) return st;
+  const item = st.session.items.find(it => it.id === rest.itemId);
+  const ex = item && byId.get(item.exerciseId);
+  if (!ex) return st;
+  const extra = restSecFor(ex) - rest.total;
+  if (extra <= 0) return st;
+  return { ...st, rest: { ...rest, total: rest.total + extra, endsAt: rest.endsAt + extra * 1000 } };
+}
+
 /** Nächstes noch offenes Item nach `from` (zyklisch, `from` selbst zuletzt) —
  *  wohin „Weiter“ springt; null, wenn alles erledigt ist. */
 export function nextOpenItemIndex(
-  st: Pick<ActiveSessionState, "session" | "entries">,
+  st: Pick<ActiveSessionState, "session" | "entries" | "rest">,
   from: number,
   byId: Map<string, Exercise>,
 ): number | null {
   const its = st.session.items;
+  const id = its[from]?.id;
+  // Während einer Pause geht es zum Partner. Wer vor einem Satz freiwillig
+  // weiterblättert, kann auch hinter B zu den übrigen Übungen springen.
+  if (id && (st.rest?.itemId === id || firstOpenWorkSet(st.entries[id]) < 0)) {
+    const partner = partnerIndex(st, id, byId);
+    if (partner != null) return partner;
+  }
   for (let off = 1; off <= its.length; off++) {
     const i = (from + off) % its.length;
     const ex = byId.get(its[i].exerciseId);
@@ -481,6 +543,8 @@ export type NextSetPreview =
       kind: "satz";
       /** Gleiche Übung wie der eben eingetragene Satz? */
       gleich: boolean;
+      /** Nach der Pause direkt zum anderen Teil des Supersatzes. */
+      wechsel?: boolean;
       exName: string;
       setNo: number;
       /** Gewicht als Eingabe-String („22.5“), leer ohne Gewicht. */
@@ -526,6 +590,11 @@ export function nextSetPreview(
       timed: ex.unit === "Sek",
     };
   };
+  const partner = partnerIndex(st, itemId, byId);
+  if (partner != null) {
+    const ziel = preview(partner, false);
+    if (ziel?.kind === "satz") return { ...ziel, wechsel: true };
+  }
   const same = preview(from, true);
   if (same) return same;
   const n = nextOpenItemIndex(st, from, byId);

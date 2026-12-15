@@ -1,4 +1,8 @@
 import { bewegungKey, eineJeBewegung } from "@/lib/varianten";
+import { schontMuskeln } from "@/lib/erholung";
+import { wochenziel } from "@/lib/wochenziel";
+import { SUPERSATZ_BUDGET_MIN } from "@/lib/supersaetze";
+import type { Plateau } from "@/lib/plateau";
 import { muskelBedarf } from "@/lib/session-fallback";
 import { atlasKopf, fehlerAus, geraeteDatum } from "@/lib/atlas/client";
 import type { AtlasFehlerArt } from "@/lib/atlas/fehler";
@@ -70,6 +74,8 @@ export interface AtlasSessionRequest {
   equip?: readonly EquipKey[];
   ortId?: string;
   fokusMuskeln?: Muscle[];
+  geschont?: Muscle[];
+  plateaus?: readonly Plateau[];
   readinessLine?: string;
   /** Vom Nutzer deaktivierte Übungs-Ids — landen nicht im ATLAS-Pool. */
   disabled?: string[];
@@ -137,7 +143,7 @@ export async function requestAtlasSession(
     if (new Set(avail.map((e) => bewegungKey(e.id))).size < ATLAS_MIN_UEBUNGEN) return { fehler: "wenig" };
     // Dieselben ausgeschlossenen Übungen wie im Basisplan. Bei zu kleiner
     // Auswahl bleibt der lokale Plan, statt die Schonung aufzuheben.
-    avail = eineJeBewegung(avail.filter((e) => passtZurSchonung(e, req)), {
+    avail = eineJeBewegung(avail.filter((e) => passtZurSchonung(e, req) && schontMuskeln(e, req.geschont)), {
       log: req.log, ort: req.ort?.name, ortId: req.ortId, equip: req.equip, wish: req.wish,
     });
     if (avail.length < ATLAS_MIN_UEBUNGEN) return { fehler: "schonung" };
@@ -147,6 +153,10 @@ export async function requestAtlasSession(
       bedarf.get(m)?.fokus && avail.some((e) => muscleOf(e).primary === m)
     ) ?? [];
     const contextParts = [
+      lageBlock({ phase: req.phase, deloadActive: req.deloadActive, fatigue: fatigueState(req.log, req.cardio) }),
+      req.budgetMin <= SUPERSATZ_BUDGET_MIN && !req.backSafe && !req.phase?.due && !req.deloadActive && !req.phase?.returning
+        ? "Bei wenig Zeit bevorzugt ein Paar gegenüberliegender Muskelgruppen wie Brustpresse und Rudern mit mindestens 2 Sätzen ab 8 Wiederholungen einplanen. Den Wechsel aktiviert der Nutzer freiwillig."
+        : "",
       req.has(STUDIO_HANTELN)
         ? "Trainiere an den ausgewählten Life-Fitness-Maschinen. Ergänze passende Kurz- oder Langhantelübungen, wenn Erholung, Trainingsziel und Zeit es erlauben. Vermeide doppelte Bewegungen."
         : "",
@@ -162,13 +172,10 @@ export async function requestAtlasSession(
         cardio: req.cardio,
         exerciseNotes: req.exerciseNotes,
         phase: req.phase,
+        geschont: req.geschont,
+        plateaus: req.plateaus,
       }),
       recentUseBlock(req.log, req.allLib),
-      lageBlock({
-        phase: req.phase,
-        deloadActive: req.deloadActive,
-        fatigue: fatigueState(req.log, req.cardio),
-      }),
       req.readinessLine ?? "",
       req.backSafe
         ? "Rückenschonung aktiv: Belastete Kniebeugen und Hüftbeugen stehen heute nicht zur Wahl, der Rumpf arbeitet stabilisierend."
@@ -228,6 +235,8 @@ export async function requestAtlasSession(
         items: data.session.items,
         source: "atlas",
         fokusMuskeln: req.fokusMuskeln,
+        geschont: req.geschont,
+        wochenziel: wochenziel(req.log).ziel,
         wish: req.wish || undefined,
         variant: req.variant ?? "normal",
         createdAt: now.toISOString(),

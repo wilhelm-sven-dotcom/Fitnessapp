@@ -29,7 +29,7 @@ export function MuscleVolumeBars({ data }: { data: MuscleVolume[] }) {
       </div>
       <div className="space-y-2.5">
         {data.map((m) => {
-          const target = volumeTargetFor(m.muscle);
+          const target = m.ziel ?? volumeTargetFor(m.muscle);
           const scaleMax = target.max * 1.2;
           const pct = Math.min(100, (m.sets / scaleMax) * 100);
           return (
@@ -50,7 +50,7 @@ export function MuscleVolumeBars({ data }: { data: MuscleVolume[] }) {
                 />
               </div>
               <span className="w-12 shrink-0 text-right text-sm tabular-nums text-muted">
-                {fmt(m.sets)}/{target.max}
+                {fmt(m.sets)}/{target.min}
               </span>
             </div>
           );

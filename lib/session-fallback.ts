@@ -1,3 +1,8 @@
+import { BEINE, schontMuskeln } from "@/lib/erholung";
+import { trainingsbereich } from "@/lib/tagesplan";
+import { wochenziel } from "@/lib/wochenziel";
+import { istGegenspieler, SUPERSATZ_BUDGET_MIN } from "@/lib/supersaetze";
+import type { Plateau } from "@/lib/plateau";
 import { eineJeBewegung } from "@/lib/varianten";
 import { NUR_LIFE_FITNESS, STUDIO_HANTELN, passtZurSchonung, reqOk } from "@/lib/progression";
 import { istHantelUebung } from "@/lib/exercises";
@@ -41,6 +46,9 @@ export interface FallbackOpts {
   equip?: readonly EquipKey[];
   wish?: string;
   fokusMuskeln?: Muscle[];
+  geschont?: Muscle[];
+  plateaus?: readonly Plateau[];
+  ruhig?: boolean;
   backSafe?: boolean;
   injuries?: InjuryArea[];
   variant?: SessionVariant;
@@ -112,9 +120,10 @@ function daysSinceMuscle(
  *  letzten 48 Stunden. Das gilt über alle Übungen und Orte hinweg. */
 export function muskelBedarf(log: LoggedSession[], allLib: Exercise[], fokusMuskeln: Muscle[] = []) {
   const weekSets = weekMuscleSets(log, allLib);
+  const { ziel } = wochenziel(log);
   const since = daysSinceMuscle(log, allLib);
   return new Map(MUSCLE_ORDER.map((m) => {
-    const deficit = Math.max(0, volumeTargetFor(m).min - (weekSets.get(m) ?? 0));
+    const deficit = Math.max(0, volumeTargetFor(m, ziel).min - (weekSets.get(m) ?? 0));
     const days = since.get(m);
     const frisch = days == null || days >= 2;
     const fokus = frisch && deficit > 0 && fokusMuskeln.includes(m);
@@ -149,8 +158,10 @@ const EXAM_PATTERNS: Pattern[] = ["squat", "hinge", "hpush", "vpull"];
 export function generateFallbackSession(opts: FallbackOpts): DailySession {
   const variant = opts.variant === "reset" && opts.has(NUR_LIFE_FITNESS) ? "normal" : opts.variant ?? "normal";
   const lastUsed = lastUsedMap(opts.log);
+  const woche = wochenziel(opts.log);
+  const geschont = opts.geschont ?? [];
   const pool = eineJeBewegung(opts.allLib.filter((e) =>
-    e.pattern !== "cardio" && !opts.disabled?.includes(e.id) && reqOk(e, opts.has) && passtZurSchonung(e, opts)
+    e.pattern !== "cardio" && !opts.disabled?.includes(e.id) && schontMuskeln(e, geschont) && reqOk(e, opts.has) && passtZurSchonung(e, opts)
   ), opts);
   const prioritaet = new Set<string>();
   const ergaenzungen: Exercise[] = [];
@@ -161,6 +172,7 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
   let focus = "Ganzkörper";
   let briefing = "";
   const picked: Exercise[] = [];
+  const grundgeruest: Exercise[] = [];
   const whyById = new Map<string, string>();
   let reihenfolge: Muscle[] = [];
 
@@ -173,7 +185,7 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
     const ids = [...RESET_IDS.slice(0, 2), ...(pull ? [pull] : []), ...RESET_IDS.slice(2)];
     for (const id of ids) {
       const ex = byId.get(id);
-      if (ex) picked.push(ex);
+      if (ex && schontMuskeln(ex, geschont)) picked.push(ex);
     }
   } else if (variant === "exam") {
     name = "Die Prüfung";
@@ -195,6 +207,20 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
     const need = muskelBedarf(opts.log, opts.allLib, opts.fokusMuskeln);
     const muskel = (e: Exercise) => muscleOf(e).primary;
     const bedarf = (e: Exercise) => need.get(muskel(e))!;
+    // Bei vier oder mehr Terminen Schwerpunkte aufteilen, sofern beide
+    // Regionen genügend Auswahl bieten. Manuelle Fokuswünsche gehen vor.
+    const unten = (e: Exercise) => BEINE.includes(muskel(e));
+    const unterkoerper = pool.filter(unten);
+    const oberkoerper = pool.filter(e => !unten(e) && e.pattern !== "core");
+    const verteilt = woche.ziel >= 4 && !opts.ruhig && !(opts.fokusMuskeln?.length) &&
+      unterkoerper.length >= 3 && oberkoerper.length >= 3;
+    const schwerpunkte = verteilt
+      ? pool.filter(e => e.pattern === "core" || unten(e) === (woche.anzahl % 2 === 1))
+      : pool;
+    const kurz = opts.budgetMin <= SUPERSATZ_BUDGET_MIN && !opts.backSafe && !opts.ruhig;
+    const passtAlsPaar = (e: Exercise) => kurz && e.repLow >= 8 &&
+      picked.some(p => p.repLow >= 8 && istGegenspieler(p, e));
+    const plateau = new Map((opts.plateaus ?? []).map(p => [p.exId, p]));
     const eingeplant = new Set<Muscle>();
     const muster = new Set<Pattern>();
     // Bei gleichem Bedarf im Studio mit einer Maschine beginnen und Hanteln
@@ -206,6 +232,8 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
     // Maßgeblich ist der tatsächliche Hauptmuskel. So verwechselt die
     // Planung z. B. Adduktion und Beinbeuger im selben Muster nicht.
     const nachBedarf = (a: Exercise, b: Exercise) =>
+      Number(bedarf(b).fokus) - Number(bedarf(a).fokus) ||
+      Number(passtAlsPaar(b)) - Number(passtAlsPaar(a)) ||
       bedarf(b).score - bedarf(a).score ||
       Number(muster.has(a.pattern)) - Number(muster.has(b.pattern)) ||
       Number(istGrunduebung(b)) - Number(istGrunduebung(a)) ||
@@ -219,14 +247,22 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
       if (istHantelUebung(ex)) hanteln++;
       picked.push(ex);
     };
-    const hauptuebung = (...patterns: Pattern[]) =>
-      nimm(pool.filter((e) => patterns.includes(e.pattern)).sort(nachBedarf)[0]);
-    hauptuebung("squat", "lunge", "hinge");
-    hauptuebung("hpush", "vpush");
-    hauptuebung("hpull", "vpull");
-    const grundgeruest = [...picked];
+    // Der sitzende Rückenstrecker teilt das Hüftmuster mit Beinübungen,
+    // kann sie aber nicht ersetzen, etwa bei einem kurzen Ganzkörperplan.
+    const hauptuebung = (beine: boolean, ...patterns: Pattern[]) =>
+      nimm(schwerpunkte.filter((e) => unten(e) === beine && patterns.includes(e.pattern)).sort(nachBedarf)[0]);
+    hauptuebung(true, "squat", "lunge", "hinge");
+    hauptuebung(false, "hpush", "vpush");
+    hauptuebung(false, "hpull", "vpull");
+    grundgeruest.push(...picked);
+    // Ein bis zwei Termine: alle großen Bereiche erreichen, dann die
+    // Gegenbewegung für die Beine berücksichtigen, bevor Zubehör folgt.
+    if (woche.ziel <= 2 && !opts.fokusMuskeln?.length && picked.some(unten)) {
+      const gegenspieler = muskel(picked.find(unten)!) === "quads" ? "hamstrings" : "quads";
+      nimm(schwerpunkte.filter(e => muskel(e) === gegenspieler).sort(nachBedarf)[0]);
+    }
     while (picked.length < 5) {
-      const ex = pool.filter((e) => e.pattern !== "core" && !eingeplant.has(muskel(e))).sort(nachBedarf)[0];
+      const ex = schwerpunkte.filter((e) => e.pattern !== "core" && !eingeplant.has(muskel(e))).sort(nachBedarf)[0];
       if (!ex) break;
       nimm(ex);
     }
@@ -242,7 +278,7 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
 
     // Bei viel Zeit zuerst weitere Muskelgruppen berücksichtigen. Keine
     // Extras für gerade trainierte oder bereits ausreichend versorgte Muskeln.
-    const reste = pool.filter((e) => !picked.includes(e) && bedarf(e).score > 0 && bedarf(e).deficit > 0)
+    const reste = schwerpunkte.filter((e) => !picked.includes(e) && bedarf(e).score > 0 && bedarf(e).deficit > 0)
       .sort(nachBedarf);
     for (const e of reste) {
       if (eingeplant.has(muskel(e))) continue;
@@ -253,19 +289,22 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
       if (ergaenzungen.some((x) => muskel(x) === muskel(e))) continue;
       ergaenzungen.push(e);
     }
-    for (const e of [...picked, ...ergaenzungen]) whyById.set(e.id, whyLine(e, bedarf(e)));
+    for (const e of [...picked, ...ergaenzungen]) {
+      const p = plateau.get(e.id);
+      whyById.set(e.id, p ? p.tipp : whyLine(e, bedarf(e)));
+    }
     reihenfolge = [...MUSCLE_ORDER].sort((a, b) => need.get(b)!.score - need.get(a)!.score);
   }
 
   // Zeitbudget anwenden — dieselbe Engine wie bisher.
   const slots: ResolvedSlot[] = picked.map((ex, i) => ({
-    ex: { ...ex },
+    ex: opts.ruhig ? { ...ex, sets: Math.min(3, ex.sets) } : { ...ex },
     slotKey: `today:i${i + 1}`,
     pool: pool.filter((e) => e.pattern === ex.pattern),
   }));
   const fitted =
     variant === "normal"
-      ? fitToBudget(slots, opts.budgetMin, { protectCore: opts.backSafe, prioritaet, ergaenzungen }).list
+      ? fitToBudget(slots, opts.budgetMin, { protectCore: opts.backSafe, prioritaet, ergaenzungen, nurKuerzen: opts.ruhig }).list
       : slots;
 
   // Nur Schwerpunkte nennen, die nach Geräte- und Zeitfilter noch vorkommen.
@@ -273,8 +312,16 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
     const muskeln = new Set(fitted.map(({ ex }) => muscleOf(ex).primary));
     const top = reihenfolge.filter((m) => muskeln.has(m)).slice(0, 2).map((m) => MUSCLE_LABEL[m]);
     focus = top.join(" & ") || "Training";
-    name = muskeln.size > 2 ? `Ganzkörper · ${focus}` : focus;
+    name = muskeln.size > 1 ? `${trainingsbereich(muskeln)} · ${focus}` : focus;
     briefing = top.length ? `Heute liegt der Schwerpunkt auf ${top.join(" und ")}.` : "";
+    if (top.length && woche.ziel <= 2 && grundgeruest.length === 3 &&
+        grundgeruest.every(e => fitted.some(s => s.ex.id === e.id))) {
+      briefing += woche.ziel === 1
+        ? " An deinem Krafttag kombinierst du Beine, Drücken und Ziehen."
+        : " Bei zwei Krafttagen verteilen wir die großen Muskelgruppen auf beide Termine.";
+    } else if (top.length && woche.ziel >= 4 && trainingsbereich(muskeln) !== "Ganzkörper") {
+      briefing += " Bei deinem Rhythmus wechseln die Schwerpunkte von Training zu Training.";
+    }
     if (opts.backSafe && top.length) briefing += " Achte auf eine schmerzfreie Bewegung.";
   }
 
@@ -306,6 +353,8 @@ export function generateFallbackSession(opts: FallbackOpts): DailySession {
     items,
     source: "fallback",
     fokusMuskeln: opts.fokusMuskeln,
+    geschont,
+    wochenziel: woche.ziel,
     variant,
     createdAt: new Date().toISOString(),
     schemaVersion: 1,

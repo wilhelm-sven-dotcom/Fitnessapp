@@ -20,6 +20,23 @@ ausschaltet, kann wieder zwischen den gespeicherten Orten wählen.
 Unter dem Plan steht die Wochenübersicht.
 Zeit, „Vorschau“ und „Los geht’s“ bleiben unten erreichbar.
 
+**Persönlicher Trainingsplan** — Die wichtigsten Funktionen arbeiten auch offline.
+
+- Unter **Heute → Muskelerholung** kannst du für den Tag einzelne Muskeln oder
+  ganze Bereiche schonen und wieder freigeben. Die Automatik schätzt die Belastung
+  aus den letzten 72 Stunden anhand von Arbeitssätzen, Reserve, Mitbeanspruchung
+  und intensivem Ausdauertraining. Die Auswahl gilt vor dem Start.
+- Bei höchstens 30 Minuten bietet die App ein geeignetes Übungspaar als
+  **Supersatz** an. Nach Übung A bleiben 30 Sekunden zum Wechsel, nach B
+  folgt die reguläre Pause. „Getrennt weiter“ löst das Paar wieder auf.
+  Siehe [Zhang et al. (2025)](https://pubmed.ncbi.nlm.nih.gov/39903375/).
+- Der Plateauhinweis vergleicht mindestens vier Trainingstage über mindestens
+  zwei Wochen am selben Ort bei gleicher Last, Satzzahl und Hilfsmittelnotiz.
+  Er berücksichtigt Wiederholungen, Reserve und Erholung. Bei unklarer
+  Tagesform oder fehlender Reserve empfiehlt er keine blinde Steigerung.
+- **Fortschritt → Monatscheck** zeigt den laufenden Monat und frühere Monate
+  mit Training. Erst ab drei vergleichbaren Tagen wird ein Trend bewertet.
+
 **Übungen vorab ansehen** — „Vorschau“ öffnet die erste Übung. Tippe auf
 eine Zeile, um direkt zu dieser Übung zu springen. „Zurück“ und „Weiter“
 blättern durch den Plan, ohne eine Einheit zu starten. Die Anleitung zeigt
@@ -204,6 +221,7 @@ npm run build    # Produktions-Build
 npm test         # Unit-Tests der Trainingslogik (tests/, node:test über tsx)
 npm run smoke    # End-to-End-Smoke gegen den Build (ohne API-Key = Fallback-Pfade)
 npm run pruefe:training   # misst im Fokus-Modus, was Strings nicht hergeben
+npm run pruefe:trainer    # Wochenziel, Erholung, Plateau, Supersatz und Monatscheck
 npm run pruefe:zeit       # zählt ATLAS-Anfragen beim Umstellen der Trainingszeit
 npm run pruefe:ort        # Ortswahl Zuhause/Studio: Frage, Umschalten, Geräte
 npm run pruefe:offline    # ohne Netz: Seiten, Training, Neuladen, Update wartet im Training
@@ -211,7 +229,7 @@ npm run pruefe:daten      # Speichern, liegengebliebene Einheit, Löschen, Expor
 npm run pruefe:atlas      # ATLAS-Routen gegen eine nachgestellte Schnittstelle (kein Schlüssel nötig)
 npm run pruefe:bedienung  # jedes Bedienelement benannt und mindestens 44 px, Meldungen, Offline, Gewichtsstufe je Ort
 npm run tempo             # Rechenzeit mit 150 Einheiten im Verlauf, mit Grenzen
-npm run pruefe            # alle Prüfungen nacheinander (Port 3199, dazu 3198 und 3197)
+npm run pruefe            # alle Prüfungen nacheinander (Ports 3199, 3198, 3197 und 3272)
 npm run fotos -- --klein  # Bildschirmfotos nach .fotos/, mit --klein auch 375 × 667
 npm run messen            # wo Start-, Satz- und ATLAS-Eingabe liegen (JSON)
 npm run kontrast          # WCAG-Kontrast der Farb-Tokens, hell und dunkel
@@ -271,11 +289,20 @@ Foto-Bucket — stehen zum Kopieren in **[`supabase/SETUP.md`](supabase/SETUP.md
 
 Regeln, die mehrere Bildschirme teilen, stehen je an einer Stelle:
 Wochenanfang (Montag) und Tag/Woche in Millisekunden in `lib/zeit.ts`, das
-Wochenziel von drei Einheiten in `lib/training-science.ts`, die
+persönliche Wochenziel in `lib/wochenziel.ts`, die
 Entlastungswoche (sieben Tage, 60 % Last, ein Satz weniger) in
 `lib/periodization.ts`, Satzpause und Zeitmodell in `lib/session-time.ts`,
 Steigerung und Trainingslücke in `lib/progression.ts`, die Gewichtsstufe je Ort
 in `lib/orte.ts`.
+
+Das Startziel liegt bei drei Krafttagen. Aus den vier abgeschlossenen
+Vorwochen zählt der gerundete Median der regulären Krafttage pro aktiver Woche
+(mindestens zwei solche Wochen, höchstens sechs Tage als Ziel). Weichen
+zwei einzelne Wochen um mehr als einen Tag voneinander ab, gilt der niedrigere
+Wert. Zwei volle Wochen ohne Training unterbrechen die Reihe. Für den
+Wiedereinstieg beginnt das Ziel bei einem Krafttag. Bei ein oder zwei
+Krafttagen ist Ganzkörpertraining die erste Wahl. Ab vier Tagen kann der
+Trainer Ober- und Unterkörper abwechseln. Diese Schwellen sind Planungsregeln.
 
 Die Entlastung ist ein freiwilliges Angebot. Dafür müssen in den letzten
 drei Siebentagesabschnitten jeweils mindestens drei verschiedene Krafttage

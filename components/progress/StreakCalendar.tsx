@@ -2,45 +2,35 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 import { Card } from "@/components/ui/Card";
+import { isoWeek } from "@/lib/format";
 import { SPRING } from "@/lib/motion";
-import { WOCHENZIEL } from "@/lib/training-science";
 import type { LoggedSession } from "@/lib/types";
-import { weekStartMon } from "@/lib/zeit";
+import { wochenverlauf } from "@/lib/wochenziel";
 
-/** Wochenraster München ’72: gefüllte Quadrate je Einheit — Grün, wenn das
- *  Wochenziel steht, Blau auf dem Weg dorthin. Ruhig, keine Glows. */
-export function StreakCalendar({ log }: { log: LoggedSession[] }) {
+/** Ein Quadrat je Krafttag. Jede Woche behält ihr damaliges Ziel. */
+export function StreakCalendar({ log, now = new Date() }: { log: LoggedSession[]; now?: Date }) {
   const reduce = useReducedMotion();
-  const thisStart = weekStartMon();
-  const weeks = Array.from({ length: 5 }, (_, i) => {
-    const start = new Date(thisStart);
-    start.setDate(thisStart.getDate() - (4 - i) * 7);
-    const end = new Date(start);
-    end.setDate(start.getDate() + 7);
-    const count = log.filter((s) => {
-      const d = new Date(s.date);
-      return d >= start && d < end;
-    }).length;
-    return { count, current: i === 4 };
-  });
+  const weeks = wochenverlauf(log, now, 5).reverse();
 
   return (
     <Card className="rounded-card p-5">
       <div className="mb-4 flex items-center justify-between">
-        <p className="font-mono text-3xs font-bold text-muted">
-          Diese & letzte Wochen
-        </p>
-        <span className="text-xs text-muted">Ziel {WOCHENZIEL}× / Woche</span>
+        <p className="text-sm font-bold text-fg">Krafttage</p>
+        <span className="text-xs text-muted">Trainiert / Ziel</span>
       </div>
       <div className="flex items-end justify-between gap-2">
         {weeks.map((w, wi) => {
-          const goalMet = w.count >= WOCHENZIEL;
-          const cells = Math.max(WOCHENZIEL, w.count);
+          const goalMet = w.anzahl >= w.ziel;
+          const cells = Math.max(w.ziel, w.anzahl);
+          const d = new Date(now);
+          d.setDate(d.getDate() - (4 - wi) * 7);
+          const current = wi === 4;
+          const label = current ? "Jetzt" : `KW ${isoWeek(d)}`;
           return (
-            <div key={wi} className="flex flex-1 flex-col items-center gap-2">
-              <div className="flex flex-col-reverse gap-1.5">
+            <div key={wi} className="flex flex-1 flex-col items-center gap-1">
+              <div className="mb-1 flex flex-col-reverse gap-1.5" aria-hidden>
                 {Array.from({ length: cells }, (_, di) => {
-                  const done = di < w.count;
+                  const done = di < w.anzahl;
                   const c = done ? (goalMet ? "var(--erfolg)" : "var(--accent)") : null;
                   return (
                     <motion.span
@@ -54,14 +44,11 @@ export function StreakCalendar({ log }: { log: LoggedSession[] }) {
                   );
                 })}
               </div>
-              <span
-                className={
-                  w.current
-                    ? "text-xs font-medium tabular-nums text-fg"
-                    : "text-xs tabular-nums text-faint"
-                }
-              >
-                {w.current ? "jetzt" : `−${4 - wi}`}
+              <span className="text-sm font-bold tabular-nums text-fg">
+                {w.anzahl}/{w.ziel}
+              </span>
+              <span className={current ? "text-xs font-bold text-fg" : "text-xs text-muted"}>
+                {label}
               </span>
             </div>
           );

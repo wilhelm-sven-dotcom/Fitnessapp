@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
 import { itemDone } from "@/lib/active-session";
+import { aktiverSupersatz } from "@/lib/supersaetze";
 import { isFilled } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 import type { DailySession } from "@/lib/session-model";
@@ -24,6 +25,7 @@ export function OverviewSheet({
   currentIndex,
   onJump,
   onEdit,
+  vorschlag,
 }: {
   open: boolean;
   onClose: () => void;
@@ -33,12 +35,28 @@ export function OverviewSheet({
   currentIndex: number;
   onJump: (index: number) => void;
   onEdit: () => void;
+  vorschlag?: { name: string; starten: () => void };
 }) {
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
+  const paar = aktiverSupersatz(session, byId);
 
   return (
     <Sheet open={open} onClose={onClose} title={session.name}>
       <p className="mb-3 text-xs text-muted">{session.focus}</p>
+      {vorschlag && (
+        <div className="mb-4 rounded-inner bg-surface-2 p-3">
+          <p className="text-sm font-bold text-fg">{vorschlag.name}</p>
+          <p className="mt-1 text-sm leading-snug text-muted">
+            Sind beide Stationen frei? Wechsle zwischen den Übungen und pausiere nach jeder Runde.
+          </p>
+          <Pressable
+            className="mt-2 min-h-11 rounded-pill border-dick border-rand bg-surface-1 px-4 text-sm font-bold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+            onClick={() => { vorschlag.starten(); onClose(); }}
+          >
+            Als Supersatz verbinden
+          </Pressable>
+        </div>
+      )}
       <div className="space-y-1.5">
         {session.items.map((it, i) => {
           const ex = byId.get(it.exerciseId);
@@ -76,6 +94,11 @@ export function OverviewSheet({
                   finished ? "text-muted" : "font-medium text-fg",
                 )}
               >
+                {paar?.includes(it.id) && (
+                  <span className="block text-3xs font-bold text-muted">
+                    Supersatz {paar[0] === it.id ? "A" : "B"}
+                  </span>
+                )}
                 {ex.name}
               </span>
               <span className="shrink-0 font-mono text-xs tabular-nums text-muted">

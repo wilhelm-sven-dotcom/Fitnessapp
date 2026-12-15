@@ -1,54 +1,31 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useMemo } from "react";
 import { Sticker } from "@/components/ui/Sticker";
-import { WOCHENZIEL } from "@/lib/training-science";
 import { cn } from "@/lib/utils";
 import type { LoggedSession } from "@/lib/types";
+import { wochenziel } from "@/lib/wochenziel";
 import { weekStartMon } from "@/lib/zeit";
 
 const KURZ = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
-const tagKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-
-/**
- * Diese Woche auf einen Blick: Mo–So, trainierte Tage als gefüllter Kreis mit
- * Haken, heute mit Rand, dazu „2 von 3 Einheiten“. Die Zahl steht als Text
- * daneben; die Kreise sind nie das einzige Signal.
- */
 export function WochenLeiste({ log, now = new Date() }: { log: LoggedSession[]; now?: Date }) {
-  const { tage, anzahl } = useMemo(() => {
-    const start = weekStartMon(now);
-    const ende = new Date(start);
-    ende.setDate(start.getDate() + 7);
-    const trainiert = new Set<string>();
-    let anzahl = 0;
-    for (const s of log) {
-      const d = new Date(s.date);
-      if (Number.isNaN(d.getTime()) || d < start || d >= ende) continue;
-      anzahl++;
-      trainiert.add(tagKey(d));
-    }
-    const heute = tagKey(now);
-    const tage = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(start);
-      d.setDate(start.getDate() + i);
-      const k = tagKey(d);
-      return { i, nr: d.getDate(), erledigt: trainiert.has(k), heute: k === heute, zukunft: d > now };
-    });
-    return { tage, anzahl };
-    // `now` nur als Startwert — die Leiste rechnet je Log-Stand neu.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [log]);
+  const { tage: krafttage, anzahl, ziel, grund } = wochenziel(log, now);
+  const start = weekStartMon(now);
+  const aktuell = (now.getDay() + 6) % 7;
+  const tage = krafttage.map((erledigt, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    return { i, nr: d.getDate(), erledigt, heute: i === aktuell, zukunft: i > aktuell };
+  });
 
   return (
     <section aria-label="Diese Woche" className="mb-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-bold text-muted">Diese Woche</p>
         <Sticker drehung={-3} className="tabular-nums">
-          {anzahl} von {WOCHENZIEL} Einheiten
+          {anzahl} von {ziel} {ziel === 1 ? "Krafttag" : "Krafttagen"}
         </Sticker>
       </div>
       <ol className="mt-2 grid grid-cols-7 gap-1">
@@ -56,7 +33,7 @@ export function WochenLeiste({ log, now = new Date() }: { log: LoggedSession[]; 
           <li
             key={t.i}
             className="flex flex-col items-center gap-1"
-            aria-label={`${LANG[t.i]}, ${t.nr}.${t.erledigt ? ": trainiert" : t.heute ? ": heute" : ""}`}
+            aria-label={`${LANG[t.i]}, ${t.nr}.${t.heute ? ", heute" : ""}${t.erledigt ? ", trainiert" : ""}`}
           >
             <span aria-hidden className={cn("text-3xs font-bold", t.heute ? "text-fg" : "text-muted")}>
               {KURZ[t.i]}
@@ -64,7 +41,7 @@ export function WochenLeiste({ log, now = new Date() }: { log: LoggedSession[]; 
             <span
               aria-hidden
               className={cn(
-                "flex h-10 w-10 items-center justify-center rounded-pill border-dick font-display text-sm font-extrabold tabular-nums",
+                "flex aspect-square w-full max-w-10 items-center justify-center rounded-pill border-dick font-display text-sm font-extrabold tabular-nums",
                 t.erledigt
                   ? "border-rand bg-accent text-on-accent"
                   : t.heute
@@ -79,6 +56,7 @@ export function WochenLeiste({ log, now = new Date() }: { log: LoggedSession[]; 
           </li>
         ))}
       </ol>
+      <p className="mt-2 text-sm leading-snug text-muted">{grund}</p>
     </section>
   );
 }

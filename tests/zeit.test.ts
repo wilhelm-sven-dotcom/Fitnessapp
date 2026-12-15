@@ -83,7 +83,7 @@ describe("Wochenziel", () => {
   const woche = (montag: Date, anzahl: number) =>
     Array.from({ length: anzahl }, (_, i) => einheitAm(new Date(montag.getTime() + i * TAG_MS + 8 * 3_600_000)));
 
-  test("sind drei Einheiten je Woche", () => {
+  test("startet bei drei Krafttagen, bis ein eigener Rhythmus erkennbar ist", () => {
     assert.equal(WOCHENZIEL, 3);
   });
 

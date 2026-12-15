@@ -27,6 +27,7 @@ try {
 const SKRIPTE = [
   "scripts/smoke.mjs",
   "scripts/pruefe-training.mjs",
+  "scripts/pruefe-trainer.mjs",
   "scripts/pruefe-zeitbudget.mjs",
   "scripts/pruefe-ort.mjs",
   "scripts/pruefe-offline.mjs",

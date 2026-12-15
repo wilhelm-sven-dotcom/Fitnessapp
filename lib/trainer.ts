@@ -12,7 +12,9 @@
  * ATLAS gibt nie medizinischen Rat: der Rücken-Pfad transportiert nur die
  * bestehende "ärztlich abklären"-Routung des Advisors.
  */
-import { plateauSignals } from "@/lib/advisor";
+import type { Plateau } from "@/lib/plateau";
+import { krafttageDerWoche, wochenziel } from "@/lib/wochenziel";
+import { schontMuskeln } from "@/lib/erholung";
 import { balanceRatios } from "@/lib/balance";
 import type { CardioLevel } from "@/lib/coaching";
 import { stufeHoch } from "@/lib/progression";
@@ -31,9 +33,10 @@ import {
 } from "@/lib/records";
 import { weeklySetCount, type WeeklySetStats } from "@/lib/set-plan";
 import { isFilled, weeklyStreak, workSets } from "@/lib/stats";
-import { WOCHENZIEL } from "@/lib/training-science";
 import {
   MUSCLE_LABEL,
+  muscleOf,
+  volumeTargetFor,
   underservedMuscles,
   VOLUME_TARGET,
   weeklyMuscleVolume,
@@ -64,6 +67,7 @@ export type DirectiveKind =
   | "readiness"
   | "fatigue"
   | "phase"
+  | "plateau"
   | "muscle-focus"
   | "pr-chance"
   | "streak"
@@ -82,6 +86,7 @@ export interface TrainerDirective {
 }
 
 export interface MissionTargets {
+  adaptiv?: boolean;
   weekKey: string; // ISO-Montag "2026-06-29" — friert die Woche ein
   kw: number;
   sessionsTarget: number;
@@ -144,6 +149,9 @@ export interface TrainerInput {
   recList: ResolvedSlot[];
   estimatedMin: number;
   weekCount: number;
+  weekTarget?: number;
+  geschont?: readonly Muscle[];
+  plateaus?: readonly Plateau[];
   daysAgo: number | null;
   /** PR BD: persistierte (eingefrorene) Wochenziele — sonst frisch generiert. */
   storedTargets?: MissionTargets;
@@ -308,8 +316,24 @@ function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDire
     };
   }
 
-  // 6 · Muskel-Fokus.
-  const under = underservedMuscles(muscleVolumes);
+  const plateau = input.plateaus?.find(p =>
+    recList.some(({ ex }) => ex.id === p.exId && schontMuskeln(ex, input.geschont)));
+  if (plateau) {
+    return {
+      kind: "plateau", severity: "info", exId: plateau.exId,
+      text: `${plateau.name} · ${plateau.tipp}`,
+      reason: plateau.grund,
+    };
+  }
+  if (input.geschont?.length && recList.length === 0) {
+    return {
+      kind: "readiness", severity: "info", text: "Gib dir Zeit zur Erholung.",
+      reason: "Prüfe vor der nächsten Einheit unter Muskelerholung, wie sich die beanspruchten Muskeln anfühlen.",
+    };
+  }
+  // 6 · Nur einen Fokus nennen, der heute wirklich im Plan steht.
+  const under = underservedMuscles(muscleVolumes).filter(m => !input.geschont?.includes(m.muscle)
+    && recList.some(({ ex }) => muscleOf(ex).primary === m.muscle));
   if (weekCount >= 1 && under.length > 0) {
     const m = under[0];
     return {
@@ -319,13 +343,13 @@ function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDire
         [`Heute ${MUSCLE_LABEL[m.muscle]} priorisieren.`, `${MUSCLE_LABEL[m.muscle]} zuerst — der Rest folgt.`],
         seed,
       ),
-      reason: `${m.sets % 1 === 0 ? m.sets : m.sets.toFixed(1).replace(".", ",")} von ${VOLUME_TARGET.min} Sätzen diese Woche — der Rückstand kippt sonst die Balance.`,
+      reason: `${m.sets % 1 === 0 ? m.sets : m.sets.toFixed(1).replace(".", ",")} von ${m.ziel?.min ?? volumeTargetFor(m.muscle, input.weekTarget).min} Sätzen für diese Woche. Wähle eine Last, die du kontrollieren kannst.`,
       muscle: m.muscle,
     };
   }
 
   // 7 · Rekord-Chance.
-  const chance = prChance(log, recList);
+  const chance = prChance(log, recList.filter(({ ex }) => schontMuskeln(ex, input.geschont)));
   if (chance) {
     return {
       kind: "pr-chance",
@@ -337,7 +361,7 @@ function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDire
   }
 
   // 8 · Serie verteidigen (Do–So, noch nichts trainiert).
-  const streak = weeklyStreak(log);
+  const streak = weeklyStreak(log, ref);
   if (weekCount === 0 && streak > 0 && [4, 5, 6, 0].includes(ref.getDay())) {
     return {
       kind: "streak",
@@ -383,21 +407,23 @@ export function generateMissionTargets(
   input: TrainerInput,
   ref: Date = input.ref ?? new Date(),
 ): MissionTargets {
-  const under = underservedMuscles(input.muscleVolumes);
-  const chance = prChance(input.log, input.recList);
-  const plateau = chance ? null : plateauSignals(input.log, input.allLib)[0];
-  const plateauEx = plateau?.exId
-    ? input.allLib.find((e) => e.id === plateau.exId)
-    : undefined;
+  const tage = input.weekTarget ?? wochenziel(input.log, ref).ziel;
+  const verfuegbar = new Set(input.allLib.map(ex => muscleOf(ex).primary));
+  const under = underservedMuscles(input.muscleVolumes)
+    .filter(m => verfuegbar.has(m.muscle) && !input.geschont?.includes(m.muscle));
+  const chance = input.phase.due || input.phase.returning || input.phase.phase === "entlastung" ? null :
+    prChance(input.log, input.recList.filter(({ ex }) =>
+      schontMuskeln(ex, input.geschont) && !input.plateaus?.some(p => p.exId === ex.id)));
   return {
+    adaptiv: true,
     weekKey: weekKeyOf(ref),
     kw: isoWeek(ref),
-    sessionsTarget: WOCHENZIEL,
+    sessionsTarget: tage,
     setsTarget: input.weekSets.target,
     focusMuscle: under[0]?.muscle,
-    focusTarget: under.length ? VOLUME_TARGET.min : undefined,
-    prExId: chance?.exId ?? plateauEx?.id,
-    prExName: chance?.name ?? plateauEx?.name,
+    focusTarget: under.length ? volumeTargetFor(under[0].muscle, tage).min : undefined,
+    prExId: chance?.exId,
+    prExName: chance?.name,
   };
 }
 
@@ -417,19 +443,20 @@ export function missionProgress(
     meters.push({ id, label, current, target, pct, done: current >= target });
   };
 
-  meter("sessions", "Einheiten", input.weekCount, targets.sessionsTarget);
+  meter("sessions", "Krafttage", input.weekCount, input.weekTarget ?? targets.sessionsTarget);
   if (input.phase.phase === "entlastung" || input.phase.due || input.phase.returning) {
     // Gespeicherte Wochenziele bleiben erhalten, stehen aber heute im Hintergrund.
-    return { targets, meters, pct: meters[0].pct, headline: `Einheiten KW ${targets.kw}` };
+    return { targets, meters, pct: meters[0].pct, headline: `Krafttage KW ${targets.kw}` };
   }
   meter("sets", "Sätze", input.weekSets.collected, targets.setsTarget);
-  if (targets.focusMuscle && targets.focusTarget) {
+  if (targets.focusMuscle && targets.focusTarget && !input.geschont?.includes(targets.focusMuscle)) {
     const sets =
       input.muscleVolumes.find((m) => m.muscle === targets.focusMuscle)?.sets ?? 0;
     meter("focus", MUSCLE_LABEL[targets.focusMuscle], Math.round(sets), targets.focusTarget);
   }
-  if (targets.prExId) {
-    meter("pr", "Rekord", Math.min(1, weeklyPrs(input.log, ref).length), 1);
+  if (targets.prExId && !input.plateaus?.some(p => p.exId === targets.prExId) &&
+      input.allLib.some(ex => ex.id === targets.prExId && schontMuskeln(ex, input.geschont))) {
+    meter("pr", "Rekord", Number(weeklyPrs(input.log, ref).some(p => p.exId === targets.prExId)), 1);
   }
 
   const pct = meters.length
@@ -476,7 +503,7 @@ function watchFor(input: TrainerInput): WatchSignal[] {
         }
       : { id: "balance", label: "Balance", value: "ausgeglichen", tone: "ok" };
 
-  const streak = weeklyStreak(log);
+  const streak = weeklyStreak(log, input.ref);
   const serie: WatchSignal =
     streak > 0
       ? { id: "serie", label: "Serie", value: `${streak} Wo`, tone: "ok" }
@@ -528,7 +555,7 @@ export function trainerState(input: TrainerInput): TrainerState {
       ? "Ich lerne dich noch kennen — ab der ersten Einheit wird es genauer."
       : pick(
           [
-            `Alles im Blick — ${input.weekCount}/${WOCHENZIEL} Einheiten erfasst.`,
+            `Alles im Blick — ${input.weekCount}/${targets.sessionsTarget} Krafttage erfasst.`,
             "Ich nutze deine Einträge für den nächsten Plan.",
             `Mission bei ${fmtPct(mission.pct)} — Kurs halten.`,
             "Signale laufen. Ich melde mich, wenn etwas kippt.",
@@ -876,13 +903,7 @@ export function reviewMission(
   allLib: Exercise[],
 ): MissionReview {
   const ref = new Date(`${targets.weekKey}T12:00:00`);
-  const start = weekStartMon(ref);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-  const sessions = log.filter((s) => {
-    const d = new Date(s.date);
-    return d >= start && d < end;
-  }).length;
+  const sessions = krafttageDerWoche(log, ref);
   const sets = weeklySetCount(log, ref);
   const prs = weeklyPrs(log, ref).length;
   const focusSets = targets.focusMuscle
@@ -899,7 +920,7 @@ export function reviewMission(
   if (targets.focusMuscle && targets.focusTarget) {
     parts.push(Math.min(1, focusSets / targets.focusTarget));
   }
-  if (targets.prExId) parts.push(Math.min(1, prs));
+  if (targets.prExId) parts.push(Number(weeklyPrs(log, ref).some(p => p.exId === targets.prExId)));
 
   return {
     kw: targets.kw,
@@ -917,7 +938,7 @@ export function reviewMission(
 /** Eine Zeile fürs Facts-Paket des Rapports (und den deterministischen Fallback). */
 export function missionReviewFact(r: MissionReview): string {
   return (
-    `Mission KW ${r.kw}: ${r.sessions}/${r.sessionsTarget} Einheiten, ` +
+    `Mission KW ${r.kw}: ${r.sessions}/${r.sessionsTarget} Krafttage, ` +
     `${r.sets}/${r.setsTarget} Sätze (${fmtPct(r.outcomePct)}), ` +
     `Fokus ${r.focusHit ? "erfüllt" : "offen"}, ` +
     `${r.prs} ${r.prs === 1 ? "Rekord" : "Rekorde"}.`

@@ -10,6 +10,7 @@ import { ProgressHeader } from "@/components/session/ProgressHeader";
 import { DockSlotContext } from "@/components/session/DockSlot";
 import { RestCues } from "@/components/session/RestCues";
 import { RestPanel } from "@/components/session/RestPanel";
+import { SupersatzStart, SupersatzStatus } from "@/components/session/SupersatzPanel";
 import { SessionEditSheet } from "@/components/home/SessionEditSheet";
 import { SpotifyNowPlaying } from "@/components/spotify/SpotifyNowPlaying";
 import { useSpotifyDuck } from "@/components/spotify/useSpotifyDuck";
@@ -33,15 +34,19 @@ import {
   itemDone,
   itemExercise,
   ladeTrainingsstand,
+  nachPause,
   nextOpenItemIndex,
   nextSetPreview,
+  partnerIndex,
   persistActiveState,
   prefillEntries,
   prescForItem,
   reconcileEntries,
+  satzpauseSek,
   shiftRest,
   startScale,
   stufeFuerUebung,
+  vollePause,
   workSetNo,
   type ActiveSessionState,
   type PrefillOpts,
@@ -63,7 +68,9 @@ import {
 } from "@/lib/session-model";
 import { modellPlan } from "@/lib/lf-uebernahme";
 import { ortSignatur } from "@/lib/orte";
-import { estimateRemainingMin, restSecFor } from "@/lib/session-time";
+import { estimateRemainingMin } from "@/lib/session-time";
+import { aktiverSupersatz, ordneSupersatz, supersatzErsparnisSek, supersatzVorschlag } from "@/lib/supersaetze";
+import { schoneMuskeln } from "@/lib/tagesplan";
 import { isFilled, workSets } from "@/lib/stats";
 import { liveCoachGewicht, pauseStufe, stressesInjury } from "@/lib/progression";
 import { beatsRecord, exerciseRecords, recordUnit, setMetric } from "@/lib/records";
@@ -133,6 +140,9 @@ export function SessionRunner() {
     saving,
     exerciseNotes,
     disabledExercises,
+    heuteDeaktiviert,
+    geschont,
+    phase,
   } = useTraining();
 
   const [active, setActive] = useState<ActiveSessionState | null>(null);
@@ -226,6 +236,7 @@ export function SessionRunner() {
     });
 
   const pause = pauseStufe(daysAgo);
+  const supersatzErlaubt = !phase.due && !phase.returning;
   const scale = useMemo(
     () => startScale(settings, active?.readiness ?? null),
     [settings, active?.readiness],
@@ -292,13 +303,14 @@ export function SessionRunner() {
     if (!active || active.phase !== "exercise") return [];
     const it = active.session.items[active.currentIndex];
     if (!it || doneSetsFor(active, it.id) > 0) return [];
-    return swapPoolFor(active.session, it.id, allLib, has, disabledExercises);
-  }, [active, allLib, has, disabledExercises]);
+    return swapPoolFor(active.session, it.id, allLib, has, heuteDeaktiviert);
+  }, [active, allLib, has, heuteDeaktiviert]);
 
   /** Frisch starten: Tagesform-Skalierung einfrieren, Sätze vorbelegen. */
   const begin = (readiness?: Readiness, spare?: boolean) => {
-    const base = todaySession && activeGym?.nurLifeFitness
+    const amOrt = todaySession && activeGym?.nurLifeFitness
       ? modellPlan(todaySession, activeGym, disabledExercises) : todaySession;
+    const base = amOrt && schoneMuskeln(amOrt, allLib, geschont);
     if (!base || base.completedAt || base.date !== todayKey()) {
       setBoot("none");
       return;
@@ -324,7 +336,7 @@ export function SessionRunner() {
     // nur das Aufwärmen.
     let basis = known;
     if (backSafe && base.variant !== "reset" && base.variant !== "exam") {
-      const schon = schoneRuecken(known, allLib, has, disabledExercises);
+      const schon = schoneRuecken(known, allLib, has, heuteDeaktiviert);
       // schoneRuecken erhält die letzte Übung im Plan, damit der Nutzer
       // sie bearbeiten kann. Eine kritische Übung dann nicht automatisch starten.
       if (schon.session.items.some((it) => {
@@ -346,7 +358,10 @@ export function SessionRunner() {
         );
       }
     }
-    const session = planZumStart(basis, allLib, has, sc, settings.timeBudgetMin, backSafe);
+    const session = planZumStart(basis, allLib, has, sc, settings.timeBudgetMin, backSafe, supersatzErlaubt);
+    if (base.supersatz && !session.supersatz) {
+      toast("Heute trainierst du die Übungen einzeln mit voller Pause.");
+    }
     const entries = prefillEntries(session, {
       allLib,
       lastPerf,
@@ -453,12 +468,12 @@ export function SessionRunner() {
             bike: !!settings.bikeWarmup,
             has,
             nurStudio,
-            disabled: disabledExercises,
+            disabled: heuteDeaktiviert,
             injuries: profile.injuries,
             seed: active.startedAt.slice(0, 10),
           })
         : [],
-    [active, allLib, lastBackRed, settings.bikeWarmup, has, nurStudio, disabledExercises, profile.injuries],
+    [active, allLib, lastBackRed, settings.bikeWarmup, has, nurStudio, heuteDeaktiviert, profile.injuries],
   );
 
   // Beobachtet den 1-px-Sentinel über dem Kopf (Muster FigurePanel) —
@@ -574,6 +589,9 @@ export function SessionRunner() {
     const set = st.entries[itemId]?.[setIdx];
     if (!item || !ex || !set || set.warmup || ex.pattern === "cardio") return;
     if (set.reps === "" || set.reps == null) return;
+    // Beim Wechsel gehört der nächste Satz zur anderen Übung. Die lokale
+    // Rückmeldung bleibt beim gerade bewegten Gewicht der richtigen Station.
+    if (partnerIndex(st, itemId, byId) != null) return;
     // Bei maximaler Anstrengung und Entlastung bleibt der lokale, auf
     // diese Situation abgestimmte Hinweis im Panel.
     if (set.rir === 0 || set.intensity === 5 || scale.cap || scale.loadMult < 1 || pause) return;
@@ -650,6 +668,11 @@ export function SessionRunner() {
     val: string | number | boolean | undefined,
   ) => {
     setField(itemId, i, field, val);
+    if (field === "rir" && val === 0) {
+      patch(st => st.rest?.itemId === itemId && st.rest.setIdx === i
+        ? vollePause(st, byId)
+        : st);
+    }
     if (coachCall?.itemId === itemId) setCoachCall(null);
     const p = coachPendingRef.current;
     if (p && p.itemId === itemId && p.setIdx === i) scheduleCoachCall(itemId, i);
@@ -677,11 +700,17 @@ export function SessionRunner() {
   useEffect(() => cancelCoachCall, []);
   useEffect(() => {
     setCoachCall(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Beim Gerätewechsel muss der Übungsname samt Bild zu sehen sein,
+    // auch wenn vorher für eine Korrektur nach unten gescrollt wurde.
+    if (activeRef.current?.session.supersatz) window.scrollTo(0, 0);
   }, [active?.currentIndex]);
 
   const onReps = (itemId: string, i: number, oldVal: string, val: string) => {
     setFieldEffort(itemId, i, "reps", val);
+    if (!val && activeRef.current?.session.supersatz?.includes(itemId)) {
+      committedRef.current.delete(`${itemId}:${i}`);
+      setRest(r => r?.itemId === itemId && r.setIdx === i ? null : r);
+    }
     if ((oldVal !== "" && oldVal != null) || val === "" || val == null) return;
     // Erst-Commit dieses Satzes: Pause starten, Moment feiern.
     const ck = `${itemId}:${i}`;
@@ -702,8 +731,7 @@ export function SessionRunner() {
     }
     // Direkt vorm Pausenstart wecken — der Countdown tönt dann auch aus Timern.
     primeAudio();
-    // Grundübungen pausieren 2:00, alles andere 1:30 (lib/session-time.ts).
-    const pauseSek = restSecFor(ex);
+    const pauseSek = satzpauseSek(st, itemId, ex, byId);
     setRest({
       itemId,
       setIdx: i,
@@ -722,6 +750,12 @@ export function SessionRunner() {
 
   const goNext = () => {
     tap();
+    const st = activeRef.current;
+    if (st?.rest && st.session.items[st.currentIndex]?.id === st.rest.itemId &&
+        partnerIndex(st, st.rest.itemId, byId) != null) {
+      commit(nachPause(st, byId));
+      return;
+    }
     const n = nextOpenIndex();
     if (n == null) {
       // Abschluss-Phase hat kein Dock — stehende Pause nicht mitnehmen.
@@ -757,12 +791,16 @@ export function SessionRunner() {
         setCoachCall(null);
       }
     }
+    next = ordneSupersatz(next, byId, !!st.session.supersatz);
+    const getrennt = st.session.supersatz && !next.supersatz;
     const movedTo = next.items.findIndex((it) => it.id === currentId);
+    const pause = getrennt ? vollePause(st, byId).rest : st.rest;
     commit({
       ...st,
       session: next,
       currentIndex: movedTo >= 0 ? movedTo : Math.max(0, Math.min(next.items.length - 1, st.currentIndex)),
-      rest: replaced.some((it) => it.id === st.rest?.itemId) ? undefined : st.rest,
+      rest: replaced.some((it) => it.id === st.rest?.itemId) ? undefined : pause,
+      supersatzBereit: getrennt ? undefined : st.supersatzBereit,
       entries: reconcileEntries(st.entries, st.session, next, prefillOpts(next.variant)),
     });
     // Heute-Karte spiegelt die real trainierte Fassung.
@@ -802,7 +840,7 @@ export function SessionRunner() {
       return; // die festen Zeilen bleiben stehen
     }
     const studioIds = nurStudio
-      ? studioUebungen(has, disabledExercises, {
+      ? studioUebungen(has, heuteDeaktiviert, {
           backSafe: state.backSafe || state.backTraffic === "red",
           injuries: profile.injuries,
         }).map((e) => e.id)
@@ -1014,13 +1052,46 @@ export function SessionRunner() {
   const p = prescForItem(ex, prescCtx, curLp);
   const isExam = st.session.variant === "exam";
 
+  // Die Wahl gilt nur für diese Einheit. Eine bereits gestartete Kombination
+  // bleibt auch nach dem Neuladen und beim Wechsel des Kalendertags erhalten.
+  const paar = aktiverSupersatz(st.session, byId);
+  const imPaar = paar?.includes(item.id);
+  const partner = imPaar ? partnerIndex(st, item.id, byId) : null;
+  const vorbereiten = paar && imPaar && !st.supersatzBereit &&
+    paar.every(id => doneSetsFor(st, id) === 0);
+  const trennen = () => {
+    tap();
+    patch(s => ({
+      ...vollePause(s, byId),
+      session: { ...s.session, supersatz: undefined },
+      supersatzBereit: undefined,
+    }));
+    toast("Du trainierst einzeln weiter. Deine Sätze bleiben erhalten.");
+  };
+  const angebot = overviewOpen && !paar && !rest && !st.backSafe && supersatzErlaubt && !scale.cap && scale.loadMult >= 1
+    ? supersatzVorschlag(st.session, byId, settings.timeBudgetMin, geschont) : undefined;
+  const vorschlag = angebot && angebot.every(id => doneSetsFor(st, id) === 0) ? {
+    name: items.filter(it => angebot.includes(it.id)).map(it => byId.get(it.exerciseId)?.name).join(" + "),
+    starten: () => {
+      const session = ordneSupersatz({ ...st.session, supersatz: angebot }, byId, true);
+      commit({
+        ...st,
+        session,
+        currentIndex: session.items.findIndex(it => it.id === angebot[0]),
+        supersatzBereit: false,
+      });
+    },
+  } : undefined;
+
   // Live-Phasenband für den Kopf: belichtet sich Kader für Kader.
   const headerGruppen = bandOfActive(st.session, st.entries, byId, log);
   const openLeft = items.filter((it) => {
     const e = byId.get(it.exerciseId);
     return e ? !itemDone(e, st.entries[it.id]) : false;
   }).length;
-  const remainMin = estimateRemainingMin(
+  const ersparnis = supersatzErsparnisSek(st.session, byId,
+    id => workSets(st.entries[id] ?? []).filter(s => !isFilled(s)).length);
+  const normalMin = estimateRemainingMin(
     items
       .map((it) => {
         const e = byId.get(it.exerciseId);
@@ -1028,6 +1099,7 @@ export function SessionRunner() {
       })
       .filter((x): x is { ex: Exercise; sets: SetEntry[] } => x !== null),
   );
+  const remainMin = Math.max(0, Math.round(normalMin - ersparnis / 60));
   const doneCount = doneWorkSets(st.entries);
   const restSet = rest ? st.entries[rest.itemId]?.[rest.setIdx] : undefined;
   const restItem = rest
@@ -1074,6 +1146,28 @@ export function SessionRunner() {
 
       <SpotifyNowPlaying />
 
+      {vorbereiten && paar ? (
+        <SupersatzStart
+          uebungen={items.filter(it => paar.includes(it.id)).map(it => ({
+            ex: byId.get(it.exerciseId)!,
+            sets: st.entries[it.id] ?? [],
+          }))}
+          onBereit={() => patch(s => ({
+            ...s,
+            currentIndex: items.findIndex(it => it.id === paar[0]),
+            supersatzBereit: true,
+          }))}
+          onTrennen={trennen}
+        />
+      ) : (
+      <>
+      {imPaar && paar && (
+        <SupersatzStatus
+          seite={paar[0] === item.id ? "A" : "B"}
+          partner={partner == null ? null : byId.get(items[partner].exerciseId)?.name ?? null}
+          onTrennen={trennen}
+        />
+      )}
       <ExerciseStage
         key={`${item.id}:${item.exerciseId}`}
         ex={ex}
@@ -1133,7 +1227,7 @@ export function SessionRunner() {
       />
 
       {/* Was danach kommt — gestrichelt, nur Info; „Weiter“ springt dorthin. */}
-      {nextExName && (
+      {nextExName && !imPaar && (
         <p className="flex min-h-11 items-center gap-2 rounded-inner border-dick border-dashed border-rand px-3.5 py-2 text-sm text-muted">
           <span className="shrink-0">Danach</span>
           <span className="min-w-0 truncate font-display text-base font-extrabold text-fg">
@@ -1164,6 +1258,8 @@ export function SessionRunner() {
           )}
         </Button>
       </div>
+      </>
+      )}
 
       {/* Das Dock: EIN Wirt unten — Pause ODER „Satz eintragen“ (kommt
           per Portal aus der Satzkarte). Beim Tippen in ein Feld unsichtbar:
@@ -1192,7 +1288,7 @@ export function SessionRunner() {
             }
             onAdd={() => setRest((r) => (r ? shiftRest(r, 15) : r))}
             onSub={() => setRest((r) => (r ? shiftRest(r, -15) : r))}
-            onSkip={() => setRest(null)}
+            onSkip={() => patch(s => nachPause(s, byId))}
           />
         ) : (
           <div
@@ -1212,6 +1308,7 @@ export function SessionRunner() {
         currentIndex={st.currentIndex}
         onJump={(i) => patch((s) => ({ ...s, currentIndex: i }))}
         onEdit={() => setEditOpen(true)}
+        vorschlag={vorschlag}
       />
 
       <SessionEditSheet

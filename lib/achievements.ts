@@ -203,7 +203,7 @@ const CATALOG: AchievementDef[] = [
   {
     id: "streak_10",
     title: "10 Wochen am Stück",
-    desc: "Zehn Wochen ohne Lücke (3×/Woche).",
+    desc: "Zehn Wochen in Folge dein persönliches Krafttageziel erreicht.",
     icon: Flame,
     tier: "gold",
     evaluate: (m) => ({
