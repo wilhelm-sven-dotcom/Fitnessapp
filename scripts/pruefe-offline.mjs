@@ -21,7 +21,8 @@
  * Aufruf: npm run build && node scripts/pruefe-offline.mjs
  */
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -314,13 +315,6 @@ try {
   await page.waitForTimeout(2500);
   pruefe(wartet && (await hatMarke()), "D · neuer Build ist geladen und wartet, das Training läuft ungestört weiter");
   pruefe(Object.keys(await cacheInhalt()).includes(alt), "D · der Cache des laufenden Builds bleibt, solange gewartet wird");
-  const korrekt = await page.evaluate(async ({ name, motiv, bytes }) => {
-    const bild = await caches.match(motiv, { cacheName: name });
-    return !!bild && (await bild.arrayBuffer()).byteLength === bytes;
-  }, { name: `${alt}d`, motiv, bytes: statSync(`public${motiv}`).size });
-  pruefe(korrekt && bildAbrufe.length === 1 && bildAbrufe[0] === motiv,
-    `D · nur das veraltete Bild neu geladen (${bildAbrufe.length} Bildabrufe)`);
-  bildAbrufe.length = 0;
 
   await page.getByLabel("Training beenden").click();
   await page.getByText("Zum Abschluss").first().click();
@@ -341,16 +335,28 @@ try {
   });
   pruefe(gespeichert.anzahl === 1 && !gespeichert.offen, `D · die Einheit steht im Verlauf (${gespeichert.anzahl})`);
 
+  // Den Inhalt des tatsächlich übernommenen Builds nach dem Seitenwechsel prüfen.
+  const bildHash = await page.evaluate(async ({ name, motiv }) => {
+    const bild = await caches.match(motiv, { cacheName: name });
+    if (!bild) return null;
+    const digest = await crypto.subtle.digest("SHA-256", await bild.arrayBuffer());
+    return btoa(String.fromCharCode(...new Uint8Array(digest)));
+  }, { name: `${alt}d`, motiv });
+  const soll = createHash("sha256").update(readFileSync(`public${motiv}`)).digest("base64");
+  pruefe(bildHash === soll && bildAbrufe.length === 1 && bildAbrufe[0] === motiv,
+    `D · nur das veraltete Bild neu geladen (${bildAbrufe.length} Bildabrufe, Inhalt ${bildHash === soll ? "korrekt" : "falsch"})`);
+
   // ── E · Außerhalb des Trainings ────────────────────────────────────────
   // E1 · Das Fenster hat schon den neuen Code (der Normalfall nach einem
   // Deployment: die Seite kam frisch aus dem Netz): übernehmen OHNE Neuladen.
   await page.getByText("Geschafft", { exact: false }).first().waitFor({ timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(500);
   await marke();
+  bildAbrufe.length = 0;
   await neuerBuild("e");
   const nachE1 = await nurNochCache(`${alt}e`);
   await page.waitForTimeout(1500);
-  pruefe(bildAbrufe.length === 0, "E · unveränderte Bilder vollständig ohne Netz übernommen");
+  pruefe(bildAbrufe.length === 0, `E · unveränderte Bilder übernommen (${bildAbrufe.length} Bildabrufe)`);
   pruefe(
     nachE1.ok && (await hatMarke()),
     `E · läuft im Fenster schon der neue Code, übernimmt der neue Build ohne Neuladen (${beschreibe(nachE1.inhalt)})`,
