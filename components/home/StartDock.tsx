@@ -1,6 +1,6 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { BookOpen, Pencil, Play } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
@@ -24,6 +24,7 @@ export function StartDock({
   budgetMin,
   onBudget,
   onStart,
+  onPreview,
   locked,
 }: {
   /** Ziel über der Tab-Leiste; null → Inhalt steht an Ort und Stelle. */
@@ -31,6 +32,7 @@ export function StartDock({
   budgetMin: number;
   onBudget: (min: number) => void;
   onStart: () => void;
+  onPreview: () => void;
   /** Einheit läuft schon: nur „Weiter geht’s“, keine Zeitwahl. */
   locked?: boolean;
 }) {
@@ -58,10 +60,12 @@ export function StartDock({
   const dock = (
     <div className="mx-auto max-w-md">
       {!locked && (
-        <div className="mb-2.5 flex items-center gap-1.5">
-          <span className="mr-0.5 text-sm font-bold text-muted">
-            Zeit
-          </span>
+        <div
+          className="mb-2.5 flex items-center gap-[3px] min-[352px]:gap-1.5"
+          role="group"
+          aria-label="Trainingszeit in Minuten"
+        >
+          <span className="mr-0.5 hidden text-sm font-bold text-muted min-[380px]:block">Min</span>
           {BUDGETS.map((b) => (
             <Pressable
               key={b}
@@ -78,26 +82,46 @@ export function StartDock({
               setFrei(istFrei ? String(budgetMin) : "");
               setFreiOffen(true);
             }}
-            aria-label={istFrei ? `Zeitbudget frei, ${budgetMin} Minuten` : "Zeitbudget frei wählen"}
+            aria-label={
+              istFrei ? `Zeitbudget frei, ${budgetMin} Minuten` : "Zeitbudget frei wählen"
+            }
             aria-pressed={istFrei}
             className={chip(istFrei)}
           >
-            {istFrei ? budgetMin : "frei"}
+            {istFrei ? (
+              <>
+                {budgetMin}
+                <Pencil size={12} className="ml-0.5" aria-hidden />
+              </>
+            ) : (
+              "frei"
+            )}
           </Pressable>
         </div>
       )}
-      <Button
-        data-testid="start"
-        size="lg"
-        full
-        onClick={() => {
-          tap();
-          onStart();
-        }}
-      >
-        <Play size={18} strokeWidth={2.5} aria-hidden />
-        {locked ? "Weiter geht’s" : "Los geht’s"}
-      </Button>
+      <div className="flex items-stretch gap-2.5">
+        <Button
+          type="button"
+          onClick={onPreview}
+          aria-haspopup="dialog"
+          variant="secondary"
+          className="gap-1.5 rounded-card px-3 text-sm min-[375px]:px-4 min-[375px]:text-base"
+        >
+          <BookOpen size={17} aria-hidden /> Vorschau
+        </Button>
+        <Button
+          data-testid="start"
+          size="lg"
+          className="min-w-0 flex-1 gap-1.5 px-2 text-lg min-[375px]:text-xl"
+          onClick={() => {
+            tap();
+            onStart();
+          }}
+        >
+          <Play size={18} strokeWidth={2.5} aria-hidden />
+          {locked ? "Weiter geht’s" : "Los geht’s"}
+        </Button>
+      </div>
     </div>
   );
 
@@ -106,7 +130,7 @@ export function StartDock({
       {slot ? createPortal(dock, slot) : dock}
       <Sheet open={freiOffen} onClose={() => setFreiOffen(false)} title="Zeit frei wählen">
         <p className="mb-3 text-sm text-muted">
-          Zwischen 10 und 180 Minuten. ATLAS stellt die Einheit dafür neu zusammen.
+          Wähle 10 bis 180 Minuten. Die App passt den Plan an deine Zeit an.
         </p>
         <div className="flex items-center gap-2">
           <input

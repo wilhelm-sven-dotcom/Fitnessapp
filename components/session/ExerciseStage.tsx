@@ -16,6 +16,8 @@ import type { ExRecord } from "@/lib/records";
 import { fmtSatz } from "@/lib/format";
 import { SPRING } from "@/lib/motion";
 import { hatBewegung } from "@/lib/bewegung";
+import { useTraining } from "@/components/providers/TrainingProvider";
+import { modellBild, modelleFuer } from "@/lib/life-fitness";
 import { geraetBildUrl, geraetVon } from "@/lib/geraete";
 import { figurFor } from "@/lib/phasen/figuren";
 import { isFilled } from "@/lib/stats";
@@ -68,7 +70,7 @@ export function ExerciseStage({
   onReps,
   onRir,
   onIntensity,
-  onCardioToggle,
+  onCardioMinutes,
 }: {
   ex: Exercise;
   item: PlannedExercise;
@@ -96,7 +98,7 @@ export function ExerciseStage({
   onReps: (i: number, oldVal: string, val: string) => void;
   onRir: (i: number, val: number) => void;
   onIntensity: (i: number, val: number) => void;
-  onCardioToggle: (done: boolean) => void;
+  onCardioMinutes: (minuten: string) => void;
 }) {
   // Der manuell geöffnete Satz; sonst der erste offene Arbeitssatz.
   const [editIdx, setEditIdx] = useState<number | null>(null);
@@ -104,10 +106,12 @@ export function ExerciseStage({
   const reduce = useReducedMotion();
 
   const cardio = ex.pattern === "cardio";
+  const { equip } = useTraining();
+  const modell = modelleFuer(ex, equip)[0];
   const geraet = geraetVon(ex);
   const foto = useGeraetFoto(geraet);
   // Ohne eigenes Foto: das mitgelieferte Bild (kleine Datei) als Kachel.
-  const bild = foto ? null : geraetBildUrl(geraet, true);
+  const bild = foto ? null : modell ? modellBild(modell) : geraetBildUrl(geraet, true);
   // Bewegungsbild als Kachel rechts — außer ein eigenes Gerätefoto füllt die
   // Karte (das hat Vorrang, wie bisher).
   const bewegt = !cardio && !foto && hatBewegung(ex.id);
@@ -137,6 +141,7 @@ export function ExerciseStage({
   // Schrift nicht in eine Zeile — eine Stufe kleiner statt Silbentrennung.
   const langesWort = ex.name.split(/\s+/).some((w) => w.length > 12);
   const cardioDone = !!sets[0] && sets[0].reps !== "" && sets[0].reps != null;
+  const [minuten, setMinuten] = useState(() => String(sets[0]?.reps || item.repLow));
   const figur = figurFor(ex);
 
   // „Letztes Mal“: stärkster Arbeitssatz nach der Rekord-Kennzahl der Übung
@@ -217,6 +222,7 @@ export function ExerciseStage({
           >
             {ex.name}
           </h2>
+          {modell && <p className="mt-1 text-xs">{modell.label}</p>}
           <p className="mt-1 text-sm font-semibold tabular-nums">
             {stand}
             {zielLabel && !alleErledigt ? ` · ${zielLabel}` : ""}
@@ -245,7 +251,7 @@ export function ExerciseStage({
               alt=""
               draggable={false}
               decoding="async"
-              className="h-full w-full object-cover"
+              className={cn("h-full w-full", bild.startsWith("/geraete/life-fitness/") ? "bg-white object-contain" : "object-cover")}
             />
           </div>
         )}
@@ -303,14 +309,23 @@ export function ExerciseStage({
               ))}
             </ol>
           )}
+          {!cardioDone && (
+            <label className="mb-3 flex items-center justify-between gap-2 text-sm font-bold">
+              Dauer in Minuten
+              <input type="text" inputMode="numeric" maxLength={3}
+                className="h-11 w-20 rounded-inner border-dick border-rand bg-surface-1 text-center text-base tabular-nums"
+                value={minuten} onChange={(e) => setMinuten(e.target.value.replace(/\D/g, ""))} />
+            </label>
+          )}
           <Button
             variant={cardioDone ? "secondary" : "primary"}
             size="lg"
             full
-            onClick={() => onCardioToggle(!cardioDone)}
+            disabled={!cardioDone && Number(minuten) < 1}
+            onClick={() => onCardioMinutes(cardioDone ? "" : String(Number(minuten)))}
           >
             <Check size={18} strokeWidth={2.5} aria-hidden />
-            {cardioDone ? "Erledigt" : "Als erledigt markieren"}
+            {cardioDone ? `${sets[0].reps} Min · Ändern` : "Als erledigt markieren"}
           </Button>
         </div>
       ) : (

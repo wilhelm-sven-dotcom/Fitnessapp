@@ -15,7 +15,9 @@
 import { plateauSignals } from "@/lib/advisor";
 import { balanceRatios } from "@/lib/balance";
 import type { CardioLevel } from "@/lib/coaching";
-import { fmtKg, fmtPct, isoWeek } from "@/lib/format";
+import { stufeHoch } from "@/lib/progression";
+import { technikTipp } from "@/lib/technik";
+import { fmtGewicht, fmtKg, fmtPct, isoWeek } from "@/lib/format";
 import { projectionTargets } from "@/lib/projection-targets";
 import type { FatigueState } from "@/lib/fatigue";
 import { ENTLASTUNG_PROZENT, deloadAktiv, type PhaseState } from "@/lib/periodization";
@@ -340,7 +342,7 @@ function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDire
     return {
       kind: "first",
       severity: "info",
-      text: "Erste Einheit wartet. Ich schaue ab Satz eins zu.",
+      text: "Die erste Einheit wartet. Trag deine Sätze ein, damit ich den nächsten Plan anpassen kann.",
       reason: `${recTpl.name}, rund ${estimatedMin} Minuten — danach stelle ich deine Ziele schärfer.`,
     };
   }
@@ -515,7 +517,7 @@ export function trainerState(input: TrainerInput): TrainerState {
       : pick(
           [
             `Alles im Blick — ${input.weekCount}/${WOCHENZIEL} Einheiten erfasst.`,
-            "Ich beobachte. Du lieferst.",
+            "Ich nutze deine Einträge für den nächsten Plan.",
             `Mission bei ${fmtPct(mission.pct)} — Kurs halten.`,
             "Signale laufen. Ich melde mich, wenn etwas kippt.",
           ],
@@ -641,6 +643,7 @@ export function liveLine(opts: {
   presc: Prescription;
   record: ExRecord | null;
   readiness: ReadinessScale;
+  weightStep?: number;
   /** Letzte Leistung der Übung — fürs Schattenrennen (Überhol-Kommentar). */
   lastPerf?: LastPerf | null;
   seed?: number;
@@ -651,8 +654,25 @@ export function liveLine(opts: {
 
   const filled = (sets ?? []).filter((s) => !s.warmup && isFilled(s));
 
+  // Erschöpfung und Schonung haben Vorrang vor Rekordjagd und Motivation.
+  const lastSet = filled[filled.length - 1];
+  if (lastSet && (lastSet.rir === 0 || lastSet.intensity === 5)) {
+    const leichter = ex.id === "assisted_chin" || ex.id === "assisted_dip"
+      ? "Mehr Gegengewicht erleichtert die Bewegung."
+      : ex.unit === "Sek" ? "Verkürze bei Bedarf die Haltezeit."
+      : ex.weighted ? "Reduziere bei Bedarf das Gewicht." : "Plane weniger Wiederholungen ein.";
+    return { text: `Du warst am Limit. ${leichter}`, tone: "watch", kind: "rir" };
+  }
+  if (readiness.loadMult < 1 || readiness.cap || presc.reason === "lighter") {
+    const tipp = technikTipp(ex);
+    return {
+      text: `Heute ruhig einsteigen. ${tipp || "Lass etwas Kraft in Reserve."}`,
+      tone: "ok", kind: "readiness",
+    };
+  }
+
   // ① Rekord gefallen.
-  if (record && filled.some((s) => beatsRecord(ex, s, record))) {
+  if (record && lastSet && beatsRecord(ex, lastSet, record)) {
     return {
       text: pick(["Neuer Rekord. Den nimmt dir keiner.", "Rekord! Genau dafür trainierst du."], seed),
       tone: "push",
@@ -712,34 +732,17 @@ export function liveLine(opts: {
     }
   }
 
-  // ③ RIR-Feedback auf den letzten gefüllten Satz.
-  const lastSet = filled[filled.length - 1];
-  if (lastSet && lastSet.rir != null) {
-    if (lastSet.rir === 0) {
-      return {
-        text: "Grenze getroffen — Respekt. Nächster Satz ruhig.",
-        tone: "watch",
-        kind: "rir",
-      };
-    }
-    if (lastSet.rir >= 4) {
-      return {
-        text: ex.weighted
-          ? "Da war mehr drin — plus 2,5 kg?"
-          : "Da war mehr drin — nächstes Mal mehr Wiederholungen.",
-        tone: "push",
-        kind: "rir",
-      };
-    }
-  }
-
-  // ④ Readiness gedrosselt.
-  if (readiness.loadMult < 1 || readiness.cap) {
-    return {
-      text: "Heute bewusst gedrosselt — Qualität zählt doppelt.",
-      tone: "ok",
-      kind: "readiness",
-    };
+  // ③ Die Stufe richtet sich nach dem Ort. Bei großem Sprung oder
+  // fehlender Last lieber die Ausführung festigen.
+  if (lastSet && lastSet.rir != null && lastSet.rir >= 4) {
+    const w = Number(lastSet.weight);
+    const next = stufeHoch(w, opts.weightStep);
+    const text = Number(lastSet.reps) < ex.repHigh
+      ? "Du hast noch Luft. Probiere eine weitere kontrollierte Wiederholung."
+      : ex.weighted && w > 0 && next <= w * 1.1
+        ? `Wenn die Technik stabil bleibt, ist die nächste Stufe ${fmtGewicht(next)} kg.`
+        : technikTipp(ex) || "Halte den Bewegungsablauf kontrolliert.";
+    return { text, tone: "ok", kind: "rir" };
   }
 
   // ⑤ Progressions-Hinweis aus der Verordnung.
@@ -754,12 +757,10 @@ export function liveLine(opts: {
       return { text: "Etwas zurück, dafür sauber — so wächst es weiter.", tone: "ok", kind: "presc" };
     case "hold":
       return { text: "Gleiches Gewicht, bessere Wiederholungen.", tone: "ok", kind: "presc" };
-    case "lighter":
-      return { text: "Nach der Pause kontrolliert rein.", tone: "ok", kind: "presc" };
     case "start":
       return {
         text: presc.suggestedWeight
-          ? `Start mit ${fmtKg(presc.suggestedWeight)} kg — locker bleiben, zwei bis drei im Tank.`
+          ? `Schätzung für den Start · ${fmtGewicht(presc.suggestedWeight)} kg. Teste erst leicht und lass zwei bis drei Wiederholungen in Reserve.`
           : "Startgewicht finden — zwei bis drei im Tank lassen.",
         tone: "ok",
         kind: "presc",

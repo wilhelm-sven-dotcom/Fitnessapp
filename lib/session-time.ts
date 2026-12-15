@@ -36,6 +36,13 @@ const isCompound = (p: Pattern) => COMPOUND.includes(p);
 const EINGELENKIG: ReadonlySet<string> = new Set([
   "leg_extension",
   "leg_curl",
+  "seated_leg_curl",
+  "kneeling_curl",
+  "glute_kickback",
+  "glute_bridge_machine",
+  "hip_adduction",
+  "hip_abduction",
+  "seated_back_extension",
   "back_ext",
   "glutebridge",
   "pull_through",

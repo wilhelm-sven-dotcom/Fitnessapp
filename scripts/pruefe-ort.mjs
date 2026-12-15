@@ -13,14 +13,15 @@
  *   E  Bearbeitete Einheit + Umschalten → Hinweis statt stiller
  *      Neukomposition (0 Anfragen); der Knopf stellt dann für den Ort neu
  *      zusammen.
- *   F  Im Studio „Kraftgeräte“ (Sammelknopf) abwählen → Heute stellt die
- *      unberührte Einheit ohne Maschinen neu zusammen.
+ *   F  Studio auf drei Kabelstationen einschränken und die weiteren
+ *      Kraftgeräte an- und abwählen → neuer Plan nur für diese Stationen.
+ *   G  Vorlage nach einem Neuladen im Bildkatalog wiederherstellen.
  *
  * Läuft gegen den Produktions-Build auf Port 3199 (wie scripts/smoke.mjs).
  * Aufruf: npm run build && npm run pruefe:ort
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { require } from "tsx/cjs/api";
 import { chromium } from "playwright";
 
 const PORT = 3199;
@@ -49,16 +50,11 @@ const pruefe = (ok, text) => {
 };
 
 // Maschinen- und Kabel-Übungen direkt aus dem Katalog (eine Quelle).
-const katalog = readFileSync(new URL("../lib/exercises.ts", import.meta.url), "utf8");
-// Maschinen sind die Einzelgeräte `m_*` (vorher ein Sammel-Key `machine`).
-const idsMit = (passt) =>
-  new Set(
-    [...katalog.matchAll(/id: "([a-z0-9_]+)"[^\n]*?req: \[([^\]]*)\]/g)]
-      .filter((m) => passt(m[2]))
-      .map((m) => m[1]),
-  );
-const MASCHINE = idsMit((req) => /"m_[a-z]+"/.test(req));
-const KABEL = idsMit((req) => req.includes('"cable"'));
+const { LIB } = require("../lib/exercises.ts", import.meta.url);
+const { STUDIO_LF1 } = require("../lib/life-fitness.ts", import.meta.url);
+const idsMit = (passt) => new Set(LIB.filter((ex) => ex.req.some(passt)).map((ex) => ex.id));
+const MASCHINE = idsMit((req) => req.startsWith("m_"));
+const KABEL = idsMit((req) => req === "cable");
 pruefe(MASCHINE.size >= 5 && KABEL.size >= 5, `Katalog gelesen (${MASCHINE.size} Maschine, ${KABEL.size} Kabel)`);
 
 const browser = await chromium.launch({ executablePath: exe });
@@ -121,8 +117,9 @@ try {
   const b = anfragen[anfragen.length - 1] ?? {};
   pruefe(b.ort?.name === "Studio", `B · Anfrage nennt den Ort („${b.ort?.name}“)`);
   pruefe(
-    Array.isArray(b.ort?.geraete) && b.ort.geraete.includes("Beinpresse"),
-    "B · Geräte-Liste nennt die Einzelgeräte (Beinpresse)",
+    Array.isArray(b.ort?.geraete) && b.ort.geraete.includes("Insignia Arc Leg Press") &&
+      b.ort.geraete.includes("Symbio Runner") && !b.ort.geraete.includes("Hack-Squat"),
+    "B · Geräte-Liste nennt die ausgewählten Modelle",
   );
   pruefe(b.ort?.nurGeraete === true, "B · Anfrage sagt „nur an Geräten“");
   pruefe(
@@ -134,6 +131,40 @@ try {
     (b.availableIds ?? []).length > 0 && frei.length === 0,
     `B · Studio nur an Geräten: keine freien Übungen (${frei.slice(0, 4).join(", ") || "keine"})`,
   );
+
+  // Übungen ansehen, ohne das Training zu starten oder die Planung zu ändern.
+  {
+    const zustand = () => pg.evaluate(() => JSON.stringify(["today", "active", "log"].map(
+      (key) => localStorage.getItem("wilhelm-training-" + key),
+    )));
+    const vorher = await zustand();
+    const zeilen = pg.locator("[data-exercise-id] button");
+    const vorschau = pg.getByRole("dialog");
+    const oeffnen = pg.getByRole("button", { name: "Vorschau", exact: true });
+    await oeffnen.click();
+    await vorschau.getByText("Ausführung", { exact: true }).waitFor();
+    const name = await vorschau.getByRole("heading", { level: 3 }).innerText();
+    pruefe((await zeilen.first().innerText()).includes(name) &&
+      await vorschau.getByText(/Life Fitness · \d{3}/).count() > 0,
+      "B · Vorschau öffnet passende Übung und Modell im Studio");
+    await vorschau.getByRole("button", { name: "Nächste Übung" }).click();
+    const weiter = await vorschau.getByRole("heading", { level: 3 }).innerText();
+    pruefe(name !== weiter && (await zeilen.nth(1).innerText()).includes(weiter), "B · Vorschau blättert in Planreihenfolge");
+    await vorschau.getByRole("button", { name: "Vorherige Übung" }).click();
+    await pg.keyboard.press("Escape");
+    await vorschau.waitFor({ state: "hidden" });
+    pruefe(await oeffnen.evaluate((e) => document.activeElement === e), "B · Escape gibt den Fokus zurück");
+    await zeilen.first().click();
+    await vorschau.getByRole("button", { name: "Bild 4 von 4 anzeigen" }).click();
+    pruefe(await vorschau.locator(".bewegung").evaluate((e) => getComputedStyle(e).backgroundPositionX === "100%"),
+      "B · Einzelbild hält am Umkehrpunkt");
+    await vorschau.getByRole("button", { name: "Gerät", exact: true }).click();
+    await vorschau.locator('img[src*="/geraete/life-fitness/"]').first().waitFor();
+    await vorschau.getByRole("button", { name: /schließen$/ }).click();
+    await vorschau.waitFor({ state: "hidden" });
+    pruefe(vorher === await zustand() && anfragen.length === 1,
+      "B · ohne Start, weitere ATLAS-Anfrage oder Änderungen an Plan und Verlauf");
+  }
 
   // ── C · Umschalten auf Zuhause → ohne Maschinen und Kabel ─────────────
   await ortKnopf("Zuhause").click();
@@ -189,8 +220,23 @@ try {
   // ── F · Geräte im Studio ändern → Heute komponiert ohne Maschinen ─────
   await pg.goto(BASE + "/settings", { waitUntil: "networkidle" });
   await pg.getByText("Orte & Geräte").first().waitFor({ timeout: 8000 });
+  const lf = pg.getByRole("button", { name: /^Life Fitness/ });
+  pruefe((await lf.innerText()).includes("38 ausgewählt"), "F · 38 Modelle im Studio");
+  await lf.click();
+  const dialog = pg.getByRole("dialog");
+  const knopf = (name) => dialog.getByRole("button", { name, exact: true });
+  await knopf("Nummern einfügen").click();
+  const nummern = dialog.getByLabel("Nummern aus dem Bildkatalog");
+  await nummern.fill("LF1: 066, 000");
+  pruefe(await knopf("Übernehmen").isDisabled(), "F · fehlerhafte Listen lassen sich nicht übernehmen");
+  await nummern.fill("LF1: 066, 068, 069");
+  await knopf("3 übernehmen").click();
+  await knopf("Speichern").click();
+  await dialog.waitFor({ state: "hidden" });
   const kraft = pg.getByRole("button", { name: "Kraftgeräte" });
-  pruefe((await kraft.getAttribute("aria-pressed")) === "true", "F · Studio hat Kraftgeräte");
+  await kraft.click();
+  await pg.waitForTimeout(400);
+  pruefe((await kraft.getAttribute("aria-pressed")) === "true", "F · weitere Kraftgeräte eingeschaltet");
   await kraft.click();
   await pg.waitForTimeout(400);
   pruefe((await kraft.getAttribute("aria-pressed")) === "false", "F · Kraftgeräte abgewählt");
@@ -205,6 +251,26 @@ try {
     "F · keine Maschinen-Ids mehr in der Anfrage",
   );
   pruefe(ohne(await listenIds(), MASCHINE).length === 0, "F · Liste ohne Maschinen");
+  pruefe(f.availableIds?.includes("lat_pulldown") && f.availableIds.includes("cable_row") &&
+    !f.availableIds.includes("cable_fly"), "F · nur passende Kabelübungen");
+
+  await pg.goto(BASE + "/settings", { waitUntil: "networkidle" });
+  await lf.click();
+  await knopf("Auswahl (3)").click();
+  await knopf("Treffer abwählen").click();
+  await knopf("Abbrechen").click();
+  await dialog.waitFor({ state: "hidden" });
+  pruefe((await lf.innerText()).includes("3 ausgewählt"), "G · Abbrechen verwirft Änderungen");
+  await lf.click();
+  await knopf("Nummern einfügen").click();
+  await knopf("Studiovorlage laden (38)").click();
+  await knopf("Speichern").click();
+  await pg.reload({ waitUntil: "networkidle" });
+  await lf.waitFor();
+  const gyms = await pg.evaluate(() => JSON.parse(localStorage.getItem("wilhelm-training-gyms")));
+  const modelle = (name) => gyms.find((g) => g.name === name).equip.filter((k) => k.startsWith("lf:"));
+  pruefe(modelle("Studio").join() === STUDIO_LF1.join() && !modelle("Zuhause").length,
+    "G · nach Reload alle Modelle am richtigen Ort");
 } catch (e) {
   pruefe(false, `Ablauf abgebrochen: ${e instanceof Error ? e.message : String(e)}`);
 }

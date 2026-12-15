@@ -78,6 +78,7 @@ export const REGION_AUF: Record<Region, string> = {
 
 const MUSCLE_REGION: Record<Muscle, Region> = {
   quads: "unterkoerper",
+  adductors: "unterkoerper",
   hamstrings: "unterkoerper",
   glutes: "unterkoerper",
   calves: "unterkoerper",

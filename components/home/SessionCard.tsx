@@ -1,7 +1,7 @@
 "use client";
 
-import { Pencil, RefreshCw } from "lucide-react";
-import { useMemo } from "react";
+import { BookOpen, ChevronRight, Pencil, RefreshCw } from "lucide-react";
+import { useImperativeHandle, useMemo, useState, type Ref } from "react";
 import { BewegungsMini } from "@/components/bewegung/BewegungsMini";
 import { GeraetBild } from "@/components/geraete/GeraetBild";
 import { PhasenFigur } from "@/components/phasen/PhasenFigur";
@@ -10,14 +10,20 @@ import { Pressable } from "@/components/ui/pressable";
 import { Sprechblase } from "@/components/ui/Sprechblase";
 import { WishBar } from "@/components/home/WishBar";
 import { useTraining } from "@/components/providers/TrainingProvider";
+import { GuideSheet } from "@/components/workout/GuideSheet";
+import {
+  itemExercise,
+  prefillFor,
+  startScale,
+  type ActiveSessionState,
+} from "@/lib/active-session";
 import { effectiveProfile } from "@/lib/athlete";
 import { hatBewegung } from "@/lib/bewegung";
 import { fmtGewicht } from "@/lib/format";
 import { REGION_AUF, REGION_FLAECHE, regionOf } from "@/lib/phasen/band";
+import { modelleFuer } from "@/lib/life-fitness";
 import { geraetVon } from "@/lib/geraete";
 import { figurFor } from "@/lib/phasen/figuren";
-import { presc } from "@/lib/progression";
-import { startWeight } from "@/lib/start-weight";
 import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 import type { DailySession } from "@/lib/session-model";
 import { ATLAS_MIN_UEBUNGEN, uebungsLage, type AtlasFehler } from "@/lib/today-session";
@@ -26,6 +32,7 @@ import type { Exercise } from "@/lib/types";
 /** Warum nur der Basisplan steht — vorher hieß JEDER Ausgang „nicht
  *  erreichbar“, auch das Minuten-Limit, gegen das Weiterklicken nicht hilft. */
 const FEHLER_TEXT: Record<AtlasFehler, string> = {
+  schonung: "Basisplan · Mit deinen Schonbereichen bleiben zu wenige Übungen für ATLAS.",
   limit: "Plan: Basisplan. ATLAS ist ausgelastet, in einer Minute nochmal",
   zeit: "Plan: Basisplan. ATLAS brauchte zu lange",
   netz: "Plan: Basisplan. ATLAS war nicht erreichbar",
@@ -56,8 +63,10 @@ function zielVon(sets: number, lo: number, hi: number, sek: boolean): string {
  * „Los geht’s“ stehen im Dock über der Tab-Leiste (StartDock).
  */
 export function SessionCard({
+  ref,
   session,
   allLib,
+  entries,
   onEdit,
   onRegenerate,
   regenerating,
@@ -65,8 +74,10 @@ export function SessionCard({
   locked,
   spareSlot,
 }: {
+  ref?: Ref<() => void>;
   session: DailySession;
   allLib: Exercise[];
+  entries?: ActiveSessionState["entries"];
   onEdit: () => void;
   /** Neu ansetzen, optional mit Wunsch-Text. */
   onRegenerate: (wish?: string) => void;
@@ -78,36 +89,84 @@ export function SessionCard({
   /** Slot für den „Rücken schonen"-Schalter der Startseite. */
   spareSlot?: React.ReactNode;
 }) {
-  const { lastPerf, settings, body, weightStep, has, disabledExercises } = useTraining();
+  const {
+    equip,
+    lastPerf,
+    settings,
+    body,
+    daysAgo,
+    weightStep,
+    has,
+    disabledExercises,
+    todayReadiness,
+  } = useTraining();
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
 
-  // Gewichts-Vorschlag je Übung (presc; ohne Historie: Startgewichts-Engine)
-  // und der Sprung gegenüber dem letzten Mal.
   const zeilen = useMemo(() => {
-    const profile = effectiveProfile(settings, body);
-    return session.items.map((it) => {
-      const ex = byId.get(it.exerciseId);
-      if (!ex) return null;
+    const opts = {
+      allLib,
+      lastPerf,
+      daysAgo,
+      weightStep,
+      variant: session.variant,
+      scale: startScale(settings, todayReadiness),
+      profile: effectiveProfile(settings, body),
+    };
+    return session.items.flatMap((it) => {
+      const basis = byId.get(it.exerciseId);
+      if (!basis) return [];
+      const ex = itemExercise(basis, it);
       const lp = lastPerf(ex.id);
-      const startW =
-        !lp && ex.weighted
-          ? startWeight(ex, profile, { step: weightStep })?.w
-          : undefined;
-      const p = presc(ex, lp, { step: weightStep, startW });
-      const weight = ex.weighted && p.suggestedWeight ? p.suggestedWeight : null;
-      const lastTop = lp
-        ? Math.max(0, ...lp.sets.filter((s) => !s.warmup).map((s) => Number(s.weight) || 0))
-        : 0;
+      const sets =
+        entries?.[it.id] ?? prefillFor(it, basis, { ...opts, lastPerf: () => lp }, false);
+      const arbeit = sets.filter((s) => !s.warmup);
+      const weight = ex.weighted
+        ? Number((arbeit.find((s) => !s.reps) ?? arbeit[0])?.weight) || null
+        : null;
+      const lastTop = Math.max(
+        0,
+        ...(lp?.sets ?? [])
+          .filter((s) => !s.warmup && Number(s.reps) > 0)
+          .map((s) => Number(s.weight) || 0),
+      );
       const plus = weight != null && lastTop > 0 && weight > lastTop ? weight - lastTop : null;
-      return {
-        it,
-        ex,
-        weight,
-        plus,
-        ziel: zielVon(it.sets, it.repLow, it.repHigh, ex.unit === "Sek"),
-      };
+      const ziel =
+        ex.pattern === "cardio"
+          ? `${it.repLow}${it.repHigh > it.repLow ? `–${it.repHigh}` : ""} Min`
+          : session.variant === "exam" && ex.weighted && lastTop > 0
+            ? "5 · 4 · 3 Wdh"
+            : zielVon(arbeit.length || it.sets, it.repLow, it.repHigh, ex.unit === "Sek");
+      return [{ it, ex, weight, plus, ziel, geschaetzt: !lp && !entries && !!weight }];
     });
-  }, [session.items, byId, lastPerf, settings, body, weightStep]);
+  }, [
+    session.items,
+    session.variant,
+    byId,
+    allLib,
+    lastPerf,
+    settings,
+    body,
+    weightStep,
+    daysAgo,
+    todayReadiness,
+    entries,
+  ]);
+
+  // Während ATLAS antwortet, kann sich die Liste ändern. Die geöffnete
+  // Vorschau bleibt bei ihrer Übung, auch wenn der neue Plan i1 erneut nutzt.
+  const [vorschau, setVorschau] = useState<{
+    index: number;
+    liste: typeof zeilen;
+    planId: string;
+  } | null>(null);
+  const aktiv = vorschau?.liste[vorschau.index];
+  useImperativeHandle(
+    ref,
+    () => () => {
+      if (zeilen.length) setVorschau({ index: 0, liste: zeilen, planId: session.id });
+    },
+    [session.id, zeilen],
+  );
 
   // ATLAS plant erst ab fünf wählbaren Übungen. Die Meldung sagt, woran es
   // liegt: im Katalog ausgeblendet oder zu wenige Geräte am Ort.
@@ -120,85 +179,125 @@ export function SessionCard({
   }, [allLib, has, disabledExercises]);
 
   const quelle = regenerating
-    ? "Plan: Basisplan steht — ATLAS stellt gerade um"
+    ? "Basisplan steht · ATLAS stellt gerade um"
     : session.source === "atlas"
       ? "Plan: von ATLAS zusammengestellt"
-      : settings.aiPlanning === false
-        ? "Plan: Basisplan (KI abgeschaltet)"
-        : atlasFehler === "wenig"
-          ? wenigText
-          : FEHLER_TEXT[atlasFehler ?? "netz"];
+      : session.source === "manuell"
+        ? "Eigener Plan"
+        : settings.aiPlanning === false
+          ? "Basisplan · KI ausgeschaltet"
+          : atlasFehler === "wenig"
+            ? wenigText
+            : atlasFehler && atlasFehler !== "abgebrochen"
+              ? FEHLER_TEXT[atlasFehler]
+              : "Plan: Basisplan";
 
   return (
     <div className="mb-4 space-y-3">
       {/* Übungen: Nummer als Kachel in der Regionsfarbe, Figur in Tinte,
           Schema · Muskel, Gewicht rechts. */}
       <section className="overflow-hidden rounded-card border-dick border-rand bg-surface-1 shadow-hart">
-        <div className="flex items-baseline justify-between gap-3 px-4 pb-1 pt-3.5">
-          <h2 className="min-w-0 font-display text-lg font-extrabold leading-tight text-fg">
+        <div className="px-4 pb-2 pt-3.5">
+          <h2 className="font-display text-lg font-extrabold leading-tight text-fg">
             {session.name}
           </h2>
+          <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-accent-ink">
+            <BookOpen size={16} aria-hidden /> Übung antippen für die Anleitung
+          </p>
         </div>
-      <ol>
-        {zeilen.map((z, i) => {
-          if (!z) return null;
-          const m = muscleOf(z.ex);
-          const region = regionOf(z.ex);
-          return (
-            <li
-              key={z.it.id}
-              data-exercise-id={z.ex.id}
-              className={i > 0 ? "border-t-2 border-dashed border-line-card" : undefined}
-            >
-              <div className="flex items-center gap-3 px-4 py-3">
-                <span
-                  aria-hidden
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-kachel border-dick border-rand font-display text-sm font-extrabold tabular-nums"
-                  style={{ backgroundColor: REGION_FLAECHE[region], color: REGION_AUF[region] }}
+        <ol>
+          {zeilen.map((z, i) => {
+            const m = muscleOf(z.ex);
+            const region = regionOf(z.ex);
+            const modell = modelleFuer(z.ex, equip)[0];
+            const geraet = geraetVon(z.ex);
+            return (
+              <li
+                key={z.it.id}
+                data-exercise-id={z.ex.id}
+                className={i > 0 ? "border-t-2 border-dashed border-line-card" : undefined}
+              >
+                <Pressable
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => setVorschau({ index: i, liste: zeilen, planId: session.id })}
+                  className="flex w-full items-center gap-2 px-3 py-3 text-left hover:bg-surface-2 focus-visible:ring-inset"
                 >
-                  {i + 1}
-                </span>
-                {geraetVon(z.ex) ? (
-                  <span
-                    aria-hidden
-                    className="h-8 w-11 shrink-0 overflow-hidden rounded-xs border-2 border-rand bg-surface-1"
-                  >
-                    <GeraetBild geraet={geraetVon(z.ex)!} dekorativ klein />
-                  </span>
-                ) : hatBewegung(z.ex.id) ? (
-                  <BewegungsMini id={z.ex.id} />
-                ) : (
-                  <span aria-hidden className="w-11 shrink-0 px-1.5">
-                    <PhasenFigur figur={figurFor(z.ex)} color="var(--fg)" />
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-base font-semibold leading-snug text-fg">{z.ex.name}</p>
-                  <p className="mt-0.5 text-sm tabular-nums text-muted">
-                    {z.ziel} · {MUSCLE_LABEL[m.primary]}
-                  </p>
-                </div>
-                {z.weight != null && (
-                  <p className="shrink-0 text-right tabular-nums">
-                    {z.plus != null && (
-                      <span className="mr-1.5 text-sm font-semibold text-info">
-                        +{fmtGewicht(z.plus)}
+                  <span aria-hidden className="relative mr-1 shrink-0">
+                    {hatBewegung(z.ex.id) ? (
+                      <BewegungsMini id={z.ex.id} className="h-14 w-14" />
+                    ) : geraet ? (
+                      <span className="block h-14 w-14 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1">
+                        <GeraetBild modell={modell} geraet={geraet} dekorativ klein />
+                      </span>
+                    ) : (
+                      <span className="block w-14 px-2">
+                        <PhasenFigur figur={figurFor(z.ex)} color="var(--fg)" />
                       </span>
                     )}
-                    <span className="text-lg font-bold text-fg">{fmtGewicht(z.weight)}</span>
-                    <span className="ml-0.5 text-sm text-muted">kg</span>
-                  </p>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+                    <span
+                      className="absolute -left-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-rand font-display text-xs font-extrabold tabular-nums"
+                      style={{ backgroundColor: REGION_FLAECHE[region], color: REGION_AUF[region] }}
+                    >
+                      {i + 1}
+                    </span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="sr-only">Anleitung für </span>
+                    <span className="block break-words font-display text-base font-extrabold leading-tight text-fg">
+                      {z.ex.name}
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm leading-tight tabular-nums text-muted">
+                      <span>{z.ziel}</span>
+                      {z.weight != null && (
+                        <span className="whitespace-nowrap font-bold text-fg">
+                          {z.geschaetzt && <span className="font-medium text-muted">ca. </span>}
+                          {fmtGewicht(z.weight)} kg
+                          {z.plus != null && (
+                            <span className="ml-1 text-xs text-info">+{fmtGewicht(z.plus)}</span>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-1 block break-words text-xs leading-tight text-muted">
+                      {modell?.label ??
+                        (z.ex.pattern === "cardio" ? z.ex.tag : MUSCLE_LABEL[m.primary])}
+                    </span>
+                  </span>
+                  <ChevronRight className="shrink-0 text-accent-ink" size={20} aria-hidden />
+                </Pressable>
+              </li>
+            );
+          })}
+        </ol>
         <Kicker className="border-t-2 border-dashed border-line-card px-4 py-2.5 text-3xs">
           {quelle}
           {session.edited ? " · angepasst" : ""}
         </Kicker>
       </section>
+
+      <GuideSheet
+        open={!!aktiv}
+        onClose={() => setVorschau(null)}
+        ex={aktiv?.ex ?? null}
+        plan={
+          aktiv && vorschau
+            ? {
+                itemId: aktiv.it.id,
+                index: vorschau.index,
+                anzahl: vorschau.liste.length,
+                ziel:
+                  aktiv.ziel +
+                  (aktiv.weight == null
+                    ? ""
+                    : ` · ${aktiv.geschaetzt ? "ca. " : ""}${fmtGewicht(aktiv.weight)} kg`),
+                why: aktiv.it.why,
+                aktualisiert: vorschau.planId !== session.id,
+                wechseln: (index) => setVorschau({ ...vorschau, index }),
+              }
+            : undefined
+        }
+      />
 
       {/* ATLAS sagt, warum heute diese Einheit — als Sprechblase. */}
       {session.briefing && <Sprechblase>{session.briefing}</Sprechblase>}
@@ -223,7 +322,11 @@ export function SessionCard({
               // (app/page.tsx, atlasAbort), es kann sich nichts stauen.
               className="flex min-h-11 items-center gap-2 rounded-pill border-dick border-rand bg-surface-1 px-4 font-display text-sm font-extrabold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
             >
-              <RefreshCw size={16} aria-hidden className={regenerating ? "opacity-50" : undefined} />
+              <RefreshCw
+                size={16}
+                aria-hidden
+                className={regenerating ? "opacity-50" : undefined}
+              />
               {regenerating ? "ATLAS ordnet an …" : "Neu ansetzen"}
             </Pressable>
             {spareSlot}

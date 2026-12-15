@@ -10,6 +10,7 @@ const SHORT_LABEL: Record<Muscle, string> = {
   triceps: "Trizeps",
   forearms: "Unterarme",
   quads: "Quad",
+  adductors: "Addukt.",
   hamstrings: "Beinr.",
   glutes: "Gesäß",
   calves: "Waden",
@@ -86,7 +87,7 @@ const PAIRS: {
     aLabel: "Oben",
     bLabel: "Beine",
     a: ["chest", "back", "shoulders", "biceps", "triceps", "forearms"],
-    b: ["quads", "hamstrings", "glutes", "calves"],
+    b: ["quads", "hamstrings", "glutes", "adductors", "calves"],
   },
 ];
 

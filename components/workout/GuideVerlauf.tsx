@@ -26,7 +26,8 @@ export function GuideVerlauf({ ex }: { ex: Exercise }) {
       for (let i = sets.length - 1; i >= 0 && out.length < 3; i--) {
         const st = sets[i];
         const rir = e.unit !== "Sek" && st.rir != null ? ` · RIR ${st.rir}` : "";
-        out.push({ date: s.date, text: `${fmtSatz(st.weight, st.reps, e.unit === "Sek")}${rir}` });
+        const text = e.unit === "Min" ? `${st.reps} Min` : `${fmtSatz(st.weight, st.reps, e.unit === "Sek")}${rir}`;
+        out.push({ date: s.date, text });
       }
       if (out.length >= 3) break;
     }

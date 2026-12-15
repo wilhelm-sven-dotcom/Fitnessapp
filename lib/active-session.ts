@@ -2,9 +2,10 @@ import type { EffectiveProfile } from "@/lib/athlete";
 import { aufwaermPlan } from "@/lib/aufwaermsaetze";
 import { ENTLASTUNG_LAST, deloadAktiv } from "@/lib/periodization";
 import { pauseStufe, presc, warmupSets, type PauseStufe } from "@/lib/progression";
-import { NEUTRAL_SCALE, band, scaleFor, type ReadinessScale } from "@/lib/readiness";
+import { NEUTRAL_SCALE, band, saetzeNachTagesform, scaleFor, type ReadinessScale } from "@/lib/readiness";
 import { startWeight } from "@/lib/start-weight";
-import type { DailySession, PlannedExercise } from "@/lib/session-model";
+import { passeZeitAn, resolveDailySession, type DailySession, type PlannedExercise } from "@/lib/session-model";
+import { estimateSessionMin } from "@/lib/session-time";
 import { KEYS, storage } from "@/lib/storage";
 import type {
   AppSettings,
@@ -186,8 +187,8 @@ export function startScale(
   );
 }
 
-/** Tagesform-Satzdelta auf die Einheit anwenden (Klammer 2..sets+1, nur
- *  Gewichts-Übungen; die Prüfung bringt ihre eigene Rampe mit). */
+/** Nur Gewichtsübungen anpassen. Ein einzelner Satz bleibt auch bei
+ *  Entlastung ein Satz. Die Prüfung bringt ihre eigene Rampe mit. */
 export function applySetDelta(
   session: DailySession,
   allLib: Exercise[],
@@ -200,10 +201,30 @@ export function applySetDelta(
     items: session.items.map((it) => {
       const ex = byId.get(it.exerciseId);
       if (!ex?.weighted) return it;
-      const sets = Math.max(2, Math.min(it.sets + 1, it.sets + scale.setDelta));
+      const sets = saetzeNachTagesform(it.sets, scale);
       return sets === it.sets ? it : { ...it, sets };
     }),
   };
+}
+
+/** Vor dem Start und beim Start dieselben Sätze anzeigen. Nur Extras aus
+ *  guter Tagesform kürzen, wenn sie nicht mehr ins Zeitfenster passen. */
+export function planZumStart(
+  basis: DailySession,
+  allLib: Exercise[],
+  has: (k: string) => boolean,
+  scale: ReadinessScale,
+  budgetMin: number,
+  backSafe: boolean,
+): DailySession {
+  const session = applySetDelta(basis, allLib, scale);
+  if (scale.setDelta <= 0 || basis.edited || basis.variant === "reset" || basis.variant === "exam")
+    return session;
+  const vorher = estimateSessionMin(resolveDailySession(basis, allLib, has));
+  return passeZeitAn(session, allLib, has, Math.max(budgetMin, vorher), {
+    protectCore: backSafe,
+    nurKuerzen: true,
+  });
 }
 
 export interface PrefillOpts {
@@ -225,16 +246,7 @@ function initSetsFor(
   o: PrefillOpts,
   aufwaermen: boolean,
 ): SetEntry[] {
-  const lp = o.lastPerf(ex.id);
-  const startW =
-    !lp && o.profile ? startWeight(ex, o.profile, { step: o.weightStep })?.w : undefined;
-  const p = presc(ex, lp, {
-    pause: pauseStufe(o.daysAgo),
-    loadMult: o.scale.loadMult,
-    cap: o.scale.cap,
-    step: o.weightStep,
-    startW,
-  });
+  const p = prescForItem(ex, { ...o, pause: pauseStufe(o.daysAgo) });
   const working: SetEntry[] = Array.from({ length: sets }, () => ({
     weight: p.w,
     reps: "",
@@ -286,9 +298,10 @@ export function prefillFor(
   aufwaermen = true,
 ): SetEntry[] {
   if (ex.pattern === "cardio") return [{ weight: "", reps: "" }];
+  const geplant = itemExercise(ex, item);
   return o.variant === "exam"
-    ? examSetsFor(ex, item.sets, o)
-    : initSetsFor(ex, item.sets, o, aufwaermen);
+    ? examSetsFor(geplant, item.sets, o)
+    : initSetsFor(geplant, item.sets, o, aufwaermen);
 }
 
 /** Aufwärmsatz-Plan einer Einheit, je Item in Reihenfolge. */

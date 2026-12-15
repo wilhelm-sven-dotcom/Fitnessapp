@@ -45,6 +45,7 @@ import {
 import type { JumpEntry } from "@/lib/jump";
 import {
   NEUTRAL_SCALE,
+  saetzeNachTagesform,
   band,
   scaleFor,
   type ReadinessScale,
@@ -195,7 +196,7 @@ function applyReadiness(list: ResolvedSlot[], scale: ReadinessScale): ResolvedSl
   if (scale.setDelta === 0) return list;
   return list.map((s) => {
     if (!s.ex.weighted) return s;
-    const sets = Math.max(2, Math.min(s.ex.sets + 1, s.ex.sets + scale.setDelta));
+    const sets = saetzeNachTagesform(s.ex.sets, scale);
     return sets === s.ex.sets ? s : { ...s, ex: { ...s.ex, sets } };
   });
 }
@@ -231,7 +232,7 @@ function buildCustom(id: string, data: CustomExerciseInput): Exercise {
   };
   const repLow = clampInt(data.repLow, 1, 180, unit === "Sek" ? 20 : 8);
   const repHigh = clampInt(data.repHigh, repLow, 180, Math.max(repLow, unit === "Sek" ? 45 : 12));
-  const validReq = new Set<string>([...EQUIP_LIST.map((e) => e.key), "weight"]);
+  const validReq = new Set<string>([...EQUIP_LIST.map((e) => e.key), "machine", "weight"]);
   const req = (data.req ?? []).filter((t) => validReq.has(t));
   const ex: Exercise = {
     id,
@@ -295,6 +296,8 @@ interface TrainingContextValue {
   lastPerfRelated: (id: string) => RelatedPerf | null;
   /** Gerät an einem Ort an/aus — ohne `gymId` am aktiven Ort. */
   toggleEquip: (k: EquipKey, gymId?: string) => void;
+  /** Gesamte Geräteliste eines Orts nach Bestätigung im Katalog ersetzen. */
+  ersetzeOrtGeraete: (gymId: string, keys: EquipKey[]) => void;
   /** Mehrere Geräte eines Orts auf einmal an- oder abwählen (Sammelknopf). */
   setOrtGeraete: (keys: readonly EquipKey[], on: boolean, gymId?: string) => void;
   /** Ort plant nur an Geräten (Maschinen + Kabelzug). */
@@ -1348,6 +1351,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         void saveEquip([...next[0].equip]);
       }
     };
+    const ersetzeOrtGeraete = (gymId: string, keys: EquipKey[]) => {
+      if (!gyms.some((g) => g.id === gymId)) return;
+      void saveGyms(gyms.map((g) => (g.id === gymId ? { ...g, equip: keys } : g)));
+      if (gymId === activeGym?.id) void saveEquip(keys);
+    };
     const toggleEquip = (k: EquipKey, gymId?: string) => {
       const target = gyms.find((g) => g.id === (gymId ?? activeGym?.id));
       if (!target) {
@@ -1358,8 +1366,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       const next = target.equip.includes(k)
         ? target.equip.filter((x) => x !== k)
         : [...target.equip, k];
-      void saveGyms(gyms.map((g) => (g.id === target.id ? { ...g, equip: next } : g)));
-      if (target.id === activeGym?.id) void saveEquip(next);
+      ersetzeOrtGeraete(target.id, next);
     };
     const setOrtGeraete = (keys: readonly EquipKey[], on: boolean, gymId?: string) => {
       const target = gyms.find((g) => g.id === (gymId ?? activeGym?.id));
@@ -1367,8 +1374,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       const next = on
         ? [...target.equip, ...keys.filter((k) => !target.equip.includes(k))]
         : target.equip.filter((k) => !keys.includes(k));
-      void saveGyms(gyms.map((g) => (g.id === target.id ? { ...g, equip: next } : g)));
-      if (target.id === activeGym?.id) void saveEquip(next);
+      ersetzeOrtGeraete(target.id, next);
     };
     const setNurGeraete = (on: boolean, gymId?: string) => {
       const target = gyms.find((g) => g.id === (gymId ?? activeGym?.id));
@@ -1857,6 +1863,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       lastPerfRelated,
       toggleEquip,
       setOrtGeraete,
+      ersetzeOrtGeraete,
       setNurGeraete,
       setGeraetFoto,
       addCustom,

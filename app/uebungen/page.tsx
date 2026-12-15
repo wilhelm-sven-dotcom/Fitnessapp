@@ -22,6 +22,7 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { geraetText } from "@/lib/equipment";
 import { PATTERN_LABEL } from "@/lib/exercises";
 import { GERAETE_REIHENFOLGE, geraetName, geraetVon } from "@/lib/geraete";
+import { modelleFuer, modellSuche } from "@/lib/life-fitness";
 import { hasFuer } from "@/lib/orte";
 import { reqOk } from "@/lib/progression";
 import { MUSCLE_LABEL, MUSCLE_ORDER, muscleOf } from "@/lib/volume";
@@ -93,6 +94,12 @@ export default function ExerciseCatalogPage() {
     return m;
   }, [allLib]);
 
+  const modelleAmOrt = useMemo(() => new Map(allLib.map((ex) => {
+    const alle = modelleFuer(ex, ortSicht?.equip ?? []);
+    const treffer = q.trim() ? alle.filter((m) => modellSuche(m, q)) : [];
+    return [ex.id, { passt: !!treffer.length, liste: treffer.length ? treffer : alle }];
+  })), [allLib, ortSicht, q]);
+
   // Suche + Muster-/Muskel-Filter; am Ort nur, was er hergibt. Ort „nur an
   // Geräten“: Gruppen je Gerät, sonst nach Bewegungsmuster.
   const groups = useMemo<Gruppe[]>(() => {
@@ -101,6 +108,7 @@ export default function ExerciseCatalogPage() {
       if (needle) {
         const hit =
           e.name.toLowerCase().includes(needle) ||
+          modelleAmOrt.get(e.id)?.passt ||
           (e.tag ?? "").toLowerCase().includes(needle) ||
           (PATTERN_LABEL[e.pattern] ?? "").toLowerCase().includes(needle) ||
           MUSCLE_LABEL[muscleOf(e).primary].toLowerCase().includes(needle);
@@ -134,7 +142,7 @@ export default function ExerciseCatalogPage() {
       pat,
       list: sortiert(allLib.filter((e) => e.pattern === pat && match(e))),
     })).filter((g) => g.list.length > 0);
-  }, [allLib, q, patFilter, muscleFilter, onlyAvailable, has, ortSicht, hasSicht, nachGeraet]);
+  }, [allLib, q, patFilter, muscleFilter, onlyAvailable, has, ortSicht, hasSicht, nachGeraet, modelleAmOrt]);
 
   const shown = groups.reduce((a, g) => a + g.list.length, 0);
 
@@ -292,7 +300,7 @@ export default function ExerciseCatalogPage() {
                     aria-hidden
                     className="h-12 w-16 shrink-0 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
                   >
-                    <GeraetBild geraet={g.geraet} dekorativ klein />
+                    <GeraetBild geraet={g.geraet} modell={modelleAmOrt.get(g.list[0].id)?.liste[0]} dekorativ klein />
                   </span>
                 ) : g.pat ? (
                   <BewegungsMini id={MUSTER_BILD[g.pat]} className="h-12 w-12" />
@@ -312,6 +320,7 @@ export default function ExerciseCatalogPage() {
                 {g.list.map((ex, rowIdx) => {
                   const hasVideo = !!exerciseVideos[ex.id];
                   const available = reqOk(ex, hasSicht);
+                  const modelle = modelleAmOrt.get(ex.id)?.liste ?? [];
                   const farbe = REGION_VAR[regionOf(ex)];
                   const off = disabledExercises.includes(ex.id);
                   const m = muscleOf(ex);
@@ -356,7 +365,8 @@ export default function ExerciseCatalogPage() {
                           </span>
                           <span className="mt-0.5 block text-sm leading-snug text-muted">
                             {ex.pattern === "cardio" ? ex.tag : MUSCLE_LABEL[m.primary]} ·{" "}
-                            {geraetText(ex.req)}
+                            {modelle[0]?.label ?? geraetText(ex.req)}
+                            {modelle.length > 1 && ` + ${modelle.length - 1} weitere`}
                             {hasVideo ? " · Video" : ""}
                           </span>
                         </span>
@@ -475,7 +485,7 @@ export default function ExerciseCatalogPage() {
         </ul>
       </Sheet>
 
-      <GuideSheet open={!!selected} onClose={() => setSelected(null)} ex={selected} />
+      <GuideSheet modelle={selected ? modelleAmOrt.get(selected.id)?.liste : undefined} open={!!selected} onClose={() => setSelected(null)} ex={selected} />
       <CustomExerciseEditor
         open={editorOpen}
         onClose={() => setEditorOpen(false)}

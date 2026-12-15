@@ -7,6 +7,8 @@ import type {
   SetEntry,
 } from "@/lib/types";
 import { istGeraeteUebung, MASCHINEN_KEYS } from "@/lib/exercises";
+import { erfuellt } from "@/lib/life-fitness";
+import { STATIONEN } from "@/lib/studio";
 import { fmtGewicht } from "@/lib/format";
 
 const stufe = (step?: number) => (step && step > 0 ? step : 2.5);
@@ -79,8 +81,8 @@ export function reqOk(ex: Exercise, has: (k: string) => boolean): boolean {
     if (tok === "none") return true;
     if (tok === "weight") return has("db") || has("kb") || has("bar");
     // Alt: eine eigene Übung „an einer Maschine“ — irgendein Gerät genügt.
-    if (tok === "machine") return MASCHINEN_KEYS.some((k) => has(k));
-    return has(REQ_ALIAS[tok] ?? tok);
+    if (tok === "machine") return MASCHINEN_KEYS.some(has) || Object.keys(STATIONEN).some(has);
+    return erfuellt(REQ_ALIAS[tok] ?? tok, ex.id, has);
   });
 }
 
@@ -118,6 +120,16 @@ export function stressesInjury(ex: Exercise, injury: InjuryArea): boolean {
     default:
       return false;
   }
+}
+
+/** Gemeinsame Vorauswahl für Basisplan und ATLAS, auch bei wenigen Geräten. */
+export function passtZurSchonung(
+  ex: Exercise,
+  opts: { backSafe?: boolean; injuries?: InjuryArea[] },
+): boolean {
+  if (opts.backSafe && (stressesInjury(ex, "rücken") || (ex.pattern === "core" && !ex.backStabilizer)))
+    return false;
+  return !opts.injuries?.some((i) => stressesInjury(ex, i));
 }
 
 interface RirResult {
@@ -363,7 +375,7 @@ export function presc(
     };
   }
   if (weighted) {
-    if (top) {
+    if (top && lastW > 0) {
       const w = scaleW(stufeHoch(lastW, opts.step));
       const r = repOf(ex.repLow);
       return {
@@ -374,14 +386,14 @@ export function presc(
         line: `Heute: ${ex.sets} × ${r} @ ${fmtGewicht(w)} kg${opts.cap ? "" : " — hoch!"}`,
       };
     }
-    const tr = repOf(Math.min(ex.repHigh, maxReps + 1));
+    const tr = repOf(Math.max(ex.repLow, Math.min(ex.repHigh, maxReps + 1)));
     const w = scaleW(lastW);
     return {
       w: lastW ? String(w) : "",
       r: String(tr),
       suggestedWeight: lastW ? w : undefined,
       reason: "rep",
-      line: `Heute: ${ex.sets} × ${tr} @ ${lastW ? fmtGewicht(w) : "?"} kg`,
+      line: `Heute: ${ex.sets} × ${tr} ${lastW ? `@ ${fmtGewicht(w)} kg` : "· Startgewicht wählen"}`,
     };
   }
   const tr = opts.cap

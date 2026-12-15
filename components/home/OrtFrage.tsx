@@ -3,6 +3,7 @@
 import { Pressable } from "@/components/ui/pressable";
 import { PressableLink } from "@/components/ui/PressableLink";
 import { momentUrl } from "@/lib/momente";
+import { istModell } from "@/lib/life-fitness";
 import { geraeteLabels, hasFuer, ortMuster } from "@/lib/orte";
 import { availableExercises } from "@/lib/today-session";
 import type { Exercise, GymProfile } from "@/lib/types";
@@ -35,6 +36,7 @@ export function OrtFrage({
           const has = hasFuer(g);
           const zahl = availableExercises(allLib, has, disabled).length;
           const labels = geraeteLabels(g.equip);
+          const anzahlLF = g.equip.filter(istModell).length;
           const geraete =
             labels.length > 2
               ? `${labels.slice(0, 2).join(" · ")} · +${labels.length - 2}`
@@ -62,7 +64,9 @@ export function OrtFrage({
                 {zahl} Übungen
                 {g.id === zuletztId && <span className="font-semibold text-fg"> · zuletzt</span>}
               </span>
-              <span className="mt-0.5 text-sm leading-snug text-muted">{geraete}</span>
+              <span className="mt-0.5 text-sm leading-snug text-muted">
+                {anzahlLF ? `${anzahlLF} ${anzahlLF === 1 ? "Gerät" : "Geräte"} von Life Fitness` : geraete}
+              </span>
             </Pressable>
           );
         })}

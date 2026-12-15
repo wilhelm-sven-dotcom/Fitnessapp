@@ -4,6 +4,7 @@
  * total across both hands, so there's no mental math mid-set.
  */
 
+import { STATIONEN, ZEITGERAETE } from "@/lib/studio";
 import { MASCHINEN } from "@/lib/exercises";
 import { fmtKg } from "@/lib/format";
 
@@ -29,7 +30,8 @@ const GERAET: Record<string, string> = {
   bench: "Hantelbank",
   cable: "Kabelzug",
   machine: "Maschine",
-  bike: "Bike",
+  ...STATIONEN,
+  ...ZEITGERAETE,
   weight: "Freies Gewicht",
   ...Object.fromEntries(MASCHINEN.map((m) => [m.key, m.label])),
 };

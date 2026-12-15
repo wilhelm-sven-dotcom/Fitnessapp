@@ -1,11 +1,16 @@
 "use client";
 
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from "framer-motion";
+import { X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { FILM, TRANSPORT_AUS, TRANSPORT_EIN } from "@/lib/motion";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
+
+// Bei mehreren offenen Blättern reagiert nur das oberste auf Tab/Escape.
+const stapel: string[] = [];
+let vorherOverflow = "";
 
 /**
  * Bottom sheet used by every modal in the app. Accessibility contract:
@@ -21,17 +26,23 @@ export function Sheet({
   open,
   onClose,
   title,
+  footer,
+  scrollKey,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title?: string;
+  footer?: React.ReactNode;
+  /** Beim Blättern den Inhalt nach oben setzen, Fokus auf der Navigation lassen. */
+  scrollKey?: string;
   children: React.ReactNode;
 }) {
   const reduce = useReducedMotion();
   const dragControls = useDragControls();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   // `onClose` kommt bei den meisten Aufrufern als Inline-Funktion und ist
   // damit bei jedem Render neu. Hinge der Effekt daran, liefe er bei jedem
@@ -41,13 +52,28 @@ export function Sheet({
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    if (open && scrollKey && contentRef.current) contentRef.current.scrollTop = 0;
+  }, [open, scrollKey]);
+
+  useEffect(() => {
     if (!open) return;
+    if (!stapel.length) vorherOverflow = document.body.style.overflow;
+    stapel.push(titleId);
+    const oben = () => stapel[stapel.length - 1] === titleId;
     restoreRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Focus after the mount frame so the enter animation doesn't fight it.
-    const t = window.setTimeout(() => panelRef.current?.focus(), 30);
+    const t = window.setTimeout(() => {
+      const panel = panelRef.current;
+      if (oben() && panel && !panel.contains(document.activeElement))
+        panel.focus({ preventScroll: true });
+    }, 30);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
+      if (!oben() || e.defaultPrevented) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCloseRef.current();
+      }
       if (e.key !== "Tab") return;
       const panel = panelRef.current;
       if (!panel) return;
@@ -71,15 +97,16 @@ export function Sheet({
       }
     };
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      const zurueck = oben();
+      stapel.splice(stapel.indexOf(titleId), 1);
+      if (!stapel.length) document.body.style.overflow = vorherOverflow;
       window.clearTimeout(t);
-      restoreRef.current?.focus();
+      if (zurueck) restoreRef.current?.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [open, titleId]);
 
   return (
     <AnimatePresence>
@@ -97,7 +124,7 @@ export function Sheet({
           <motion.div
             ref={panelRef}
             tabIndex={-1}
-            className="absolute inset-x-0 bottom-0 mx-auto max-w-md rounded-t-card border-dick border-b-0 border-rand bg-surface-1 focus:outline-none"
+            className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[96dvh] max-w-md flex-col rounded-t-card border-dick border-b-0 border-rand bg-surface-1 focus:outline-none"
             initial={reduce ? { opacity: 0 } : { y: "103%" }}
             animate={
               reduce
@@ -139,31 +166,53 @@ export function Sheet({
                 this zone down to dismiss. */}
             <div
               onPointerDown={(e) => dragControls.start(e)}
-              className="cursor-grab select-none active:cursor-grabbing"
+              className="shrink-0 cursor-grab select-none active:cursor-grabbing"
               style={{ touchAction: "none" }}
             >
               <div className="flex justify-center pb-1 pt-3">
                 <span className="h-1.5 w-10 rounded-pill bg-rand" />
               </div>
               {title && (
-                <div className="px-5 pb-1 pt-2">
-                  <h3 id={titleId} className="font-display text-2xl font-extrabold">
+                <div className="flex items-center gap-2 pl-5 pr-2">
+                  <h3
+                    id={titleId}
+                    aria-live={scrollKey ? "polite" : undefined}
+                    className="min-w-0 flex-1 break-words font-display text-xl font-extrabold leading-tight"
+                  >
                     {title}
                   </h3>
+                  <button
+                    type="button"
+                    aria-label={`${title} schließen`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={onClose}
+                    className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-fokus"
+                  >
+                    <X size={22} aria-hidden />
+                  </button>
                 </div>
               )}
             </div>
             <div
+              ref={contentRef}
               // overscroll-contain: am Listenende kein Durchscrollen auf die
               // Seite dahinter — das Sheet bleibt eine eigene Scroll-Welt.
-              className="overflow-y-auto overscroll-contain px-5 pt-2"
+              className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-2"
               style={{
-                maxHeight: "78vh",
-                paddingBottom: "calc(env(safe-area-inset-bottom) + 2rem)",
+                maxHeight: footer ? undefined : "78dvh",
+                paddingBottom: footer ? "1rem" : "calc(env(safe-area-inset-bottom) + 2rem)",
               }}
             >
               {children}
             </div>
+            {footer && (
+              <div
+                className="shrink-0 border-t-2 border-line-card px-4 pt-3"
+                style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 0.75rem)" }}
+              >
+                {footer}
+              </div>
+            )}
           </motion.div>
         </div>
       )}

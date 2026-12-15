@@ -26,7 +26,7 @@ import {
   type SessionSummary,
 } from "@/components/providers/TrainingProvider";
 import {
-  applySetDelta,
+  planZumStart,
   cascadeWeight,
   clearActiveState,
   doneWorkSets,
@@ -55,14 +55,12 @@ import { bandOfActive, regionOf, type Region } from "@/lib/phasen/band";
 import { plattenNummern } from "@/lib/platte";
 import { figurFor, type PhasenFigurDef } from "@/lib/phasen/figuren";
 import {
-  passeZeitAn,
-  resolveDailySession,
   schoneRuecken,
   swapItem,
   type DailySession,
 } from "@/lib/session-model";
-import { estimateRemainingMin, estimateSessionMin, restSecFor } from "@/lib/session-time";
-import { pauseStufe, roundStep } from "@/lib/progression";
+import { estimateRemainingMin, restSecFor } from "@/lib/session-time";
+import { pauseStufe, roundStep, stressesInjury } from "@/lib/progression";
 import { beatsRecord, exerciseRecords, recordUnit, setMetric } from "@/lib/records";
 import { primeAudio } from "@/lib/beep";
 import { swapPoolFor } from "@/lib/swap-pool";
@@ -310,6 +308,16 @@ export function SessionRunner() {
     let basis = known;
     if (backSafe && base.variant !== "reset" && base.variant !== "exam") {
       const schon = schoneRuecken(known, allLib, has, disabledExercises);
+      // schoneRuecken erhält die letzte Übung im Plan, damit der Nutzer
+      // sie bearbeiten kann. Eine kritische Übung dann nicht automatisch starten.
+      if (schon.session.items.some((it) => {
+        const ex = byId.get(it.exerciseId);
+        return ex && stressesInjury(ex, "rücken");
+      })) {
+        toast("Mit Rückenschonung fehlt eine passende Übung. Bitte tausche sie unter Bearbeiten.", { duration: 6000 });
+        setBoot("none");
+        return;
+      }
       const n = schon.getauscht.length + schon.gestrichen.length;
       if (n > 0) {
         basis = schon.session;
@@ -321,23 +329,7 @@ export function SessionRunner() {
         );
       }
     }
-    // Gute Tagesform gibt einen Satz mehr — aber nicht über das gewählte
-    // Zeitfenster hinaus: danach wird, wenn nötig, wieder gekürzt.
-    let session = applySetDelta(basis, allLib, sc);
-    if (
-      sc.setDelta > 0 &&
-      !base.edited &&
-      base.variant !== "reset" &&
-      base.variant !== "exam"
-    ) {
-      // Nie unter den Umfang VOR dem Zusatzsatz kürzen: war der Plan schon
-      // länger als das Zeitfenster, bleibt er, wie er war.
-      const vorher = estimateSessionMin(resolveDailySession(basis, allLib, has));
-      session = passeZeitAn(session, allLib, has, Math.max(settings.timeBudgetMin, vorher), {
-        protectCore: backSafe,
-        nurKuerzen: true,
-      });
-    }
+    const session = planZumStart(basis, allLib, has, sc, settings.timeBudgetMin, backSafe);
     const entries = prefillEntries(session, {
       allLib,
       lastPerf,
@@ -566,6 +558,9 @@ export function SessionRunner() {
     const set = st.entries[itemId]?.[setIdx];
     if (!item || !ex || !set || set.warmup || ex.pattern === "cardio") return;
     if (set.reps === "" || set.reps == null) return;
+    // Bei maximaler Anstrengung und Entlastung bleibt der lokale, auf
+    // diese Situation abgestimmte Hinweis im Panel.
+    if (set.rir === 0 || set.intensity === 5 || scale.cap || scale.loadMult < 1 || pause) return;
     coachCountRef.current += 1;
     const transcript = buildSessionTranscript({
       state: st,
@@ -575,6 +570,7 @@ export function SessionRunner() {
       records: recordMap,
       exerciseNotes,
       budgetMin: settings.timeBudgetMin,
+      weightStep,
     });
     const gen = coachGenRef.current;
     try {
@@ -599,13 +595,17 @@ export function SessionRunner() {
         return;
       }
       // Inzwischen neuer Satz/Sprung? Dann verfällt die Antwort.
-      if (gen !== coachGenRef.current) return;
+      if (gen !== coachGenRef.current || activeRef.current?.entries[itemId]?.[setIdx] !== set) return;
       if (!data?.ok || !data.call?.say) return;
-      const call: LiveCoachCall = {
-        itemId,
-        say: data.call.say,
-        adjustment: vetAdjustment(data.call.adjustment, itemId, set),
-      };
+      const adjustment = vetAdjustment(data.call.adjustment, itemId, set);
+      // Bei einer unpassenden kg-Angabe auch die dazugehörige Ansage
+      // verwerfen. Ein gerundeter Knopf und ein anderer gesprochener Wert
+      // würden sich widersprechen.
+      if (data.call.adjustment?.kind === "weight" &&
+        (!adjustment || adjustment.value !== data.call.adjustment.value ||
+          adjustment.value === Number(set.weight) ||
+          (adjustment.value > Number(set.weight) && set.rir != null && set.rir < 2))) return;
+      const call: LiveCoachCall = { itemId, say: data.call.say, adjustment };
       setCoachCall(call);
       if (settings.voiceCues) speak(call.say);
     } catch {
@@ -634,6 +634,7 @@ export function SessionRunner() {
     val: string | number | boolean | undefined,
   ) => {
     setField(itemId, i, field, val);
+    if (coachCall?.itemId === itemId) setCoachCall(null);
     const p = coachPendingRef.current;
     if (p && p.itemId === itemId && p.setIdx === i) scheduleCoachCall(itemId, i);
   };
@@ -664,7 +665,7 @@ export function SessionRunner() {
   }, [active?.currentIndex]);
 
   const onReps = (itemId: string, i: number, oldVal: string, val: string) => {
-    setField(itemId, i, "reps", val);
+    setFieldEffort(itemId, i, "reps", val);
     if ((oldVal !== "" && oldVal != null) || val === "" || val == null) return;
     // Erst-Commit dieses Satzes: Pause starten, Moment feiern.
     const ck = `${itemId}:${i}`;
@@ -1061,7 +1062,7 @@ export function SessionRunner() {
         onReps={(i, oldVal, val) => onReps(item.id, i, oldVal, val)}
         onRir={(i, val) => setFieldEffort(item.id, i, "rir", val)}
         onIntensity={(i, val) => setFieldEffort(item.id, i, "intensity", val)}
-        onCardioToggle={(done) => setField(item.id, 0, "reps", done ? "1" : "")}
+        onCardioMinutes={(minuten) => setField(item.id, 0, "reps", minuten)}
       />
 
       <AtlasPanel
@@ -1071,6 +1072,7 @@ export function SessionRunner() {
         presc={p}
         record={recordMap.get(ex.id) ?? null}
         readiness={scale}
+        weightStep={weightStep}
         lastPerf={curLp}
         isExam={isExam}
         motivateOn={settings.coachMotivation !== false}

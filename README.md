@@ -20,9 +20,16 @@ Reiz je Muskel), abwechslungsreich (am längsten nicht verwendete Übung je
 Muster) und passend zum Zeitbudget. Keine festen Pläne, keine Vorlagen. Die
 Einheit ist frei editierbar (tauschen, ergänzen, Sätze ändern, Wunsch-Feld
 „heute bitte Oberkörper"), Varianten: Rücken-Reset (gewichtsfrei) und
-„Die Prüfung" (Maximalkraft-Test). Oben stehen Wochentag und Fokus, darunter
-die Wochenleiste (Montag bis Sonntag, Wochenziel drei Einheiten); Zeit und
-„Los geht’s“ liegen im Dock über der Tab-Leiste.
+„Die Prüfung" (Maximalkraft-Test). Unter dem Plan steht die Wochenübersicht.
+Zeit, „Vorschau“ und „Los geht’s“ bleiben unten erreichbar.
+
+**Übungen vorab ansehen** — „Vorschau“ öffnet die erste Übung. Tippe auf
+eine Zeile, um direkt zu dieser Übung zu springen. „Zurück“ und „Weiter“
+blättern durch den Plan, ohne eine Einheit zu starten. Die Anleitung zeigt
+das heutige Ziel, die Ausführung, Technikhinweise, deine Notiz und ggf. ein
+passendes Gerätemodell. Bewegungen lassen sich anhalten und in vier Bildern
+ansehen. Beim Bearbeiten und Tauschen öffnet das Buchsymbol die Anleitung.
+Der Check-in kann den Vorschlag beim Start noch an die Tagesform anpassen.
 
 **Training (`/workout`)** — folgt der Einstellung Hell oder Dunkel: Check-in
 (Tagesform) → geführtes Aufwärmen → eine Übung nach der anderen (mit
@@ -31,9 +38,9 @@ animierter Phasenfigur) → Abschluss. Sätze werden lokal gepuffert eingetragen
 rechnet aus der Uhr, und der Live-Zustand ist bei jedem Commit gerätelokal
 persistiert — ein Reload oder Crash mitten im Satz kostet nichts (Resume).
 Meldungen stehen oben unter dem Kopf, nie über „Satz eintragen“. ATLAS reagiert
-auf **jeden Satz**: sofort deterministisch, und mit Server-Key ersetzt die
-KI-Reaktion die Zeile — mit Blick auf das komplette Transkript der Einheit,
-inklusive übernehmbarer Eingriffe (Gewicht, Pause). Ein neuer Rekord bekommt
+sofort auf die protokollierten Sätze. Mit Server-Key kann eine KI-Reaktion
+im Anschluss Gewicht oder Pause vorschlagen. Bei Entlastung, Wiedereinstieg
+und maximaler Anstrengung bleiben die lokalen Hinweise sichtbar. Ein neuer Rekord bekommt
 seinen eigenen Moment samt teilbarem Poster.
 
 **ATLAS (`/coach`)** — Missions-Status, Tages-Direktive, Wochen-Rückblick
@@ -41,14 +48,12 @@ seinen eigenen Moment samt teilbarem Poster.
 persistiertem Verlauf — Antworten rendern strukturiert
 (Beobachtung/Einschätzung/Plan).
 
-**Katalog (`/uebungen`)** — 115 Übungen mit deutschem Voll-Content (Ausführung, Rücken-Hinweis, leichtere Variante,
-Phasenfigur-Piktogramm), nach Ort aufgeteilt (Studio / Zuhause / Alle) und
-filterbar nach Muster und Muskel. Im Studio wählst du die Kraftgeräte einzeln
-und trainierst auf Wunsch nur an Geräten (Maschinen und Kabelzug); der
-Katalog zeigt das Studio dann nach Geräten, jedes mit Zeichnung oder deinem
-eigenen Foto, das auch im Training und auf Heute erscheint. Eigene Übungen sind erstklassig: voller Editor (Muskeln, Equipment,
-Schema, Cues) — sie fließen automatisch in Pools, Wochenvolumen und ATLAS'
-Auswahl.
+**Katalog (`/uebungen`)** — 157 Übungen und Zeitblöcke mit deutschen
+Anleitungen. Filtere nach Ort, Muster und Muskel oder suche nach einem
+Modell. Unter **Einstellungen → Training → Orte & Geräte → Life Fitness**
+kannst du aus 147 bebilderten Geräten und Stationen wählen. Die
+[Studiovorlage mit 38 Modellen](docs/life-fitness.md) lässt sich jederzeit
+anpassen. Eigene Übungen fließen in die Planung und ins Wochenvolumen ein.
 
 **Fortschritt (`/fortschritt`)** — vier Register: Übersicht (Level, Phase,
 Rekorde, Volumen je Woche, Verläufe je Übung als Liste mit Mini-Kurve), Verlauf
@@ -58,11 +63,11 @@ Muskeln (Wochenarbeit in vier Blaustufen).
 
 ## Weitere Features
 
-- **Bewegungsbilder** — alle Studio-Übungen (22), alle Aufwärmübungen (24)
+- **Bewegungsbilder** — 22 Studio-Übungen, alle Aufwärmübungen (24)
   und 88 der 93 freien Übungen zeigen eine Illustration mit Person, die in vier
   Phasen die Bewegung vormacht: groß im Übungsdetail und beim Aufwärmen, als
   Kachel auf der Trainingskarte, als kleines Vorschaubild in den Listen (Heute,
-  Katalog). Übungen ohne Bild zeigen die Phasenfigur
+  Katalog). Weitere Übungen zeigen ein Gerätefoto oder die Phasenfigur
   (`public/bewegung/README.md`, Prompt für die übrigen:
   `docs/bewegungsbilder-prompt-zuhause.md`).
 - **Steigerung** — doppelte Progression: Gewicht hoch, sobald alle Sätze die

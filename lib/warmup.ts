@@ -446,7 +446,7 @@ export function warmupFor(
   /* ── RAISE ── */
   // Einrollen nur, wo ein Bike steht — die Einstellung gilt für Orte mit Bike,
   // im Studio ohne Rad soll es keinen Rad-Drill geben.
-  if ((opts.bike && hasEq("bike")) || patterns.has("cardio")) {
+  if (hasEq("bike") && (opts.bike || exs.some((ex) => ex.pattern === "cardio" && ex.req.includes("bike")))) {
     // Frisch → kürzer einrollen; müde → die vollen 3 Minuten.
     add(b === "high" ? { ...D.bike_easy, durationSec: 120 } : D.bike_easy);
   } else {

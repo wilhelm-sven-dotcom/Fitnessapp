@@ -28,6 +28,12 @@ export function scaleFor(b: ReadinessBand): ReadinessScale {
 
 export const NEUTRAL_SCALE: ReadinessScale = { setDelta: 0, loadMult: 1, cap: false };
 
+/** Nur bei mindestens drei Sätzen kürzen. Eine Entlastung darf einen
+ *  manuell gewählten Einzelsatz nie auf zwei Sätze anheben. */
+export function saetzeNachTagesform(sets: number, scale: ReadinessScale): number {
+  return Math.max(Math.min(2, sets), sets + Math.min(1, scale.setDelta));
+}
+
 const STUFE = (v: unknown): v is 1 | 2 | 3 => v === 1 || v === 2 || v === 3;
 
 /**

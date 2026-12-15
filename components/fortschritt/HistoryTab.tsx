@@ -372,7 +372,7 @@ export function HistoryTab() {
                         <p className="text-sm tabular-nums text-muted">
                           {(ex.sets ?? [])
                             .filter((st) => !st.warmup)
-                            .map((st) => fmtSatz(st.weight, st.reps, ex.unit === "Sek"))
+                            .map((st) => ex.unit === "Min" ? `${st.reps} Min` : fmtSatz(st.weight, st.reps, ex.unit === "Sek"))
                             .join(" · ") || "–"}
                         </p>
                       </div>

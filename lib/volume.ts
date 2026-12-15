@@ -70,6 +70,7 @@ const SMALL_MUSCLES: ReadonlySet<Muscle> = new Set([
   "triceps",
   "calves",
   "forearms",
+  "adductors",
 ]);
 
 export function volumeTargetFor(m: Muscle): { min: number; max: number } {
@@ -89,6 +90,7 @@ export const MUSCLE_ORDER: Muscle[] = [
   "triceps",
   "forearms",
   "quads",
+  "adductors",
   "hamstrings",
   "glutes",
   "calves",
@@ -103,6 +105,7 @@ export const MUSCLE_LABEL: Record<Muscle, string> = {
   triceps: "Trizeps",
   forearms: "Unterarme",
   quads: "Quadrizeps",
+  adductors: "Adduktoren",
   hamstrings: "Beinrückseite",
   glutes: "Gesäß",
   calves: "Waden",

@@ -80,7 +80,7 @@ export function FinishFlow({
       const sets = state.entries[it.id] ?? [];
       if (ex.pattern === "cardio") {
         if (itemDone(ex, sets))
-          out.push({ key: it.id, name: ex.name, farbe: REGION_VAR.cardio, saetze: 0, rechts: "erledigt" });
+          out.push({ key: it.id, name: ex.name, farbe: REGION_VAR.cardio, saetze: 0, rechts: `${sets[0].reps} Min` });
         else ausgelassen++;
         continue;
       }

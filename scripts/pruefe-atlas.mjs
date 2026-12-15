@@ -192,6 +192,14 @@ try {
   await page.getByText("Plan: von ATLAS zusammengestellt").first().waitFor({ timeout: 20000 });
   pruefe(/Probe/.test(await page.locator("body").innerText()), "B · die Einheit von ATLAS steht auf Heute");
   const plan = letzte((a) => a.body.output_config?.format?.schema?.properties?.items);
+  await page.getByRole("button", { name: "Vorschau", exact: true }).click();
+  const details = page.getByRole("dialog");
+  await details.getByText("Ausführung", { exact: true }).waitFor();
+  pruefe((await details.innerText()).includes("Rückstand diese Woche."), "B · Vorschau zeigt die Begründung aus dem ATLAS-Plan");
+  await page.keyboard.press("Escape");
+  await details.waitFor({ state: "hidden" });
+  pruefe(/Mehr Gegengewicht erleichtert/.test(plan?.system) && /die Bewegung sehen/.test(plan?.system),
+    "B · ATLAS kennt die Technikhinweise und die Grenzen seiner Beobachtung");
   pruefe(plan?.body.model === "claude-fable-5-2", `B · der Plan geht an Fable 5.2 (${plan?.body.model})`);
   pruefe(
     plan && !("tool_choice" in plan.body) && !("tools" in plan.body) && !("thinking" in plan.body) && !("temperature" in plan.body),

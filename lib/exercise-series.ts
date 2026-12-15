@@ -1,4 +1,4 @@
-import { kindsAcross, sessionBest, type RecordKind } from "@/lib/records";
+import { kindsAcross, recordUnit, sessionBest, type RecordKind } from "@/lib/records";
 import { isFilled, workSets } from "@/lib/stats";
 import type { LoggedSession } from "@/lib/types";
 
@@ -36,11 +36,12 @@ export const KENNZAHL: Record<RecordKind, string> = {
   weight: "geschätztes 1RM",
   reps: "Wiederholungen",
   time: "Haltezeit",
+  minutes: "Dauer",
 };
 
 /** „105 kg“ / „15 Wdh“ / „60 s“. */
 export function fmtKennzahl(kind: RecordKind, v: number): string {
-  return `${v.toLocaleString("de-DE")} ${kind === "weight" ? "kg" : kind === "time" ? "s" : "Wdh"}`;
+  return `${v.toLocaleString("de-DE")} ${recordUnit(kind)}`;
 }
 
 /** Alle Übungen mit Verlauf, zuletzt trainierte zuerst. */

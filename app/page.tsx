@@ -24,6 +24,8 @@ import { tap } from "@/lib/haptics";
 import {
   loadActiveState,
   loadLiegengeblieben,
+  planZumStart,
+  startScale,
   type ActiveSessionState,
 } from "@/lib/active-session";
 import { geraeteLabels, hasFuer, ortSignatur } from "@/lib/orte";
@@ -84,6 +86,7 @@ export default function HomePage() {
     [activeGym, equip],
   );
   const navSlot = useNavSlot();
+  const vorschau = useRef<() => void>(null);
   const chips = homeChips({ daysAgo, weekCount });
   const now = new Date();
   // Kopf: laufende Einheiten-Nummer (abgeleitet, nie persistiert), Datum,
@@ -98,7 +101,6 @@ export default function HomePage() {
     ? einheitName.split(" · ").slice(1).join(" · ")
     : einheitName;
   const mehrzahl = /\s(&|und)\s|,/.test(fokus);
-  const saetzeGesamt = todaySession?.items.reduce((n, it) => n + it.sets, 0) ?? 0;
 
   const [editing, setEditing] = useState(false);
   const [composing, setComposing] = useState(false);
@@ -107,7 +109,7 @@ export default function HomePage() {
 
   // Läuft gerade eine Einheit? Der Live-State lebt gerätelokal (KEYS.active) —
   // hier nur lesen, der Runner verwaltet ihn.
-  const [running, setRunning] = useState<{ name: string } | null>(null);
+  const [running, setRunning] = useState<ActiveSessionState | null>(null);
   /** Erst nach dieser Prüfung darf ein Ortswechsel neu komponieren. */
   const [aktivGeprueft, setAktivGeprueft] = useState(false);
   /** Eine Einheit von früher (älter als 6 h), in der schon Sätze stehen. */
@@ -117,7 +119,7 @@ export default function HomePage() {
     let alive = true;
     void Promise.all([loadActiveState(), loadLiegengeblieben()]).then(([st, alt]) => {
       if (!alive) return;
-      setRunning(st ? { name: st.session.name } : null);
+      setRunning(st);
       setLiegt(alt);
       setAktivGeprueft(true);
     });
@@ -243,6 +245,7 @@ export default function HomePage() {
           wish: opts.wish,
           variant,
           backSafe,
+          injuries: effectiveProfile(settings, body).injuries,
           persona: athletePersona(effectiveProfile(settings, body), settings.userName),
           readinessLine,
           disabled: disabledExercises,
@@ -343,9 +346,17 @@ export default function HomePage() {
     }).length;
   }, [veraltet, todaySession, allLib, has]);
 
+  // Der Check-in kann den Plan noch ändern. Eine laufende Einheit hat
+  // ihre Tagesform und alle manuellen Änderungen schon übernommen.
+  const plan = useMemo(() => {
+    if (running) return running.session;
+    if (!todaySession) return null;
+    return planZumStart(todaySession, allLib, has, startScale(settings, todayReadiness), settings.timeBudgetMin, backSafeActive);
+  }, [running, todaySession, allLib, has, settings, todayReadiness, backSafeActive]);
+  const saetzeGesamt = plan?.items.reduce((n, it) => n + it.sets, 0) ?? 0;
   const resolved = useMemo(
-    () => (todaySession ? resolveDailySession(todaySession, allLib, has) : []),
-    [todaySession, allLib, has],
+    () => (plan ? resolveDailySession(plan, allLib, has) : []),
+    [plan, allLib, has],
   );
   const estimatedMin = useMemo(() => estimateSessionMin(resolved), [resolved]);
 
@@ -442,6 +453,8 @@ export default function HomePage() {
             "Wo trainierst du heute?"
           ) : !todaySession ? (
             "Einheit wird zusammengestellt …"
+          ) : !todaySession.items.length ? (
+            "Dein Training heute"
           ) : todaySession.completedAt ? (
             <>
               {wochentag}.{" "}
@@ -459,15 +472,15 @@ export default function HomePage() {
             </>
           )}
         </h1>
-        {!frageOffen && todaySession && todaySession.items.length > 0 && (
+        {!frageOffen && !todaySession?.completedAt && plan && plan.items.length > 0 && (
           <p data-testid="heute-bestand" className="mt-2 text-sm tabular-nums text-muted">
-            Einheit {plattenNr} · {todaySession.items.length} Übungen · {saetzeGesamt} Sätze ·{" "}
+            Einheit {plattenNr} · {plan.items.length} {plan.items.length === 1 ? "Übung" : "Übungen"} · {saetzeGesamt} {saetzeGesamt === 1 ? "Satz" : "Sätze"} ·{" "}
             {estimatedMin} Min
           </p>
         )}
       </header>
 
-      <WochenLeiste log={log} />
+      {frageOffen && <WochenLeiste log={log} />}
 
       {mehrereOrte && !frageOffen && (
         <Segment
@@ -542,7 +555,7 @@ export default function HomePage() {
           className="mb-4 flex min-h-12 w-full items-center justify-between gap-3 rounded-card border-dick border-rand bg-surface-1 px-4 py-3 text-left"
         >
           <span className="min-w-0 truncate text-sm text-fg">
-            Einheit läuft · {running.name}
+            Einheit läuft · {running.session.name}
           </span>
           <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-fg">
             Fortsetzen <ChevronRight size={16} />
@@ -570,9 +583,11 @@ export default function HomePage() {
             <RefreshCw size={16} aria-hidden /> Noch eine Einheit
           </Pressable>
         </Card>
-      ) : todaySession && todaySession.items.length > 0 ? (
+      ) : todaySession && plan && plan.items.length > 0 ? (
         <SessionCard
-          session={todaySession}
+          ref={vorschau}
+          session={plan}
+          entries={running?.entries}
           allLib={allLib}
           onEdit={() => setEditing(true)}
           onRegenerate={(wish) => compose({ wish })}
@@ -586,7 +601,20 @@ export default function HomePage() {
           <p className="text-3xs font-bold text-muted">
             Trainingsplan
           </p>
-          <p className="mt-2 text-sm text-muted">ATLAS stellt die Einheit zusammen …</p>
+          {todaySession && !composing ? (
+            <>
+              <p className="my-3 text-sm text-muted">
+                Für deine Geräte und Schonbereiche gibt es gerade keinen passenden Kraftplan.
+                Du kannst eine Übung selbst auswählen oder die Geräte am Ort prüfen.
+              </p>
+              <Pressable className="min-h-11 font-bold underline" onClick={() => setEditing(true)}>
+                Einheit bearbeiten
+              </Pressable>
+              <Pressable className="ml-3 min-h-11 font-bold underline" onClick={() => router.push("/settings")}>
+                Orte &amp; Geräte
+              </Pressable>
+            </>
+          ) : <p className="mt-2 text-sm text-muted">ATLAS stellt die Einheit zusammen …</p>}
         </Card>
       )}
 
@@ -624,6 +652,7 @@ export default function HomePage() {
         </div>
       )}
 
+      {!frageOffen && <WochenLeiste log={log} />}
       <StreakCalendar log={log} />
 
       {/* Zeit + Start über der Tab-Leiste — nie während der Ortsfrage (erst
@@ -637,6 +666,7 @@ export default function HomePage() {
             slot={navSlot}
             budgetMin={settings.timeBudgetMin}
             onBudget={waehleZeit}
+            onPreview={() => vorschau.current?.()}
             onStart={start}
             locked={!!running}
           />

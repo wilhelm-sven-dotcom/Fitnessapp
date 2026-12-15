@@ -50,6 +50,7 @@ const VORN: Segment[] = [
     muscle: "quads",
     striche: [st(21.8, 32.5, 21.1, 39.5, 5.5), st(26.2, 32.5, 26.9, 39.5, 5.5)],
   },
+  { muscle: "adductors", striche: [st(23.2, 33, 22.8, 37, 1.8), st(24.8, 33, 25.2, 37, 1.8)] },
 ];
 
 const HINTEN: Segment[] = [

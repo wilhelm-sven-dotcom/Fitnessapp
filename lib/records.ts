@@ -10,7 +10,7 @@ import { weekStartMon } from "@/lib/zeit";
  * Reused by the Progress "Rekorde"-Board and the weekly briefing (PR P).
  */
 
-export type RecordKind = "weight" | "reps" | "time";
+export type RecordKind = "weight" | "reps" | "time" | "minutes";
 
 export interface PrEvent {
   exId: string;
@@ -44,8 +44,8 @@ export function kindsAcross(log: readonly LoggedSession[]): Record<string, Recor
     for (const ex of s.exercises || []) {
       const sets = workSets(ex.sets || []).filter(isFilled);
       if (!sets.length) continue;
-      if (ex.unit === "Sek") {
-        kinds[ex.id] = "time";
+      if (ex.unit === "Sek" || ex.unit === "Min") {
+        kinds[ex.id] = ex.unit === "Min" ? "minutes" : "time";
         continue;
       }
       const weighted = sets.some(
@@ -81,7 +81,7 @@ function setLabel(kind: RecordKind, st: SetEntry | null): string {
   if (!st) return "";
   const w = Number(st.weight) || 0;
   const r = Number(st.reps) || 0;
-  return kind === "weight" ? `${fmtGewicht(w)} × ${r}` : kind === "time" ? `${r} s` : `${r} Wdh`;
+  return kind === "weight" ? `${fmtGewicht(w)} × ${r}` : `${r} ${recordUnit(kind)}`;
 }
 
 /** Best metric (and its label) of one session's working, filled sets. */
@@ -208,7 +208,7 @@ export function prStreakWeeks(log: readonly LoggedSession[], ref: Date = new Dat
 
 /** Suffix for a record value by kind. */
 export function recordUnit(kind: RecordKind): string {
-  return kind === "weight" ? "kg" : kind === "time" ? "s" : "Wdh";
+  return kind === "weight" ? "kg" : kind === "time" ? "s" : kind === "minutes" ? "Min" : "Wdh";
 }
 
 /** All-time best for one exercise (null if never logged). Note: the in-progress
@@ -238,6 +238,6 @@ export function beatsRecord(
   if (!rec || rec.best <= 0 || set.warmup || !isFilled(set)) return false;
   const w = Number(set.weight) || 0;
   const setKind: RecordKind =
-    ex.unit === "Sek" ? "time" : ex.weighted && w > 0 ? "weight" : "reps";
+    ex.unit === "Min" ? "minutes" : ex.unit === "Sek" ? "time" : ex.weighted && w > 0 ? "weight" : "reps";
   return setKind === rec.kind && setMetric(ex, set) > rec.best;
 }

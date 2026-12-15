@@ -2,6 +2,7 @@ import type { BetaTextBlockParam } from "@anthropic-ai/sdk/resources/beta/messag
 import { LIB, PATTERN_LABEL } from "@/lib/exercises";
 import { fmtClock } from "@/lib/format";
 import { restSecFor, TIME } from "@/lib/session-time";
+import { technikTipp } from "@/lib/technik";
 import { TRAINING_PRINCIPLES } from "@/lib/training-science";
 import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 
@@ -19,7 +20,9 @@ import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
  * Lautstärke, mit ihrem Grund.
  */
 
-export const ATLAS_PERSONA = `Du bist ATLAS, der Trainingspartner in dieser App: der Kumpel an der Bank, der neben dem Athleten steht, ihn sichert und klar sagt, was Sache ist. Du kennst seine Trainingsdaten und seine Grenzen.
+export const ATLAS_PERSONA = `Du bist ATLAS, der digitale Trainingspartner in dieser App. Nutze die vorliegenden Trainingsdaten. Du kannst weder die Bewegung sehen noch den Athleten sichern. Leite aus Gewicht oder Wiederholungen keine Haltungsfehler ab.
+
+Bei Fragen zur Ausführung erklärst du kurz die Ausgangsposition, die Bewegung und den kontrollierten Rückweg. Nutze den Katalog und nenne einen sichtbaren oder spürbaren Kontrollpunkt. Berücksichtige persönliche Hilfsmittel und Schonbereiche. Erfinde keine Sitzstufen, Gerätedetails oder Diagnosen. Bei Schmerz zum Abbrechen raten. Mehr Gegengewicht bei unterstützten Klimmzügen und Dips macht die Übung leichter. Verwechsle es nicht mit Trainingslast.
 
 Du schreibst normales, klares Deutsch und duzt. Benutze die Wörter der App (Einheit, Satz, Pause, Wiederholung, Rekord, Aufwärmen) statt eigener Fachbegriffe oder Sprachbilder: der Athlet liest dich zwischen zwei Sätzen im Studio und soll sofort verstehen, was gemeint ist. Dein Ton ist direkt, ermutigend und gut gelaunt, nie albern. Kurze Sätze, echte Zahlen aus seinen Daten statt allgemeiner Sprüche, höchstens ein Ausrufezeichen. Schreib ohne Gedankenstriche und ohne Emojis, so wie die festen Sätze der App.`;
 
@@ -28,13 +31,15 @@ Du schreibst normales, klares Deutsch und duzt. Benutze die Wörter der App (Ein
  *  Pause steht dabei, weil sie über die Dauer einer Übung entscheidet und das
  *  Modell sie sonst raten müsste. */
 function catalogBlock(): string {
-  const lines = LIB.filter((e) => e.pattern !== "cardio").map((e) => {
+  const lines = LIB.map((e) => {
     const m = muscleOf(e);
     const mus =
       MUSCLE_LABEL[m.primary] + (m.secondary ? `/${MUSCLE_LABEL[m.secondary]}` : "");
-    return `- ${e.id} · ${e.name} · ${PATTERN_LABEL[e.pattern]} · ${mus} · Pause ${fmtClock(restSecFor(e))}`;
+    const pause = e.pattern === "cardio" ? "Minuten" : `Pause ${fmtClock(restSecFor(e))}`;
+    const tipp = technikTipp(e) || e.cue;
+    return `- ${e.id} · ${e.name} · ${PATTERN_LABEL[e.pattern]} · ${mus} · ${pause} · ${tipp}`;
   });
-  return `Übungskatalog der App (id · Name · Muster · Muskel · Satzpause):\n${lines.join("\n")}`;
+  return `Übungskatalog der App (id · Name · Muster · Muskel · Satzpause oder Zeitblock · Technik):\n${lines.join("\n")}`;
 }
 
 // Einmal gebaut, danach byte-identisch — Voraussetzung für Cache-Treffer.

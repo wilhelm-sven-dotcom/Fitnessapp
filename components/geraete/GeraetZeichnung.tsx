@@ -10,7 +10,10 @@
  * Polster in Sonne — für die blaue Übungskarte im Training).
  */
 
-export type GeraetKey =
+import type { CardioKey, StationKey } from "@/lib/studio";
+
+export type GeraetKey = ZeichnungKey | StationKey | CardioKey;
+type ZeichnungKey =
   | "m_beinpresse"
   | "m_hacksquat"
   | "m_beinstrecker"
@@ -111,7 +114,7 @@ function Boden(f: Farben) {
   return <line x1={8} y1={BODEN + 2} x2={192} y2={BODEN + 2} stroke={f.rand} strokeWidth={S} strokeLinecap="round" />;
 }
 
-const ZEICHNUNG: Record<GeraetKey, T> = {
+const ZEICHNUNG: Record<ZeichnungKey, T> = {
   // 45°-Beinpresse: Sitz unten links, Schlitten mit Scheiben auf der Schiene.
   m_beinpresse: (f) => (
     <g>
@@ -244,6 +247,7 @@ export function GeraetZeichnung({
   /** Vorlesetext; ohne Titel ist die Zeichnung Dekoration. */
   titel?: string;
 }) {
+  if (!(geraet in ZEICHNUNG)) return null;
   const f = FARBEN[variante];
   return (
     <svg
@@ -254,7 +258,7 @@ export function GeraetZeichnung({
       aria-hidden={titel ? undefined : true}
     >
       {Boden(f)}
-      {ZEICHNUNG[geraet](f)}
+      {ZEICHNUNG[geraet as ZeichnungKey](f)}
     </svg>
   );
 }

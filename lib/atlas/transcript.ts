@@ -48,6 +48,7 @@ export function buildSessionTranscript(opts: {
   records: Map<string, ExRecord>;
   exerciseNotes: Record<string, string>;
   budgetMin: number;
+  weightStep?: number;
 }): string {
   const { state, itemId, setIdx } = opts;
   const s = state.session;
@@ -60,10 +61,14 @@ export function buildSessionTranscript(opts: {
   let openSec = 0;
   for (const it of s.items) {
     const ex = byId.get(it.exerciseId);
-    if (!ex || ex.pattern === "cardio") continue;
+    if (!ex) continue;
     const open = (state.entries[it.id] ?? []).filter(
       (x) => !x.warmup && (x.reps === "" || x.reps == null),
     ).length;
+    if (ex.pattern === "cardio") {
+      if (open) openSec += it.repHigh * 60;
+      continue;
+    }
     const workSec = ex.unit === "Sek" ? TIME.timedSetSec : TIME.repSetSec;
     openSec += open * (workSec + restSecFor(ex));
   }
@@ -72,6 +77,7 @@ export function buildSessionTranscript(opts: {
     `Einheit: ${s.name}${s.focus ? ` (${s.focus})` : ""}${s.variant && s.variant !== "normal" ? ` · Variante ${s.variant}` : ""}.`,
     `Zeit: läuft seit ${startedMin} Min, noch ~${Math.round(openSec / 60)} Min offen, Ziel ${opts.budgetMin} Min.`,
   ];
+  if (opts.weightStep) head.push(`Gewichtsstufe am Ort: ${opts.weightStep} kg. Vorschläge müssen auf diese Stufe passen.`);
   if (state.readiness)
     head.push(
       `Tagesform (Check-in): Schlaf ${state.readiness.sleep}/3, Energie ${state.readiness.energy}/3, Rücken ${state.readiness.back}/3.`,
@@ -90,6 +96,11 @@ export function buildSessionTranscript(opts: {
     const open = work.length - done.length;
     const aktuell = it.id === itemId;
     const marker = aktuell ? " ← AKTUELLE ÜBUNG" : "";
+    if (ex.pattern === "cardio") {
+      const zeit = `${i + 1}. ${ex.name} · ${it.repLow}–${it.repHigh} Min geplant · ${done.length ? "erledigt" : "offen"}${marker}`;
+      items.push({ voll: zeit, kurz: zeit, aktuell });
+      return;
+    }
     const rec = opts.records.get(ex.id);
     const note = opts.exerciseNotes[ex.id];
     const parts = [

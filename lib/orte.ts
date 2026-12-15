@@ -1,4 +1,5 @@
-import { ALLE_GERAETE, MASCHINEN_KEYS, STUDIO_EQUIP } from "@/lib/exercises";
+import { ALLE_GERAETE, MASCHINEN_KEYS, STUDIO_BISHER, STUDIO_EQUIP } from "@/lib/exercises";
+import { ortFunktionen } from "@/lib/life-fitness";
 import { NUR_GERAETE } from "@/lib/progression";
 import type { AppSettings, EquipKey, GymProfile, Pattern } from "@/lib/types";
 
@@ -56,7 +57,8 @@ export function gewichtsstufe(
 
 /** `has()` eines Orts: seine Geräte plus die Regel „nur an Geräten“. */
 export function hasFuer(g: Pick<GymProfile, "equip" | "nurGeraete">): (k: string) => boolean {
-  return (k) => (k === NUR_GERAETE ? !!g.nurGeraete : (g.equip as string[]).includes(k));
+  const vorhanden = ortFunktionen(g.equip);
+  return (k) => (k === NUR_GERAETE ? !!g.nurGeraete : vorhanden.has(k));
 }
 
 export const istStudio = (g: GymProfile) => /studio/i.test(g.name);
@@ -86,7 +88,7 @@ export function geraeteLabels(equip: readonly EquipKey[]): string[] {
 /** Piktogramm-Muster eines Orts: Maschinen/Kabel → Zug am Gerät, freie
  *  Gewichte → Hüftschwung, sonst Kniebeuge. */
 export function ortMuster(g: Pick<GymProfile, "equip">): Pattern {
-  if (g.equip.some((k) => k.startsWith("m_")) || g.equip.includes("cable")) return "vpull";
+  if ([...ortFunktionen(g.equip)].some((k) => k.startsWith("m_") || k.startsWith("zug_") || k === "cable")) return "vpull";
   if (g.equip.includes("kb") || g.equip.includes("db") || g.equip.includes("bar")) return "hinge";
   return "squat";
 }
@@ -170,8 +172,16 @@ export function ensureOrte(
     gyms = gyms.map((g) => (g.id === aid ? { ...g, equip: cleanEquip(equipFlat) } : g));
   }
 
+  // Nur die unveränderte Standardausstattung einmalig aktualisieren. Eigene
+  // Orte, spätere Abwahlen und ein gelöschtes Studio bleiben unberührt.
+  gyms = gyms.map((g) =>
+    g.id === ORT_STUDIO_ID && g.name === "Studio" && !g.studioLF1 &&
+    equipKey(g.equip) === equipKey(STUDIO_BISHER)
+      ? { ...g, equip: [...STUDIO_EQUIP], studioLF1: true }
+      : g,
+  );
   if (erstlauf && !gyms.some(istStudio) && !gyms.some((g) => g.id === ORT_STUDIO_ID))
-    gyms = [...gyms, { id: ORT_STUDIO_ID, name: "Studio", equip: [...STUDIO_EQUIP], nurGeraete: true }];
+    gyms = [...gyms, { id: ORT_STUDIO_ID, name: "Studio", equip: [...STUDIO_EQUIP], nurGeraete: true, studioLF1: true }];
 
   let next = settings;
   if (erstlauf) next = { ...next, orteM1: true };

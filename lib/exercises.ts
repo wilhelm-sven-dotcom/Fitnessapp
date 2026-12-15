@@ -1,3 +1,5 @@
+import { LIFE_FITNESS, mitModellen, STUDIO_LF1 } from "@/lib/life-fitness";
+import { STUDIO_UEBUNGEN } from "@/lib/studio";
 import type {
   Exercise,
   EquipItem,
@@ -12,7 +14,7 @@ import type {
 export const LIB: Exercise[] = [
   /* ── SQUAT — Kniebeuge-Muster ── */
   { id: "goblet", name: "Goblet Squat", pattern: "squat", tag: "Beine", req: ["weight"], weighted: true, sets: 3, repLow: 10, repHigh: 12, unit: "Wdh", muscle: "quads", muscleSecondary: "glutes", cue: "Gewicht vor der Brust, Oberkörper aufrecht, Core fest.",
-    steps: ["Gewicht mit beiden Händen vor der Brust halten.", "Gesäß nach hinten und runter, Knie folgen den Zehen.", "Bis Oberschenkel waagerecht, aus den Fersen hoch."], back: "Brust offen, aufrecht, Mitte fest. Grüne Linie gerade.", easier: "Halbe Tiefe oder ohne Gewicht." },
+    steps: ["Gewicht mit beiden Händen vor der Brust halten.", "Gesäß nach hinten und runter, Knie folgen den Zehen.", "Nur so tief wie kontrolliert möglich gehen und über den ganzen Fuß aufstehen."], back: "Brust offen und den Rumpf stabil halten.", easier: "Halbe Tiefe oder ohne Gewicht." },
   { id: "squat_bw", name: "Kniebeuge (Körpergewicht)", pattern: "squat", tag: "Beine", req: ["none"], weighted: false, sets: 3, repLow: 15, repHigh: 25, unit: "Wdh", muscle: "quads", muscleSecondary: "glutes", cue: "Aufrecht, langsam runter, Spannung halten.",
     steps: ["Schulterbreiter Stand, Arme vor.", "Tief und kontrolliert beugen, aufrecht bleiben.", "Aus den Fersen hoch."], back: "Rumpf fest, Rücken gerade.", easier: "Weniger tief, an Stuhllehne festhalten." },
   { id: "squat_bar", name: "Langhantel-Kniebeuge", pattern: "squat", tag: "Beine", req: ["bar"], weighted: true, sets: 3, repLow: 5, repHigh: 8, unit: "Wdh", muscle: "quads", muscleSecondary: "glutes", cue: "Stange auf dem oberen Rücken, Core hart, Brust auf.",
@@ -24,11 +26,11 @@ export const LIB: Exercise[] = [
   { id: "box_squat", name: "Kniebeuge zur Box", pattern: "squat", tag: "Beine", req: ["bar", "box"], weighted: true, sets: 3, repLow: 6, repHigh: 10, unit: "Wdh", muscle: "quads", muscleSecondary: "glutes", cue: "Kontrolliert zur Box setzen, kurz tippen, kraftvoll hoch.",
     steps: ["Box hinter dir auf Kniehöhe.", "Hüfte zurück, kontrolliert absetzen — nicht plumpsen.", "Ohne Schwung aus den Fersen hoch."], back: "Die Box begrenzt die Tiefe — gut für sichere Technik.", easier: "Höhere Box, nur Körpergewicht." },
   { id: "leg_press", name: "Beinpresse", pattern: "squat", tag: "Beine", req: ["m_beinpresse"], weighted: true, sets: 3, repLow: 8, repHigh: 12, unit: "Wdh", muscle: "quads", muscleSecondary: "glutes", cue: "Füße mittig, unterer Rücken bleibt am Polster.",
-    steps: ["Füße schulterbreit auf die Platte.", "Kontrolliert beugen bis ~90°, Rücken bleibt anliegen.", "Kraftvoll strecken, Knie nicht ganz durchdrücken."], back: "Po und Lende nicht vom Polster abheben lassen.", easier: "Weniger Gewicht, kleinerer Weg." },
+    steps: ["Füße schulterbreit auf die Platte.", "Kontrolliert beugen, solange Becken und Rücken am Polster bleiben.", "Kraftvoll strecken, Knie nicht ganz durchdrücken."], back: "Po und Lende nicht vom Polster abheben lassen.", easier: "Weniger Gewicht, kleinerer Weg." },
   { id: "hack_squat", name: "Hack Squat (Maschine)", pattern: "squat", tag: "Beine", req: ["m_hacksquat"], weighted: true, sets: 3, repLow: 8, repHigh: 12, unit: "Wdh", muscle: "quads", muscleSecondary: "glutes", cue: "Rücken fest ans Polster, tief und kontrolliert.",
     steps: ["Schultern unter die Polster, Füße mittig.", "Tief beugen, Rücken bleibt ganzflächig anliegen.", "Aus den Fersen hochdrücken."], back: "Die Maschine führt — Rücken bleibt entlastet am Polster.", easier: "Weniger Gewicht, halber Weg." },
   { id: "leg_extension", name: "Beinstrecker (Maschine)", pattern: "squat", tag: "Oberschenkel", req: ["m_beinstrecker"], weighted: true, sets: 3, repLow: 12, repHigh: 15, unit: "Wdh", muscle: "quads", cue: "Langsam strecken, oben kurz halten, langsam ablassen.",
-    steps: ["Schienbeine hinter die Rolle, Rücken anlehnen.", "Beine strecken, oben 1 s anspannen.", "Kontrolliert zurück, nicht fallen lassen."], back: "Sitzposition stabil, kein Hohlkreuz beim Strecken.", easier: "Weniger Gewicht, einzelne Beine." },
+    steps: ["Schienbeine hinter die Rolle, Rücken anlehnen.", "Beine strecken, oben 1 s anspannen.", "Kontrolliert zurück, nicht fallen lassen."], back: "Sitzposition stabil, kein Hohlkreuz beim Strecken.", easier: "Widerstand verringern und den Weg verkürzen." },
   { id: "wall_sit", name: "Wandsitz", pattern: "squat", tag: "Beine", req: ["none"], weighted: false, sets: 3, repLow: 30, repHigh: 60, unit: "Sek", muscle: "quads", cue: "Rücken flach an der Wand, Knie im rechten Winkel, halten.",
     steps: ["Rücken an die Wand, Füße einen Schritt vor.", "Abrutschen bis Oberschenkel waagerecht.", "Position halten, ruhig atmen."], back: "Ganzer Rücken bleibt an der Wand — sehr rückenfreundlich.", easier: "Höher sitzen (stumpferer Kniewinkel)." },
 
@@ -69,8 +71,8 @@ export const LIB: Exercise[] = [
     steps: ["Hantel in einer Hand, Gegenbein hebt nach hinten.", "Oberkörper senkt sich, Rücken bleibt lang.", "Aus der Hüfte zurück in den Stand."], back: "Becken gerade halten, nicht aufdrehen.", easier: "Freie Hand aufstützen, weniger tief." },
   { id: "sumo_deadlift", name: "Sumo-Kreuzheben", pattern: "hinge", tag: "Gesäß & Beine", req: ["bar"], weighted: true, sets: 3, repLow: 4, repHigh: 6, unit: "Wdh", muscle: "glutes", muscleSecondary: "hamstrings", cue: "Breiter Stand, aufrechter Rumpf, Stange sehr nah.", backCaution: true,
     steps: ["Sehr breiter Stand, Zehen leicht nach außen.", "Innen greifen, Brust auf, Rücken neutral.", "Boden wegdrücken, Hüfte und Knie zusammen strecken."], back: "Aufrechter als klassisches Kreuzheben — trotzdem: neutraler Rücken.", easier: "Leichter, Kettlebell zwischen den Beinen." },
-  { id: "leg_curl", name: "Beinbeuger (Maschine)", pattern: "hinge", tag: "Beinrückseite", req: ["m_beinbeuger"], weighted: true, sets: 3, repLow: 10, repHigh: 15, unit: "Wdh", muscle: "hamstrings", cue: "Ferse zum Po ziehen, langsam zurück.",
-    steps: ["Rolle an die Fersen legen (liegend oder sitzend).", "Beugen bis kurz vor den Po.", "Langsam und kontrolliert strecken."], back: "Hüfte bleibt am Polster, kein Hohlkreuz.", easier: "Weniger Gewicht, einbeinig nachhelfen." },
+  { id: "leg_curl", name: "Beinbeuger liegend", pattern: "hinge", tag: "Beinrückseite", req: ["m_beinbeuger"], weighted: true, sets: 3, repLow: 10, repHigh: 15, unit: "Wdh", muscle: "hamstrings", cue: "Ferse zum Po ziehen, langsam zurück.",
+    steps: ["Auf den Bauch legen und die Rolle knapp oberhalb der Fersen einstellen.", "Ziehe die Fersen langsam Richtung Gesäß.", "Langsam und kontrolliert strecken."], back: "Hüfte bleibt am Polster, kein Hohlkreuz.", easier: "Weniger Gewicht oder einen kürzeren Weg wählen." },
   { id: "back_ext", name: "Rückenstrecker (Maschine/Bank)", pattern: "hinge", tag: "Unterer Rücken", req: ["m_rueckenstrecker"], weighted: true, sets: 3, repLow: 10, repHigh: 15, unit: "Wdh", muscle: "back", muscleSecondary: "glutes", cue: "Ruhig auf und ab, oben nicht überstrecken.", backCaution: true,
     steps: ["Hüfte auf das Polster, Füße fixieren.", "Oberkörper kontrolliert absenken.", "Bis in die Gerade aufrichten — nicht darüber hinaus."], back: "Stärkt den Rückenstrecker — nur schmerzfrei und ohne Schwung.", easier: "Ohne Zusatzgewicht, kleinerer Weg." },
   { id: "pull_through", name: "Pull-Through am Kabel", pattern: "hinge", tag: "Gesäß", req: ["cable"], weighted: true, sets: 3, repLow: 12, repHigh: 15, unit: "Wdh", muscle: "glutes", muscleSecondary: "hamstrings", cue: "Rückwärts zum Kabel, Seil zwischen den Beinen, Hüfte streckt.", backCaution: true,
@@ -122,7 +124,7 @@ export const LIB: Exercise[] = [
 
   /* ── HPULL — horizontales Ziehen ── */
   { id: "row1", name: "Einarmiges Rudern, abgestützt", pattern: "hpull", tag: "Rücken", req: ["dumbbell"], weighted: true, sets: 3, repLow: 10, repHigh: 12, unit: "Wdh", muscle: "back", muscleSecondary: "biceps", cue: "Eine Hand abstützen, Rücken gerade. Pro Arm.",
-    steps: ["Eine Hand auf Box/Stuhl, Rücken parallel zum Boden.", "Hantel eng zur Hüfte ziehen.", "Kontrolliert absenken. Seite wechseln."], back: "Grüne Linie absolut gerade, nicht rund.", easier: "Höher abstützen, leichter." },
+    steps: ["Eine Hand auf Box/Stuhl, Rücken parallel zum Boden.", "Hantel eng zur Hüfte ziehen.", "Kontrolliert absenken. Seite wechseln."], back: "Halte den Rücken lang und den Nacken in Verlängerung der Wirbelsäule.", easier: "Höher abstützen, leichter." },
   { id: "ringrow", name: "Ring-Rudern (Inverted Row)", pattern: "hpull", tag: "Rücken", req: ["rings"], weighted: false, sets: 3, repLow: 10, repHigh: 12, unit: "Wdh", muscle: "back", muscleSecondary: "biceps", cue: "Körper gerade wie ein Brett, Schulterblätter zusammen.",
     steps: ["Unter die Ringe, gestreckt aufhängen, Fersen am Boden.", "Brust zu den Ringen ziehen.", "Kontrolliert ablassen."], back: "Körper bleibt ein gerades Brett.", easier: "Aufrechter stellen." },
   { id: "band_row", name: "Rudern mit Band", pattern: "hpull", tag: "Rücken", req: ["bands"], weighted: false, sets: 3, repLow: 12, repHigh: 15, unit: "Wdh", muscle: "back", muscleSecondary: "biceps", cue: "Band fixieren, eng zum Bauch ziehen.",
@@ -261,6 +263,7 @@ export const LIB: Exercise[] = [
     steps: ["Fußballen auf eine Kante/Stufe stellen.", "Ferse tief unter die Kante sinken lassen.", "Kraftvoll ganz nach oben. Seite wechseln."], back: "Festhalten erlaubt — volle Bewegungsweite zählt.", easier: "Beidbeinig auf der Kante." },
   { id: "calf_seated", name: "Wadenheben sitzend (Maschine)", pattern: "calf", tag: "Waden", req: ["m_waden"], weighted: true, sets: 3, repLow: 12, repHigh: 15, unit: "Wdh", muscle: "calves", cue: "Polster auf den Knien — trifft den tiefen Wadenmuskel.",
     steps: ["Fußballen auf die Kante, Polster auf die Oberschenkel.", "Fersen tief absenken.", "Hoch auf die Zehenspitzen, oben halten."], back: "Aufrecht sitzen, ruhiges Tempo.", easier: "Weniger Gewicht." },
+  ...STUDIO_UEBUNGEN,
 ];
 
 export const EQUIP_LIST: EquipItem[] = [
@@ -288,18 +291,20 @@ export const MASCHINEN: EquipItem[] = [
 export const MASCHINEN_KEYS: EquipKey[] = MASCHINEN.map((m) => m.key);
 
 /** Alle bekannten Geräte (Grundausstattung + Einzelgeräte). */
-export const ALLE_GERAETE: EquipItem[] = [...EQUIP_LIST, ...MASCHINEN];
+export const ALLE_GERAETE: EquipItem[] = [...EQUIP_LIST, ...MASCHINEN, ...LIFE_FITNESS];
 
 /** Übung an einem Gerät: Maschine (`m_*`, alt `machine`) oder Kabelzug. */
 export function istGeraeteUebung(ex: Pick<Exercise, "req">): boolean {
+  if (ex.req?.some((k) => ["bar", "db", "kb", "dumbbell", "kettlebell", "weight"].includes(k))) return false;
   return (ex.req ?? []).some((t) => t === "cable" || t === "machine" || t.startsWith("m_"));
 }
 
 export const DEFAULT_EQUIP: EquipKey[] = ["db", "kb", "bar", "pullup", "rings", "bands", "box", "bench", "bike"];
 
-/** Voll ausgestattetes Studio — Vorlage für den Ort „Studio“ (lib/orte.ts). */
-export const STUDIO_EQUIP: EquipKey[] = ["db", "kb", "bar", "pullup", "bands", "box", "bench", "cable", ...MASCHINEN_KEYS, "bike"];
+/** Die bisherige Vorlage dient nur noch zum Erkennen unveränderter Studios. */
+export const STUDIO_BISHER: EquipKey[] = ["db", "kb", "bar", "pullup", "bands", "box", "bench", "cable", ...MASCHINEN_KEYS, "bike"];
+export const STUDIO_EQUIP = mitModellen(STUDIO_BISHER, STUDIO_LF1, true);
 
 export const PATTERN_LABEL: Record<Pattern, string> = {
-  squat: "Kniebeuge", lunge: "Ausfallschritt/Bein", hinge: "Hüfte/Gesäß", hpush: "Druck horizontal", vpush: "Druck über Kopf", hpull: "Zug horizontal", vpull: "Zug vertikal", arm: "Arme", lateral: "Schultern", core: "Core / Rücken-Stabi", calf: "Waden", cardio: "Cardio / Bike",
+  squat: "Kniebeuge", lunge: "Ausfallschritt/Bein", hinge: "Hüfte/Gesäß", hpush: "Druck horizontal", vpush: "Druck über Kopf", hpull: "Zug horizontal", vpull: "Zug vertikal", arm: "Arme", lateral: "Schultern", core: "Core / Rücken-Stabi", calf: "Waden", cardio: "Cardio & Mobilität",
 };

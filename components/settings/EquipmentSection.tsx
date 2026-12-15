@@ -9,8 +9,10 @@ import { Pressable } from "@/components/ui/pressable";
 import { Segment } from "@/components/ui/Segment";
 import { Sheet } from "@/components/ui/sheet";
 import { useTraining } from "@/components/providers/TrainingProvider";
+import { LifeFitnessAuswahl } from "@/components/settings/LifeFitnessAuswahl";
 import { Toggle } from "@/components/ui/Toggle";
 import { EQUIP_LIST, MASCHINEN, MASCHINEN_KEYS } from "@/lib/exercises";
+import { istModell } from "@/lib/life-fitness";
 import { gewichtsstufe, hasFuer } from "@/lib/orte";
 import { availableExercises } from "@/lib/today-session";
 import { muscleOf, MUSCLE_ORDER } from "@/lib/volume";
@@ -58,6 +60,7 @@ export function EquipmentSection() {
   if (!ort) return null;
   const heute = ort.id === activeGym?.id;
   const alleMaschinen = MASCHINEN_KEYS.every((k) => ort.equip.includes(k));
+  const weitere = ort.equip.filter((k) => !istModell(k)).length;
 
   return (
     <section className="mb-4 rounded-card border-dick border-rand bg-surface-1 p-4">
@@ -68,10 +71,9 @@ export function EquipmentSection() {
       {gyms.length > 1 && (
         <Segment
           label="Ort bearbeiten"
-          // Der Ort mit der Zahl seiner Geräte — „Studio · 10“.
           options={gyms.map((g) => ({
             value: g.id,
-            label: `${g.name} · ${g.equip.length}`,
+            label: g.name,
             ariaLabel: `${g.name}, ${g.equip.length} Geräte`,
           }))}
           value={ort.id}
@@ -104,8 +106,9 @@ export function EquipmentSection() {
         />
       </label>
 
+      <LifeFitnessAuswahl key={ort.id} ort={ort} />
       <p className="mb-2 text-sm leading-relaxed text-muted">
-        Tippe an, was es an diesem Ort gibt. ATLAS plant nur mit diesen Geräten.
+        Weitere Ausstattung ohne Modellangabe · {weitere} ausgewählt
       </p>
       {/* Mehrfachauswahl im ChipToggle-Rezept: gewählt in Tinte mit Haken,
           nicht gewählt mit Rand, beide voll lesbar. */}
@@ -160,7 +163,7 @@ export function EquipmentSection() {
           checked={!!ort.nurGeraete}
           onChange={(on) => setNurGeraete(on, ort.id)}
           label="Nur an Geräten trainieren"
-          hint="ATLAS plant hier nur Maschinen und Kabelzug, keine Hanteln und kein Körpergewicht."
+          hint="ATLAS plant mit Maschinen, Kabelzügen und festen Stationen. Für Hantelübungen auf der Bank schalte diese Option aus."
         />
       </div>
 
@@ -183,7 +186,7 @@ export function EquipmentSection() {
 
       <p className="mt-3 flex items-center justify-between gap-2 rounded-inner bg-surface-0 px-3 py-2.5 text-sm text-muted">
         <span>
-          <span className="font-semibold tabular-nums text-fg">{stats.count}</span> Übungen verfügbar
+          <span className="font-semibold tabular-nums text-fg">{stats.count}</span> Kraftübungen
         </span>
         <span>
           <span className="font-semibold tabular-nums text-fg">{stats.cov}</span>/{MUSCLE_ORDER.length}{" "}

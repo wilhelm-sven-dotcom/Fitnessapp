@@ -220,7 +220,7 @@ try {
   sucheDateien(".next/static");
   const dateiFehlt = aufPlatte.filter((d) => !drin.has(d));
   pruefe(dateiFehlt.length === 0, `A · alle ${aufPlatte.length} Skripte und Styles des Builds vorgeladen${dateiFehlt.length ? ` (fehlt: ${dateiFehlt.slice(0, 3).join(", ")})` : ""}`);
-  for (const ordner of ["geraete", "bewegung", "momente"]) {
+  for (const ordner of ["geraete", "geraete/life-fitness", "bewegung", "momente"]) {
     const bilder = readdirSync(`public/${ordner}`).filter((f) => f.endsWith(".webp"));
     pruefe(
       bilder.length > 0 && bilder.every((b) => drin.has(`/${ordner}/${b}`)),
@@ -235,6 +235,12 @@ try {
   await page.reload({ waitUntil: "load" });
   await page.getByText("Los geht", { exact: false }).first().waitFor({ timeout: 15000 });
   pruefe(true, "B · Heute lädt ohne Netz");
+  await page.getByRole("button", { name: "Vorschau", exact: true }).click();
+  const vorschau = page.getByRole("dialog");
+  await vorschau.getByText("Ausführung", { exact: true }).waitFor();
+  pruefe(await vorschau.locator("ol li").count() >= 3, "B · Vorschau mit Anleitung funktioniert ohne Netz");
+  await page.keyboard.press("Escape");
+  await vorschau.waitFor({ state: "hidden" });
   for (const ziel of ["/uebungen", "/fortschritt", "/coach", "/settings", "/"]) {
     await page.locator(`a[href="${ziel}"]`).first().click();
     const ok = await page
@@ -244,7 +250,8 @@ try {
   }
   // Bilder kommen ohne Netz aus dem Cache, auch mit Versions-Anhang (`?v=`).
   const bildOffline = await page.evaluate(async () => {
-    const urls = ["/bewegung/goblet-klein.webp?v=1", "/bewegung/march_high.webp?v=1", "/momente/rekord.webp?v=1", "/geraete/m_beinpresse-klein.webp?v=1"];
+    const urls = ["/bewegung/goblet-klein.webp?v=1", "/bewegung/march_high.webp?v=1", "/momente/rekord.webp?v=1",
+      "/geraete/m_beinpresse-klein.webp?v=1", "/geraete/life-fitness/ss-lp.webp"];
     const r = await Promise.all(urls.map((u) => fetch(u).then((x) => x.ok, () => false)));
     return r.every(Boolean);
   });

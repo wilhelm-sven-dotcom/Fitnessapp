@@ -8,17 +8,18 @@ import type { Exercise } from "@/lib/types";
  * Trainings-Bühne. 1:1 aus dem Edit-Sheet extrahiert, Verhalten unverändert.
  */
 
-/** Tausch-/Hinzufüge-Katalog: ohne Cardio, ohne fehlendes Equipment, ohne vom
+/** Tausch-Katalog: nach Kraft und Cardio getrennt, ohne fehlendes Equipment, ohne vom
  *  Nutzer deaktivierte Übungen (GEPLANTE Items bleiben — nur neue Vorschläge
  *  respektieren die Liste). */
 export function swapCatalog(
   allLib: Exercise[],
   has: (k: string) => boolean,
   disabled: readonly string[],
+  cardio = false,
 ): Exercise[] {
   const blocked = new Set(disabled);
   return allLib.filter(
-    (e) => e.pattern !== "cardio" && reqOk(e, has) && !blocked.has(e.id),
+    (e) => (e.pattern === "cardio") === cardio && reqOk(e, has) && !blocked.has(e.id),
   );
 }
 
@@ -32,10 +33,10 @@ export function swapPoolFor(
   has: (k: string) => boolean,
   disabled: readonly string[],
 ): Exercise[] {
-  const available = swapCatalog(allLib, has, disabled);
   const usedIds = new Set(session.items.map((it) => it.exerciseId));
   const curId = session.items.find((it) => it.id === itemId)?.exerciseId;
   const cur = allLib.find((e) => e.id === curId);
+  const available = swapCatalog(allLib, has, disabled, cur?.pattern === "cardio");
   const rest = available.filter((e) => !usedIds.has(e.id) || e.id === cur?.id);
   if (!cur) return rest;
   return [
@@ -44,7 +45,8 @@ export function swapPoolFor(
   ];
 }
 
-/** Ergänzungs-Pool: Katalog minus bereits verplante Übungen. */
+/** Ergänzungs-Pool: Zeitblöcke sind manuell ergänzbar. Die automatische
+ * Planung und der schnelle Übungstausch bleiben auf Krafttraining begrenzt. */
 export function addPoolFor(
   session: DailySession,
   allLib: Exercise[],
@@ -52,5 +54,5 @@ export function addPoolFor(
   disabled: readonly string[],
 ): Exercise[] {
   const usedIds = new Set(session.items.map((it) => it.exerciseId));
-  return swapCatalog(allLib, has, disabled).filter((e) => !usedIds.has(e.id));
+  return allLib.filter((e) => !usedIds.has(e.id) && !disabled.includes(e.id) && reqOk(e, has));
 }

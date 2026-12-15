@@ -3,7 +3,7 @@ import type { AtlasFehlerArt } from "@/lib/atlas/fehler";
 import { buildCoachContext, lageBlock } from "@/lib/coach-context";
 import { fatigueState } from "@/lib/fatigue";
 import type { PhaseState } from "@/lib/periodization";
-import { reqOk, stressesInjury } from "@/lib/progression";
+import { passtZurSchonung, reqOk } from "@/lib/progression";
 import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 import type { DailySession, SessionVariant } from "@/lib/session-model";
 import type {
@@ -11,6 +11,7 @@ import type {
   CardioSession,
   Exercise,
   LoggedSession,
+  InjuryArea,
 } from "@/lib/types";
 
 /**
@@ -60,6 +61,7 @@ export interface AtlasSessionRequest {
   wish?: string;
   variant?: SessionVariant;
   backSafe?: boolean;
+  injuries?: InjuryArea[];
   persona?: string;
   readinessLine?: string;
   /** Vom Nutzer deaktivierte Übungs-Ids — landen nicht im ATLAS-Pool. */
@@ -80,7 +82,7 @@ export interface AtlasSessionRequest {
  * `abgebrochen` ist KEIN Fehler: so endet jede Anfrage, die von einer neueren
  * verdrängt wurde (Weiterklicken am Zeitregler) — dazu gehört keine Meldung.
  */
-export type AtlasFehler = AtlasFehlerArt | "zeit" | "wenig";
+export type AtlasFehler = AtlasFehlerArt | "zeit" | "wenig" | "schonung";
 
 /** So viele wählbare Übungen braucht ATLAS mindestens für einen Plan. */
 export const ATLAS_MIN_UEBUNGEN = 5;
@@ -119,19 +121,16 @@ export async function requestAtlasSession(
   opts.signal?.addEventListener("abort", weiterreichen);
   const vonAussen = () => opts.signal?.aborted === true;
   try {
-    if (typeof navigator !== "undefined" && !navigator.onLine)
+    if (typeof navigator !== "undefined" && navigator.onLine === false)
       return { fehler: "netz" };
     let avail = availableExercises(req.allLib, req.has, req.disabled);
     // Zu wenig Auswahl ist kein „nicht eingerichtet“: die Oberfläche nennt
     // die Zahlen und wo es sich ändern lässt.
     if (avail.length < ATLAS_MIN_UEBUNGEN) return { fehler: "wenig" };
-    // Rückenschonung ist eine harte Grenze, kein Hinweis im Prompt: was den
-    // unteren Rücken belastet, steht heute gar nicht erst zur Wahl (solange
-    // genug übrig bleibt).
-    if (req.backSafe) {
-      const schonend = avail.filter((e) => !stressesInjury(e, "rücken"));
-      if (schonend.length >= ATLAS_MIN_UEBUNGEN) avail = schonend;
-    }
+    // Dieselben ausgeschlossenen Übungen wie im Basisplan. Bei zu kleiner
+    // Auswahl bleibt der lokale Plan, statt die Schonung aufzuheben.
+    avail = avail.filter((e) => passtZurSchonung(e, req));
+    if (avail.length < ATLAS_MIN_UEBUNGEN) return { fehler: "schonung" };
 
     const contextParts = [
       buildCoachContext({
@@ -191,7 +190,9 @@ export async function requestAtlasSession(
       };
     } | null;
     if (!res.ok || !data?.ok) return { fehler: fehlerAus(res.status, data) };
-    if (!data.session?.items?.length) return { fehler: "unbrauchbar" };
+    const erlaubt = new Set(avail.map((e) => e.id));
+    if (!data.session?.items?.length || data.session.items.some((it) => !erlaubt.has(it.exerciseId)))
+      return { fehler: "unbrauchbar" };
     const now = new Date();
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     return {

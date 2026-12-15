@@ -16,7 +16,11 @@ export type Pattern =
   | "calf"
   | "cardio";
 
+/** Konkretes Katalogmodell. Nur bekannte IDs überstehen cleanEquip. */
+export type ModellKey = `lf:${string}`;
+
 export type EquipKey =
+  | ModellKey
   | "db"
   | "kb"
   | "bar"
@@ -51,6 +55,7 @@ export type Muscle =
   | "biceps"
   | "triceps"
   | "quads"
+  | "adductors"
   | "hamstrings"
   | "glutes"
   | "calves"
@@ -100,6 +105,8 @@ export interface GymProfile {
   id: string;
   name: string;
   equip: EquipKey[];
+  /** Die persönliche Studio-Vorlage wurde bereits einmal übernommen. */
+  studioLF1?: boolean;
   /** Hier wird nur an Geräten trainiert (Maschinen + Kabelzug): Planung,
    *  Tauschen und Katalog lassen freie Gewichte und Körpergewicht weg. */
   nurGeraete?: boolean;

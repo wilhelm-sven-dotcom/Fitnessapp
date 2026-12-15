@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowDown, ArrowLeftRight, ArrowUp, Minus, Plus, Trash2 } from "lucide-react";
+import { BookOpen, ArrowDown, ArrowLeftRight, ArrowUp, Minus, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { GuideSheet } from "@/components/workout/GuideSheet";
 import { ExercisePicker } from "@/components/workout/ExercisePicker";
 import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
@@ -41,13 +42,13 @@ export function SessionEditSheet({
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
   const { disabledExercises } = useTraining();
   const [swapFor, setSwapFor] = useState<string | null>(null);
+  const [ansehen, setAnsehen] = useState<Exercise | null>(null);
   const [adding, setAdding] = useState(false);
 
   // Pool-Politik lebt geteilt in lib/swap-pool (auch der Schnell-Tausch in
   // der Trainings-Bühne nutzt sie) — Verhalten unverändert.
   const swapPool = useMemo(
-    () =>
-      swapFor ? swapPoolFor(session, swapFor, allLib, has, disabledExercises) : [],
+    () => (swapFor ? swapPoolFor(session, swapFor, allLib, has, disabledExercises) : []),
     [swapFor, session, allLib, has, disabledExercises],
   );
 
@@ -66,22 +67,28 @@ export function SessionEditSheet({
             return (
               <div key={it.id} className="rounded-inner bg-surface-0 p-3">
                 <div className="flex items-start gap-2">
-                  <span className="mt-0.5 w-6 shrink-0 text-sm tabular-nums text-faint">
+                  <span className="hidden h-11 w-4 shrink-0 items-center text-sm tabular-nums text-muted min-[375px]:flex">
                     {i + 1}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p
-                      data-testid="edit-row-name"
-                      className="text-base font-semibold leading-snug text-fg"
+                    <Pressable
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={`Anleitung für ${ex.name}`}
+                      className="flex min-h-11 w-full items-center gap-1.5 text-left text-base font-semibold leading-snug text-fg"
+                      onClick={() => setAnsehen(ex)}
                     >
-                      {ex.name}
-                    </p>
+                      <span className="min-w-0 break-words" data-testid="edit-row-name">
+                        {ex.name}
+                      </span>
+                      <BookOpen size={16} className="shrink-0 text-accent-ink" aria-hidden />
+                    </Pressable>
                     {/* Bereich je Satz in der Kopfzeile — in der Zeile mit
                         den Knöpfen brach er auf schmalen iPhones um. */}
-                    <p className="mt-0.5 whitespace-nowrap text-sm tabular-nums text-muted">
+                    <p className="mt-0.5 text-sm tabular-nums text-muted">
                       {it.repLow}
                       {it.repHigh > it.repLow ? `–${it.repHigh}` : ""}{" "}
-                      {ex.unit === "Sek" ? "s" : "Wdh"} je Satz
+                      {ex.unit === "Min" ? "Min" : ex.unit === "Sek" ? "s je Satz" : "Wdh je Satz"}
                     </p>
                   </div>
                   <Pressable
@@ -101,34 +108,37 @@ export function SessionEditSheet({
                     <ArrowDown size={18} />
                   </Pressable>
                 </div>
-                <div className="mt-2 flex items-center gap-2 pl-8">
-                  <div className="flex items-center rounded-pill bg-surface-2">
-                    <Pressable
-                      onClick={() => onChange(setItemSets(session, it.id, it.sets - 1))}
-                      disabled={it.sets <= 1}
-                      aria-label="Ein Satz weniger"
-                      className="flex h-11 w-11 items-center justify-center rounded-pill text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
-                    >
-                      <Minus size={16} />
-                    </Pressable>
-                    <span className="min-w-14 text-center text-sm font-semibold tabular-nums text-fg">
-                      {it.sets} {it.sets === 1 ? "Satz" : "Sätze"}
-                    </span>
-                    <Pressable
-                      onClick={() => onChange(setItemSets(session, it.id, it.sets + 1))}
-                      disabled={it.sets >= 6}
-                      aria-label="Ein Satz mehr"
-                      className="flex h-11 w-11 items-center justify-center rounded-pill text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
-                    >
-                      <Plus size={16} />
-                    </Pressable>
-                  </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  {ex.pattern !== "cardio" && (
+                    <div className="flex items-center rounded-pill bg-surface-2">
+                      <Pressable
+                        onClick={() => onChange(setItemSets(session, it.id, it.sets - 1))}
+                        disabled={it.sets <= 1}
+                        aria-label="Ein Satz weniger"
+                        className="flex h-11 w-11 items-center justify-center rounded-pill text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
+                      >
+                        <Minus size={16} />
+                      </Pressable>
+                      <span className="min-w-14 text-center text-sm font-semibold tabular-nums text-fg">
+                        {it.sets} {it.sets === 1 ? "Satz" : "Sätze"}
+                      </span>
+                      <Pressable
+                        onClick={() => onChange(setItemSets(session, it.id, it.sets + 1))}
+                        disabled={it.sets >= 6}
+                        aria-label="Ein Satz mehr"
+                        className="flex h-11 w-11 items-center justify-center rounded-pill text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-30"
+                      >
+                        <Plus size={16} />
+                      </Pressable>
+                    </div>
+                  )}
                   <Pressable
                     onClick={() => setSwapFor(it.id)}
                     aria-label={`${ex.name} tauschen`}
-                    className="ml-auto flex min-h-11 items-center gap-1.5 rounded-pill border border-line px-3 text-sm font-semibold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+                    className="ml-auto flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-pill border border-line px-2 text-sm font-semibold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
                   >
-                    <ArrowLeftRight size={15} aria-hidden /> Tauschen
+                    <ArrowLeftRight size={16} aria-hidden />{" "}
+                    <span className="hidden min-[368px]:inline">Tauschen</span>
                   </Pressable>
                   <Pressable
                     onClick={() => onChange(removeItem(session, it.id))}
@@ -155,13 +165,12 @@ export function SessionEditSheet({
         </p>
       </Sheet>
 
+      <GuideSheet open={!!ansehen} onClose={() => setAnsehen(null)} ex={ansehen} />
       <ExercisePicker
         open={!!swapFor}
         onClose={() => setSwapFor(null)}
         pool={swapPool}
-        currentId={
-          session.items.find((it) => it.id === swapFor)?.exerciseId ?? ""
-        }
+        currentId={session.items.find((it) => it.id === swapFor)?.exerciseId ?? ""}
         onPick={(id) => {
           const ex = byId.get(id);
           if (ex && swapFor) onChange(swapItem(session, swapFor, ex));

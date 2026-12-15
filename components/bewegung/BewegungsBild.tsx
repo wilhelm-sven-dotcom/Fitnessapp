@@ -19,6 +19,7 @@ export function BewegungsBild({
   id,
   klein,
   steht,
+  phase,
   titel,
   className,
 }: {
@@ -28,6 +29,8 @@ export function BewegungsBild({
   klein?: boolean;
   /** Nicht bewegen, Phase 1 zeigen. */
   steht?: boolean;
+  /** Für die manuelle Einzelbildansicht, 0 bis 3. */
+  phase?: number;
   /** Text für Screenreader; ohne Titel ist das Bild Schmuck. */
   titel?: string;
   className?: string;
@@ -42,10 +45,13 @@ export function BewegungsBild({
       className={cn(
         "bewegung h-full w-full",
         imKreis(id) && "bewegung-kreis",
-        steht && "bewegung-steht",
+        (steht || phase != null) && "bewegung-steht",
         className,
       )}
-      style={{ backgroundImage: `url("${url}")` }}
+      style={{
+        backgroundImage: `url("${url}")`,
+        backgroundPosition: phase == null ? undefined : `${phase * 100 / 3}% 0`,
+      }}
     />
   );
 }

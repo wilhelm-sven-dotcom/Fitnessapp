@@ -25,6 +25,7 @@ export function AtlasPanel({
   presc,
   record,
   readiness,
+  weightStep,
   lastPerf,
   isExam,
   motivateOn,
@@ -37,6 +38,7 @@ export function AtlasPanel({
   presc: Prescription;
   record: ExRecord | null;
   readiness: ReadinessScale;
+  weightStep: number;
   lastPerf: LastPerf | null;
   isExam: boolean;
   motivateOn: boolean;
@@ -49,33 +51,20 @@ export function AtlasPanel({
 
   const line = useMemo(() => {
     if (ex.pattern === "cardio") return null;
-    // Startgewichts-Vorschlag hat Vorrang vor dem Intro: ohne Historie ist
-    // „Start mit X kg" die eine Information, die der Nutzer JETZT braucht —
-    // das Intro (immer gesetzt) würde sie sonst dauerhaft verdecken.
-    if (
-      done === 0 &&
-      !isExam &&
-      presc.reason === "start" &&
-      presc.suggestedWeight != null
-    ) {
-      const live = liveLine({ ex, sets, presc, record, readiness, lastPerf });
-      if (live) return live;
-    }
-    // Vor dem ersten Arbeitssatz spricht das Übungs-Intro der Komposition.
+    const live = isExam
+      ? null
+      : liveLine({ ex, sets, presc, record, readiness, weightStep, lastPerf });
+    if (live && (live.kind !== "presc" || (done === 0 && presc.reason === "start" && presc.suggestedWeight != null)))
+      return live;
     if (done === 0 && item.intro) {
       return { text: item.intro, tone: "ok" as const, kind: "intro" as const };
     }
-    const live = isExam
-      ? null
-      : liveLine({ ex, sets, presc, record, readiness, lastPerf });
-    if (live && (live.kind === "record" || live.kind === "chase" || live.kind === "shadow" || live.kind === "rir"))
-      return live;
     if (motivateOn) {
       const mot = motivationLine({ ex, sets });
       if (mot) return mot;
     }
     return live;
-  }, [ex, sets, presc, record, readiness, lastPerf, isExam, motivateOn, done, item.intro]);
+  }, [ex, sets, presc, record, readiness, weightStep, lastPerf, isExam, motivateOn, done, item.intro]);
 
   // Sprachausgabe: Intro einmal pro Übung, Reaktionen einmal je Satz-Stand.
   const spokenRef = useRef<Set<string>>(new Set());

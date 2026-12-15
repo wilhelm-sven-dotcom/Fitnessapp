@@ -218,10 +218,24 @@ try {
   pruefe((await offlineSchild.count()) === 0, "C · mit dem Netz verschwindet der Hinweis wieder");
 
   // ── A · Blätter auf Heute ─────────────────────────────────────────────
+  await pg.setViewportSize({ width: 320, height: 568 });
+  await bild(pg, "Heute · kleines Display", async () => {});
+  await bild(pg, "Heute · Vorschau auf kleinem Display", async () => {
+    await pg.getByRole("button", { name: "Vorschau", exact: true }).click();
+    await blatt(pg);
+  });
+  await zu(pg);
+  await pg.setViewportSize(FENSTER.viewport);
   await bild(pg, "Heute · Einheit umbauen", async () => {
     await pg.getByRole("button", { name: /Umbauen|Bearbeiten/ }).first().click();
     await blatt(pg);
   });
+  await bild(pg, "Heute · beim Bearbeiten eine Übung ansehen", async () => {
+    await pg.getByTestId("edit-row-name").first().click();
+    await pg.getByText("Ausführung", { exact: true }).waitFor();
+  });
+  await zu(pg);
+  pruefe(await pg.locator('[data-sheet="Einheit bearbeiten"]').isVisible(), "A · Escape schließt nur die Anleitung");
   await zu(pg);
   await bild(pg, "Heute · Zeit frei wählen", async () => {
     await pg.getByLabel(/Zeitbudget frei/).first().click();
@@ -300,6 +314,18 @@ try {
   await zu(pg);
 
   // ── A · Fortschritt ───────────────────────────────────────────────────
+  // Das Radar erscheint erst bei Arbeitssätzen in der laufenden Woche.
+  // Die letzte Einheit in LOG liegt montags und dienstags in der Vorwoche.
+  await pg.evaluate(() => {
+    const key = "wilhelm-training-log";
+    const log = JSON.parse(localStorage.getItem(key));
+    log.push({
+      date: new Date().toISOString(), dayKey: "today", dayName: "Studio", ort: "Studio", focus: "Beine",
+      exercises: [{ id: "hip_adduction", name: "Adduktion an der Maschine", unit: "Wdh",
+        sets: [{ weight: "15", reps: "12" }] }],
+    });
+    localStorage.setItem(key, JSON.stringify(log));
+  });
   await bild(pg, "Fortschritt · Übersicht", () => pg.goto(BASE + "/fortschritt", { waitUntil: "networkidle" }));
   await bild(pg, "Fortschritt · Verlauf", () => reiter(pg, "Verlauf").click());
   await bild(pg, "Fortschritt · Verlauf · Einheit aufgeklappt", () =>
@@ -329,6 +355,7 @@ try {
     await reiter(pg, "Muskeln").click();
     // Die Muskelpunkte der Körperkarte sind antippbar und erscheinen verzögert.
     await pg.getByRole("button", { name: /^Brust: / }).first().waitFor({ timeout: 6000 });
+    await pg.getByRole("button", { name: /^Adduktoren: 1 von / }).waitFor({ timeout: 6000 });
   });
 
   // ── A · Katalog ───────────────────────────────────────────────────────
@@ -372,6 +399,17 @@ try {
   // ── A · ATLAS und Einstellungen ───────────────────────────────────────
   await bild(pg, "ATLAS", () => pg.goto(BASE + "/coach", { waitUntil: "networkidle" }));
   await bild(pg, "Einstellungen · Training", () => pg.goto(BASE + "/settings", { waitUntil: "networkidle" }));
+  await bild(pg, "Einstellungen · Life Fitness", async () => {
+    await pg.getByRole("button", { name: /^Life Fitness/ }).click();
+    await pg.getByLabel("Life Fitness suchen").waitFor();
+  });
+  await bild(pg, "Life Fitness · Produktfoto", async () => {
+    await pg.getByRole("button", { name: /Foto vergrößern · Insignia Arc Leg Press/ }).click();
+    await pg.getByLabel("Foto schließen").waitFor();
+  });
+  await zu(pg);
+  await bild(pg, "Life Fitness · Nummern einfügen", () => reiter(pg, "Nummern einfügen").click());
+  await zu(pg);
   for (const r of ["Aussehen", "Dienste", "Daten"])
     await bild(pg, `Einstellungen · ${r}`, () => reiter(pg, r).click());
   await ctx.close();

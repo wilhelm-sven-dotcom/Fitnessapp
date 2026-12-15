@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { GeraetZeichnung, type GeraetKey } from "@/components/geraete/GeraetZeichnung";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { geraetBildUrl, geraetName } from "@/lib/geraete";
+import { modellBild, type Modell } from "@/lib/life-fitness";
 import { fetchPhoto } from "@/lib/photo-store";
 import { cn } from "@/lib/utils";
 
@@ -42,12 +43,14 @@ export function useGeraetFoto(geraet: GeraetKey | null): string | null {
  */
 export function GeraetBild({
   geraet,
+  modell,
   variante = "hell",
   className,
   dekorativ,
   klein,
 }: {
   geraet: GeraetKey;
+  modell?: Modell;
   /** Variante der Zeichnung (Foto und Bild bleiben, wie sie sind). */
   variante?: "hell" | "auf-blau";
   className?: string;
@@ -57,8 +60,8 @@ export function GeraetBild({
   klein?: boolean;
 }) {
   const foto = useGeraetFoto(geraet);
-  const bild = foto ?? geraetBildUrl(geraet, klein);
-  const name = geraetName(geraet);
+  const bild = foto ?? (modell ? modellBild(modell) : geraetBildUrl(geraet, klein));
+  const name = modell?.label ?? geraetName(geraet);
   if (bild) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -67,7 +70,7 @@ export function GeraetBild({
         alt={dekorativ ? "" : `${foto ? "Foto" : "Bild"}: ${name}`}
         decoding="async"
         loading={klein ? "lazy" : undefined}
-        className={cn("h-full w-full object-cover", className)}
+        className={cn("h-full w-full", bild.startsWith("/geraete/life-fitness/") ? "bg-white object-contain" : "object-cover", className)}
       />
     );
   }
