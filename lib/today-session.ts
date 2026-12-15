@@ -161,6 +161,7 @@ export async function requestAtlasSession(
         body: req.body,
         cardio: req.cardio,
         exerciseNotes: req.exerciseNotes,
+        phase: req.phase,
       }),
       recentUseBlock(req.log, req.allLib),
       lageBlock({

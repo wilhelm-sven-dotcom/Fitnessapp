@@ -1,4 +1,4 @@
-import { buildCoachContext } from "@/lib/coach-context";
+import { buildCoachContext, lageBlock } from "@/lib/coach-context";
 import { isoWeek } from "@/lib/format";
 import { missionReviewFact, type MissionReview } from "@/lib/trainer";
 import { fatigueState, type FatigueState } from "@/lib/fatigue";
@@ -41,6 +41,7 @@ export function buildBriefing(opts: {
   body: BodyMetric[];
   allLib: Exercise[];
   settings: { lastDeloadDate?: string };
+  phase?: PhaseState;
   /** Übungs-Id → Hilfsmittel-Notiz (z. B. „Unterstützungsband"). */
   exerciseNotes?: Record<string, string>;
   /** Review der Vorwochen-Mission (ATLAS) — fließt in Facts + Fallback-Note. */
@@ -67,15 +68,13 @@ export function buildBriefing(opts: {
   const volDeltaT = Math.round((volThisKg - volLastKg) / 100) / 10;
   const weekCount = log.filter((s) => new Date(s.date) >= monThis).length;
 
-  const vols = weeklyMuscleVolume(log, allLib);
+  const vols = weeklyMuscleVolume(log, allLib, ref);
   const coverage = coverageCount(vols);
   const under = underservedMuscles(vols).map((v) => MUSCLE_LABEL[v.muscle]);
 
   const prs = weeklyPrs(log, ref);
   const fatigue = fatigueState(log, cardio, ref);
-  const minDate = log.length ? Math.min(...log.map((s) => new Date(s.date).getTime())) : ref.getTime();
-  const historyWeeks = (ref.getTime() - minDate) / (7 * TAG_MS);
-  const phase = phaseState(settings as never, fatigue.band, historyWeeks, ref);
+  const phase = opts.phase ?? phaseState(settings, log, ref);
 
   // Deterministic coach note (fallback / always present).
   const prPart = prs.length
@@ -85,8 +84,9 @@ export function buildBriefing(opts: {
     volDeltaT ? ` (${volDeltaT > 0 ? "+" : ""}${String(volDeltaT).replace(".", ",")} t ggü. Vorwoche)` : ""
   }. `;
   const loadPart = fatigue.enough ? `${fatigue.title}. ` : "";
-  const nextPart = `Nächste Woche: ${phase.due ? "Entlastung einlegen — " : ""}${phase.focus}${
-    under.length ? ` Häng ${under.slice(0, 2).join(" & ")} dran.` : ""
+  const ruhig = phase.due || phase.returning || phase.phase === "entlastung";
+  const nextPart = `${phase.due ? phase.reason + " " : ""}${phase.focus}${
+    !ruhig && under.length ? ` Berücksichtige beim nächsten Mal ${under.slice(0, 2).join(" und ")}.` : ""
   }`;
   const missionPart = opts.missionReview
     ? `Mission zu ${Math.round(opts.missionReview.outcomePct * 100)} % erfüllt. `
@@ -95,7 +95,7 @@ export function buildBriefing(opts: {
 
   // Compact facts for the AI editorial prompt.
   const facts = [
-    buildCoachContext({ log, allLib, body, cardio, exerciseNotes: opts.exerciseNotes }),
+    buildCoachContext({ log, allLib, body, cardio, phase, exerciseNotes: opts.exerciseNotes, ref }),
     "",
     `Diese Woche: ${weekCount}/${WOCHENZIEL} Einheiten, ${String(volT).replace(".", ",")} t (${
       volDeltaT >= 0 ? "+" : ""
@@ -104,7 +104,7 @@ export function buildBriefing(opts: {
       ? `Neue Rekorde: ${prs.map((p) => `${p.name} ${p.value}`).join(", ")}.`
       : "Keine neuen Rekorde diese Woche.",
     fatigue.enough ? `Belastungs-Index: ${fatigue.title} (Akut/Schnitt ${fatigue.ratio.toFixed(2)}).` : "",
-    `Phase: ${phase.title}, Woche ${phase.cycleWeek}/${phase.cycleLength}${phase.due ? " — Deload fällig" : ""}.`,
+    lageBlock({ phase }),
     opts.missionReview ? missionReviewFact(opts.missionReview) : "",
   ]
     .filter(Boolean)

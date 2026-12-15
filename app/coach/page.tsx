@@ -13,6 +13,7 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { AtlasMark } from "@/components/trainer/AtlasMark";
 import { ProtokollBubble } from "@/components/coach/ProtokollBubble";
 import { plattenNummer } from "@/lib/platte";
+import { planZumStart } from "@/lib/active-session";
 import { athletePersona, effectiveProfile } from "@/lib/athlete";
 import { atlasStrom, geraeteDatum } from "@/lib/atlas/client";
 import { ATLAS_FEHLER_TEXT, type AtlasFehlerArt } from "@/lib/atlas/fehler";
@@ -66,6 +67,7 @@ export default function CoachPage() {
     exerciseNotes,
     phase,
     deloadActive,
+    readinessScale,
   } = useTraining();
 
   // Für die Rückschau bleiben alle Übungen im Verlauf. Nur der Katalog für
@@ -86,7 +88,8 @@ export default function CoachPage() {
     if (todaySession && todaySession.date === todayKey() && !todaySession.completedAt && todaySession.items.length) {
       if (studio && todaySession.ort && todaySession.ort.id !== activeGym?.id) return undefined;
       const plan = studio && activeGym ? modellPlan(todaySession, activeGym, disabledExercises) : todaySession;
-      const resolved = resolveDailySession(plan, studio ?? allLib, has);
+      const angepasst = planZumStart(plan, allLib, has, readinessScale, settings.timeBudgetMin, backSafeActive);
+      const resolved = resolveDailySession(angepasst, studio ?? allLib, has);
       if (!resolved.length) return undefined;
       return {
         name: todaySession.name,
@@ -99,12 +102,12 @@ export default function CoachPage() {
       };
     }
     return undefined;
-  }, [todaySession, allLib, has, studio, activeGym, disabledExercises]);
+  }, [todaySession, allLib, has, studio, activeGym, disabledExercises, readinessScale, settings.timeBudgetMin, backSafeActive]);
 
   const context = useMemo(
     () =>
       [
-        buildCoachContext({ log, allLib, body, cardio, exerciseNotes, nextSession }),
+        buildCoachContext({ log, allLib, body, cardio, phase, exerciseNotes, nextSession }),
         lageBlock({ phase, deloadActive, fatigue: fatigueState(log, cardio) }),
         `ATLAS-Status:\n${trainerContextBlock(trainer)}`,
         backSafeActive
@@ -130,8 +133,9 @@ export default function CoachPage() {
         settings,
         exerciseNotes,
         missionReview: mission?.lastReview,
+        phase,
       }),
-    [log, cardio, body, allLib, settings, exerciseNotes, mission],
+    [log, cardio, body, allLib, settings, exerciseNotes, mission, phase],
   );
 
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -149,6 +153,7 @@ export default function CoachPage() {
   const laeuft = useRef<AbortController | null>(null);
   useEffect(() => () => laeuft.current?.abort(), []);
   const woche = weekKeyOf(new Date());
+  const lage = [phase.phase, phase.due, phase.returning, phase.strengthDays.join("-"), phase.reason].join("|");
 
   // Verlauf und Wochen-Rückblick laden — beides überlebt Navigation und synct mit.
   useEffect(() => {
@@ -167,17 +172,25 @@ export default function CoachPage() {
         );
       setLoaded(true);
     });
-    // Der Rückblick dieser Kalenderwoche wird einmal geschrieben und bleibt.
-    // Vorher war er nach jedem Seitenwechsel weg und kostete eine neue Anfrage.
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Den Rückblick nur bei unveränderter Belastung wiederverwenden.
+  useEffect(() => {
+    let alive = true;
+    setRapport("");
     void storage
-      .getJSON<{ woche?: unknown; text?: unknown } | null>(KEYS.rapport, null)
+      .getJSON<{ woche?: unknown; lage?: unknown; text?: unknown } | null>(KEYS.rapport, null)
       .then((r) => {
-        if (alive && r && r.woche === woche && typeof r.text === "string") setRapport(r.text);
+        if (alive && r?.woche === woche && r.lage === lage && typeof r.text === "string")
+          setRapport(r.text);
       });
     return () => {
       alive = false;
     };
-  }, [woche]);
+  }, [woche, lage]);
   const persistChat = (next: Msg[]) => {
     const capped = next.slice(-CHAT_CAP);
     setMessages(capped);
@@ -251,7 +264,7 @@ export default function CoachPage() {
     const text = erg.text.trim();
     if (erg.ok && text) {
       setRapport(text);
-      void storage.setJSON(KEYS.rapport, { woche, text });
+      void storage.setJSON(KEYS.rapport, { woche, lage, text });
       return;
     }
     // Ein halber Rückblick ist keiner: zurück zum bisherigen Stand.

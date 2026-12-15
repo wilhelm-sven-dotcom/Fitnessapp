@@ -20,7 +20,7 @@ import { technikTipp } from "@/lib/technik";
 import { fmtGewicht, fmtKg, fmtPct, isoWeek } from "@/lib/format";
 import { projectionTargets } from "@/lib/projection-targets";
 import type { FatigueState } from "@/lib/fatigue";
-import { ENTLASTUNG_PROZENT, deloadAktiv, type PhaseState } from "@/lib/periodization";
+import type { PhaseState } from "@/lib/periodization";
 import { band, type ReadinessScale } from "@/lib/readiness";
 import {
   beatsRecord,
@@ -219,7 +219,7 @@ function prChance(
 
 function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDirective {
   const {
-    log, settings, fatigue, phase, muscleVolumes, seeDoctor,
+    log, fatigue, phase, muscleVolumes, seeDoctor,
     todayReadiness, recTpl, recList, estimatedMin, weekCount,
   } = input;
 
@@ -258,23 +258,23 @@ function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDire
     };
   }
 
-  // 2a · Deload fällig.
+  // 2a · Entlastung anbieten. Erst die Bestätigung ändert den Plan.
   if (phase.due) {
     return {
       kind: "deload",
-      severity: "warn",
-      text: pick(["Diese Woche entlasten.", "Runterfahren — bewusst."], seed),
-      reason: `Woche ${Math.min(phase.weeksSinceDeload, 9)} seit der letzten Entlastung — ${ENTLASTUNG_PROZENT} Prozent Last, ein Satz weniger.`,
+      severity: "info",
+      text: "Eine leichtere Woche könnte dir guttun.",
+      reason: phase.reason,
     };
   }
 
   // 2b · Deload läuft.
-  if (deloadAktiv(settings, ref)) {
+  if (phase.phase === "entlastung") {
     return {
       kind: "deload-active",
       severity: "info",
       text: "Entlastungswoche — leicht bleiben.",
-      reason: "Reize klein halten, Technik schärfen. Nächste Woche greifen wir wieder an.",
+      reason: phase.focus,
     };
   }
 
@@ -298,13 +298,13 @@ function directiveFor(input: TrainerInput, ref: Date, seed: number): TrainerDire
     };
   }
 
-  // 5 · Kraft-Phase beginnt (nur Eintrittswoche).
-  if (phase.phase === "intensiv" && phase.cycleWeek === 4) {
+  // 5 · Beim Wiedereinstieg weder versäumte Sätze noch Rekorde nachholen.
+  if (phase.returning) {
     return {
       kind: "phase",
       severity: "info",
-      text: "Kraft-Woche. Schwerer als zuletzt.",
-      reason: "Block-Woche 4 — RIR 0 bis 1, weniger Wiederholungen, volle Konzentration.",
+      text: "Heute in Ruhe ins Training finden.",
+      reason: phase.focus,
     };
   }
 
@@ -418,6 +418,10 @@ export function missionProgress(
   };
 
   meter("sessions", "Einheiten", input.weekCount, targets.sessionsTarget);
+  if (input.phase.phase === "entlastung" || input.phase.due || input.phase.returning) {
+    // Gespeicherte Wochenziele bleiben erhalten, stehen aber heute im Hintergrund.
+    return { targets, meters, pct: meters[0].pct, headline: `Einheiten KW ${targets.kw}` };
+  }
   meter("sets", "Sätze", input.weekSets.collected, targets.setsTarget);
   if (targets.focusMuscle && targets.focusTarget) {
     const sets =
@@ -448,14 +452,11 @@ function watchFor(input: TrainerInput): WatchSignal[] {
         : { id: "last", label: "Last", value: fatigue.band, tone: "ok" };
 
   const phaseSig: WatchSignal = phase.due
-    ? { id: "phase", label: "Phase", value: "Deload fällig", tone: "alert" }
+    ? { id: "phase", label: "Phase", value: "Entlastung möglich", tone: "watch" }
     : {
         id: "phase",
         label: "Phase",
-        value:
-          phase.phase === "entlastung"
-            ? "Entlastung"
-            : `W ${phase.cycleWeek}/${phase.cycleLength}`,
+        value: phase.title.replace("-Phase", ""),
         tone: "ok",
       };
 

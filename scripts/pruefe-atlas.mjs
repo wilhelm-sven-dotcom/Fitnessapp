@@ -217,7 +217,8 @@ try {
     /Heute ist \p{L}+, der \d+\. \p{L}+ \d{4}\./u.test(plan?.system ?? "") &&
       /Zeitfenster: 25 Minuten/.test(plan.system) &&
       /2:00 bei Grundübungen/.test(plan.system) &&
-      /Trainingsblock: Woche/.test(plan.system),
+      /Wochenverlauf der Krafttage/.test(plan.system) &&
+      /Keine Entlastungswoche vorschlagen/.test(plan.system),
     "B · im Prompt stehen Datum, Zeitfenster, das echte Zeitmodell und die Lage im Block",
   );
   pruefe(

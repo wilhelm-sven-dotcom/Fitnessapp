@@ -12,7 +12,7 @@ import {
 import { DEFAULT_EQUIP, EQUIP_LIST, LIB, STUDIO_EQUIP } from "@/lib/exercises";
 import { coachCards, type CoachCard } from "@/lib/advisor";
 import { fatigueState } from "@/lib/fatigue";
-import { deloadAktiv, phaseState, type PhaseState } from "@/lib/periodization";
+import { ENTLASTUNG_TAGE, phaseState, type PhaseState } from "@/lib/periodization";
 import {
   generateMissionTargets,
   reviewMission,
@@ -30,7 +30,7 @@ import {
   type DailySession,
 } from "@/lib/session-model";
 import { istLiegengeblieben, withDeload, type ActiveSessionState } from "@/lib/active-session";
-import { TAG_MS, WOCHE_MS, weekStartMon } from "@/lib/zeit";
+import { TAG_MS, weekStartMon } from "@/lib/zeit";
 import {
   ergaenze,
   nachDatum,
@@ -280,6 +280,7 @@ interface TrainingContextValue {
   has: (k: string) => boolean;
   settings: AppSettings;
   todayReadiness: Readiness | null;
+  readinessScale: ReadinessScale;
   muscleVolumes: MuscleVolume[];
   coach: CoachCard[];
   cardioAdvice: CardioAdvice;
@@ -927,7 +928,31 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     log[log.length - 1].backTraffic === "red" &&
     log[log.length - 2].backTraffic === "red";
 
-  const deloadActive = deloadAktiv(settings);
+  // Eine offene PWA kann mehrere Tage schlafen. Beim Aufwachen, um Mitternacht
+  // und am Ende einer bestätigten Entlastung die Zeitfenster neu bestimmen.
+  const [zeitpunkt, setZeitpunkt] = useState(Date.now);
+  const { lastDeloadDate } = settings;
+  useEffect(() => {
+    const aktualisieren = () => setZeitpunkt(Date.now());
+    const morgen = new Date().setHours(24, 0, 0, 0);
+    const ende = Date.parse(lastDeloadDate ?? "") + ENTLASTUNG_TAGE * TAG_MS;
+    const jetzt = Date.now();
+    const ziel = ende > jetzt ? Math.min(morgen, ende) : morgen;
+    const timer = window.setTimeout(aktualisieren, ziel - jetzt + 50);
+    const zurueck = () => {
+      if (document.visibilityState === "visible") aktualisieren();
+    };
+    document.addEventListener("visibilitychange", zurueck);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", zurueck);
+    };
+  }, [zeitpunkt, lastDeloadDate]);
+  const phase = useMemo(
+    () => phaseState({ lastDeloadDate }, log, new Date(Math.max(zeitpunkt, Date.now()))),
+    [lastDeloadDate, log, zeitpunkt],
+  );
+  const deloadActive = phase.phase === "entlastung";
 
   const readinessScale = useMemo(
     () =>
@@ -981,25 +1006,22 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     : null;
 
   const weekCount = useMemo(() => {
-    const mon = weekStartMon();
+    const mon = weekStartMon(new Date(zeitpunkt));
     return log.filter((s) => new Date(s.date) >= mon).length;
-  }, [log]);
+  }, [log, zeitpunkt]);
 
   const muscleVolumes = useMemo(
-    () => weeklyMuscleVolume(log, allLib),
-    [log, allLib],
+    () => weeklyMuscleVolume(log, allLib, new Date(zeitpunkt)),
+    [log, allLib, zeitpunkt],
   );
 
   // ATLAS-Substrat: Ermüdung, Phase und Wochen-Sätze einmal zentral rechnen —
   // vorher taten das mehrere Karten ad hoc mit vollen Log-Scans pro Render.
-  const fatigue = useMemo(() => fatigueState(log, cardio), [log, cardio]);
-  const phase = useMemo(() => {
-    const minDate = log.length
-      ? Math.min(...log.map((s) => new Date(s.date).getTime()))
-      : Date.now();
-    return phaseState(settings, fatigue.band, (Date.now() - minDate) / WOCHE_MS);
-  }, [settings, fatigue, log]);
-  const weekSetStats = useMemo(() => weeklySetStats(log), [log]);
+  const fatigue = useMemo(
+    () => fatigueState(log, cardio, new Date(Math.max(zeitpunkt, Date.now()))),
+    [log, cardio, zeitpunkt],
+  );
+  const weekSetStats = useMemo(() => weeklySetStats(log, new Date(zeitpunkt)), [log, zeitpunkt]);
 
   const coach = useMemo(
     () =>
@@ -1012,11 +1034,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         muscleVolumes,
         cardio,
         body,
-        fatigueBand: fatigue.band,
+        phase,
       }).filter((c) =>
         !dismissed.includes(c.kind + (c.exId ?? "")) &&
         (!nurStudio || (c.action !== "back-reset" && (!c.exId || trainingsLib.some((e) => e.id === c.exId))))),
-    [log, allLib, settings, seeDoctor, lastBackRed, muscleVolumes, cardio, body, dismissed, fatigue, nurStudio, trainingsLib],
+    [log, allLib, settings, seeDoctor, lastBackRed, muscleVolumes, cardio, body, dismissed, phase, nurStudio, trainingsLib],
   );
 
   const cardioTip = useMemo(() => cardioAdvice(cardio), [cardio]);
@@ -1517,8 +1539,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
     const acceptExam = () =>
       void updateSettings({ lastExamDate: new Date().toISOString() });
-    const acceptDeload = () =>
-      void updateSettings({ lastDeloadDate: new Date().toISOString() });
+    const acceptDeload = () => {
+      if (phaseState(settings, log).due)
+        void updateSettings({ lastDeloadDate: new Date().toISOString() });
+    };
     const dismissCard = (card: CoachCard) =>
       setDismissed((d) => [...d, card.kind + (card.exId ?? "")]);
 
@@ -1900,6 +1924,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       has,
       settings,
       todayReadiness,
+      readinessScale,
       muscleVolumes,
       coach,
       cardioAdvice: cardioTip,
@@ -1999,6 +2024,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     has,
     settings,
     todayReadiness,
+    readinessScale,
     muscleVolumes,
     coach,
     cardioTip,

@@ -60,7 +60,7 @@ const COPY: Record<FatigueBand, { title: string; message: string }> = {
   frisch: { title: "Belastung niedrig", message: "Viel Erholung im Tank — du kannst zulegen." },
   normal: { title: "Belastung normal", message: "Im grünen Bereich. Weiter so." },
   erhöht: { title: "Belastung erhöht", message: "Die akute Last zieht an — auf Schlaf, Technik und Satzzahl achten." },
-  hoch: { title: "Belastung hoch", message: "Deutlich über deinem Schnitt — plan einen leichteren Tag oder Deload." },
+  hoch: { title: "Belastung hoch", message: "Deutlich über deinem Schnitt. Plane heute eine leichtere Einheit." },
 };
 
 export function fatigueState(
@@ -71,27 +71,31 @@ export function fatigueState(
   const now = ref.getTime();
   let acute = 0;
   let chronic = 0;
+  let vorwoche = false;
+  let basis = false;
   const add = (dateStr: string, load: number) => {
     const age = (now - new Date(dateStr).getTime()) / TAG_MS;
-    if (age < 0) return;
-    if (age <= 7) acute += load;
-    if (age <= 28) chronic += load;
+    if (!Number.isFinite(age) || age < 0 || age > 28 || !Number.isFinite(load) || load <= 0) return;
+    if (age < 7) acute += load;
+    else if (age < 14) vorwoche = true;
+    else basis = true;
+    chronic += load;
   };
   for (const s of log) add(s.date, strengthLoad(s));
   for (const c of cardio) add(c.date, cardioLoad(c));
   const chronicWeekly = chronic / 4;
 
-  const oldest = [...log, ...cardio].reduce(
-    (min, x) => Math.min(min, new Date(x.date).getTime()),
-    now,
-  );
-  const spanDays = (now - oldest) / TAG_MS;
-  const enough = spanDays >= 14 && chronicWeekly > 0;
+  // Ein alter Eintrag und der erste Tag nach einer Pause ergaben bisher
+  // schon „vierfacher Schnitt“. Nur vergleichbare Vorwochen heranziehen.
+  const enough = vorwoche && basis;
 
   const roh = chronicWeekly > 0 ? acute / chronicWeekly : 0;
   const ratio = Number.isFinite(roh) ? roh : 0;
   const recent = log
-    .filter((s) => s.readiness)
+    .filter((s) => {
+      const age = (now - Date.parse(s.date)) / TAG_MS;
+      return s.readiness && age >= 0 && age < 7;
+    })
     .slice(-3)
     .map((s) => s.readiness!.score);
   const readyAvg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : null;
@@ -104,7 +108,7 @@ export function fatigueState(
   else if (ratio < 1.6) band = "erhöht";
   else band = "hoch";
   // Persistently low readiness shifts the picture one step toward more fatigue.
-  if (enough && readyAvg != null && readyAvg < 0.45 && band !== "hoch") {
+  if (enough && recent.length >= 2 && readyAvg != null && readyAvg < 0.45 && band !== "hoch") {
     band = order[order.indexOf(band) + 1];
   }
 

@@ -277,6 +277,19 @@ Entlastungswoche (sieben Tage, 60 % Last, ein Satz weniger) in
 Steigerung und Trainingslücke in `lib/progression.ts`, die Gewichtsstufe je Ort
 in `lib/orte.ts`.
 
+Die Entlastung ist ein freiwilliges Angebot. Dafür müssen in den letzten
+drei Siebentagesabschnitten jeweils mindestens drei verschiedene Krafttage
+liegen. Sieben volle Tage ohne Krafttraining unterbrechen den Verlauf. Ein
+Krafttag braucht einen Arbeitssatz mit Wiederholungen oder Haltezeit.
+Aufwärmen, Minutenblöcke, Rücken-Reset und Entlastung zählen nicht.
+
+Zusätzlich müssen in den jüngsten sieben Tagen mindestens zwei Krafttage
+mit niedriger Tagesform vorliegen. Alternativ zählen mindestens 30 % mehr
+Arbeitssätze als im Mittel der beiden Vorwochen zusammen mit mindestens
+zwei Tagen mit jeweils zwei oder mehr Sätzen bei RIR 0–1. Das sind
+App-Heuristiken. Erst die Bestätigung aktiviert die leichtere Woche. Danach
+müssen erneut drei Wochen Training vergehen. Siehe `tests/entlastung.test.ts`.
+
 Daten-Schlüssel: `wilhelm-training-{log,equip,custom,body,cardio,cardio-hidden,
 disabled,gyms,settings,exercise-videos,warmup-videos,exercise-notes,mission,
 jumps,today,chat,rapport}` (synct) und `wilhelm-training-active` (bewusst nur

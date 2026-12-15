@@ -24,7 +24,6 @@ import { tap } from "@/lib/haptics";
 import {
   ladeTrainingsstand,
   planZumStart,
-  startScale,
   type ActiveSessionState,
 } from "@/lib/active-session";
 import { geraeteLabels, hasFuer, ortSignatur } from "@/lib/orte";
@@ -64,6 +63,7 @@ export default function HomePage() {
     setBudget,
     coach,
     todayReadiness,
+    readinessScale,
     allLib,
     acceptDeload,
     acceptExam,
@@ -380,8 +380,8 @@ export default function HomePage() {
   const plan = useMemo(() => {
     if (running) return running.session;
     if (!bereinigt) return null;
-    return planZumStart(bereinigt, allLib, has, startScale(settings, todayReadiness), settings.timeBudgetMin, backSafeActive);
-  }, [running, bereinigt, allLib, has, settings, todayReadiness, backSafeActive]);
+    return planZumStart(bereinigt, allLib, has, readinessScale, settings.timeBudgetMin, backSafeActive);
+  }, [running, bereinigt, allLib, has, readinessScale, settings.timeBudgetMin, backSafeActive]);
   const saetzeGesamt = plan?.items.reduce((n, it) => n + it.sets, 0) ?? 0;
   const resolved = useMemo(
     () => (plan ? resolveDailySession(plan, allLib, has) : []),
@@ -648,6 +648,12 @@ export default function HomePage() {
             </>
           ) : <p className="mt-2 text-sm text-muted">ATLAS stellt die Einheit zusammen …</p>}
         </Card>
+      )}
+
+      {deloadActive && !frageOffen && (
+        <p role="status" className="mb-4 text-sm leading-relaxed text-muted">
+          <strong className="text-fg">Entlastungswoche aktiv.</strong> {phase.focus}
+        </p>
       )}
 
       {actionCards.length > 0 && (

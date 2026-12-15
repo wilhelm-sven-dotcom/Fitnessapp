@@ -1,6 +1,6 @@
 import { cardioAdvice } from "@/lib/cardio-advice";
 import type { FatigueState } from "@/lib/fatigue";
-import type { PhaseState } from "@/lib/periodization";
+import { ENTLASTUNG_PROZENT, type PhaseState } from "@/lib/periodization";
 import { hoursSince, lastRide, weeklyCardio } from "@/lib/cardio";
 import { intensityLabel, kmLabel, sportLabel } from "@/lib/cardio-sport";
 import { isFilled, oneRm, sessionVolume, workSets } from "@/lib/stats";
@@ -63,14 +63,16 @@ export function lageBlock(o: {
   const zeilen: string[] = [];
   if (o.phase)
     zeilen.push(
-      `Trainingsblock: Woche ${o.phase.cycleWeek} von ${o.phase.cycleLength}, Phase „${o.phase.title}“ (${o.phase.focus}).`,
+      `Trainingsblock: Wochenverlauf der Krafttage (letzte 7 Tage zuerst) ${o.phase.strengthDays.join(" / ")}. ${o.phase.title}. ${o.phase.reason}`,
     );
-  if (o.deloadActive)
+  if (o.deloadActive || o.phase?.phase === "entlastung")
     zeilen.push(
-      "Entlastungswoche läuft: Die App rechnet die Gewichte auf 60 Prozent herunter und nimmt je Übung einen Satz weg. Plane entsprechend leicht.",
+      `Entlastungswoche läuft. Die App senkt die Last auf etwa ${ENTLASTUNG_PROZENT} Prozent und kürzt die Sätze selbst. Nicht doppelt reduzieren. Keine Rekordversuche oder Zusatzsätze.`,
     );
   else if (o.phase?.due)
-    zeilen.push("Eine Entlastungswoche ist fällig; gestartet hat der Athlet sie noch nicht.");
+    zeilen.push("Eine Entlastungswoche ist optional und noch nicht gestartet. Keine Rekordversuche oder Zusatzsätze empfehlen.");
+  else if (o.phase)
+    zeilen.push("Keine Entlastungswoche vorschlagen. Bei Müdigkeit nur die heutige Einheit anpassen. Keine verpassten Sätze nachholen.", o.phase.focus);
   if (o.fatigue?.enough)
     zeilen.push(
       `Belastung der letzten 7 Tage: ${o.fatigue.band} (${o.fatigue.ratio.toFixed(2).replace(".", ",")}-fach des Wochenschnitts der letzten 4 Wochen).`,
@@ -89,6 +91,8 @@ export function buildCoachContext(opts: {
   body: BodyMetric[];
   cardio: CardioSession[];
   nextSession?: NextSessionInfo;
+  phase?: PhaseState;
+  ref?: Date;
   /** Übungs-Id → Hilfsmittel-Notiz (z. B. „Unterstützungsband"). */
   exerciseNotes?: Record<string, string>;
 }): string {
@@ -103,7 +107,7 @@ export function buildCoachContext(opts: {
   const lines: string[] = [];
 
   // Frequency this week (Monday-based, same as the home rings).
-  const mon = weekStartMon();
+  const mon = weekStartMon(opts.ref);
   const weekCount = log.filter((s) => new Date(s.date) >= mon).length;
   lines.push(
     `Diese Woche: ${weekCount} von ${WOCHENZIEL} Einheiten. Insgesamt ${log.length} protokolliert.`,
@@ -119,7 +123,7 @@ export function buildCoachContext(opts: {
     );
   });
 
-  const vols = weeklyMuscleVolume(log, allLib);
+  const vols = weeklyMuscleVolume(log, allLib, opts.ref);
   lines.push(
     "",
     `Wochenvolumen je Muskel (Arbeitssätze; Wachstumsziel ${VOLUME_LANDMARKS.target}–${VOLUME_LANDMARKS.mav}):`,
@@ -130,7 +134,7 @@ export function buildCoachContext(opts: {
       .join(", "),
   );
   const under = underservedMuscles(vols);
-  if (under.length)
+  if (under.length && !(opts.phase?.due || opts.phase?.returning || opts.phase?.phase === "entlastung"))
     lines.push(
       `Unter Ziel, beim Planen bevorzugen: ${under.map((v) => MUSCLE_LABEL[v.muscle]).join(", ")}.`,
     );

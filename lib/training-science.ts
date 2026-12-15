@@ -6,15 +6,15 @@
  */
 
 /**
- * Weekly hard sets per muscle (volume landmarks). Pelland et al. 2024
+ * Weekly hard sets per muscle (volume landmarks). Pelland et al. (PMID 41343037)
  * (67 studies, n≈2058): more volume → more growth with diminishing returns;
  * MEV ≈ 4–8, productive range ≈ 10–20, beyond ≈ 20–22 rarely adds and costs
  * recovery. We use the practical midpoints below.
  */
 export const VOLUME_LANDMARKS = {
-  /** Minimum effective volume — below this a muscle barely grows. */
+  /** Orientierungswert für die Volumenanzeige, keine Wirksamkeitsgrenze. */
   mev: 6,
-  /** Solid growth target. */
+  /** Orientierungswert für Muskelaufbau (ACSM 2026, PMID 41843416). */
   target: 10,
   /** Maximum adaptive volume — top of the productive range. */
   mav: 20,
@@ -49,13 +49,14 @@ export const WOCHENZIEL = 3;
  * Profil und den Trainingsdaten.
  */
 export const TRAINING_PRINCIPLES = `Trainingsprinzipien, nach denen die App plant (Stand der Studienlage):
-- Volumen: ${VOLUME_LANDMARKS.target} bis ${VOLUME_LANDMARKS.mav} harte Sätze pro Muskel und Woche sind der produktive Bereich. Ab etwa ${VOLUME_LANDMARKS.mev} Sätzen wächst etwas, darunter reicht es kaum, über ${VOLUME_LANDMARKS.mrv} bringt selten mehr und kostet Erholung (Pelland 2024). Unterversorgte Muskeln haben Vorrang.
-- Nähe zum Muskelversagen: Arbeitssätze enden 0 bis 3 Wiederholungen vor dem Versagen (RIR 0 bis 3), der Großteil bei RIR 1 bis 2. Näher dran hilft etwas, der Zugewinn flacht ab etwa RIR 2 ab (Robinson 2024).
+- Muskelaufbau: Etwa ${VOLUME_LANDMARKS.target} anspruchsvolle Sätze pro Muskel und Woche dienen als Orientierung. Auch weniger kann wirken. Der Zusatznutzen weiterer Sätze nimmt ab. Beachte Erholung und individuellen Fortschritt (ACSM 2026, Pelland et al.).
+- Anstrengung: Ein bis drei saubere Wiederholungen in Reserve lassen. Muskelversagen ist keine Voraussetzung für Fortschritt (ACSM 2026).
 - Progressive Überlastung als doppelte Progression: erst die Wiederholungen in der Spanne hochfahren, dann das Gewicht.
-- Frequenz: jeden Muskel etwa zweimal pro Woche treffen. Mit drei Ganzkörper-Einheiten ist das erfüllt.
+- Frequenz: Möglichst zweimal pro Woche die großen Muskelgruppen trainieren. Bei ein bis zwei Krafttagen Ganzkörper bevorzugen, Prioritäten zuerst. Ausgefallene Sätze nicht nachholen.
+- Entlastung: Nur anbieten, wenn die aktuelle Lage sie ausdrücklich empfiehlt. Nach Pausen behutsam einsteigen. Ein einzelner müder Tag rechtfertigt nur eine leichtere Einheit.
 - Pausen: Grundübungen 2 bis 3 Minuten, eingelenkige Übungen und Rumpf kürzer (60 bis 90 Sekunden).
 - Gedehnte Position: Übungen, die den Muskel unter Last in der Dehnung fordern, sind nach neuerer Evidenz im Vorteil.
 - Ausdauer und Kraft: hartes Ausdauertraining (Rad, Lauf, Intervalle) bremst die Beinkraft, vor allem in den 24 Stunden davor. Nach einer harten Ausdauer-Einheit die Beine leichter nehmen oder den Oberkörper vorziehen.
 - Empfindlicher Rücken: nicht dauerhaft meiden, sondern kontrolliert und steigend belasten, mit neutraler Wirbelsäule und moderatem Einstieg; schwere Hüftbeugen und belastete Beugung bewusst dosieren (JOSPT 2024).
-- Erfahrung: Volumen an den Stand anpassen. Anfänger bleiben in der unteren Spanne und üben Technik, Erfahrene vertragen und brauchen mehr. Bei Stillstand mehr Volumen testen; die Reaktion ist individuell.
+- Erfahrung: Anfänger starten mit wenigen Sätzen und üben die Technik. Bei Stillstand erst Trainingsrhythmus, Technik und Erholung prüfen. Nur bei guter Erholung mehr Volumen testen.
 - Autoregulation: Last und Sätze nach Tagesform und RIR steuern statt nach starren Prozenten (Netzwerk-Metaanalyse 2025).`;

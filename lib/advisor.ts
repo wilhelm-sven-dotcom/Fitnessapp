@@ -1,6 +1,5 @@
 import { cardioAdvice } from "@/lib/cardio-advice";
-import type { FatigueBand } from "@/lib/fatigue";
-import { ENTLASTUNG_PROZENT } from "@/lib/periodization";
+import { ENTLASTUNG_PROZENT, type PhaseState } from "@/lib/periodization";
 import { isFilled, oneRm, workSets } from "@/lib/stats";
 import { VOLUME_LANDMARKS, volumeBucket } from "@/lib/training-science";
 import { MUSCLE_LABEL, muscleOf, type MuscleVolume } from "@/lib/volume";
@@ -41,46 +40,14 @@ function weeksSince(dateIso?: string): number {
   return (Date.now() - new Date(dateIso).getTime()) / (7 * TAG_MS);
 }
 
-/**
- * Multi-week fatigue → suggest a deload week. Fires on ≥ 2 concurrent signals,
- * when the Belastungs-Index is "hoch", or on the 6-week cadence (overdue) — but
- * never within 2 weeks of the last deload.
- */
-export function deloadSignal(
-  log: LoggedSession[],
-  settings: AppSettings,
-  fatigueBand?: FatigueBand,
-): CoachCard | null {
-  const wks = weeksSince(settings.lastDeloadDate);
-  if (wks < 2) return null;
-  const now = Date.now();
-  const recent = log.filter((s) => now - new Date(s.date).getTime() < 14 * TAG_MS);
-  let signals = 0;
-
-  if (recent.filter((s) => s.backTraffic === "red").length >= 2) signals++;
-
-  const rirs = recent.flatMap((s) =>
-    (s.exercises ?? []).flatMap((e) =>
-      workSets(e.sets)
-        .map((st) => st.rir)
-        .filter((x): x is number => x != null),
-    ),
-  );
-  if (rirs.length >= 4 && rirs.reduce((a, b) => a + b, 0) / rirs.length >= 3)
-    signals++;
-
-  if (wks >= 6 && log.length >= 9) signals++;
-  if (fatigueBand === "hoch") signals++;
-
-  const overdue = wks >= 6 && log.length >= 9;
-  if (signals < 2 && !overdue) return null;
+/** Nur ein Angebot. Die Gewichte ändern sich erst nach Bestätigung. */
+export function deloadSignal(phase: PhaseState): CoachCard | null {
+  if (!phase.due) return null;
   return {
     kind: "deload",
-    severity: "warn",
-    title: "Zeit für eine Entlastungswoche",
-    body: overdue
-      ? `Über sechs Wochen ohne Deload. Eine leichtere Woche (~${ENTLASTUNG_PROZENT} % Last, ein Satz weniger) bringt dich stärker zurück.`
-      : `Mehrere Zeichen für Ermüdung. Eine leichtere Woche (~${ENTLASTUNG_PROZENT} % Last, ein Satz weniger) bringt dich stärker zurück.`,
+    severity: "info",
+    title: "Eine leichtere Woche ausprobieren?",
+    body: `${phase.reason} Wenn du startest, schlägt die App etwa ${ENTLASTUNG_PROZENT} % der üblichen Last und möglichst einen Satz weniger pro Übung vor.`,
     action: "deload",
   };
 }
@@ -232,7 +199,7 @@ export function coachCards(opts: {
   muscleVolumes: MuscleVolume[];
   cardio: CardioSession[];
   body: BodyMetric[];
-  fatigueBand?: FatigueBand;
+  phase: PhaseState;
 }): CoachCard[] {
   const cards: CoachCard[] = [];
 
@@ -267,14 +234,15 @@ export function coachCards(opts: {
       action: "back-reset",
     });
 
-  const d = deloadSignal(opts.log, opts.settings, opts.fatigueBand);
-  if (d) cards.push(d);
+  const d = deloadSignal(opts.phase);
+  if (d && !opts.seeDoctor && !opts.lastBackRed) cards.push(d);
 
-  // Prüfung nicht neben einem fälligen Deload anbieten — erst erholen, dann testen.
-  if (!d) {
-    const ex = examSignal(opts.log, opts.settings);
-    if (ex) cards.push(ex);
-  }
+  // Beim Wiedereinstieg und bei Entlastung keine Bestwerte oder Extrasätze fordern.
+  if (d || opts.phase.phase === "entlastung" || opts.phase.returning || opts.seeDoctor || opts.lastBackRed)
+    return cards.sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity]);
+
+  const ex = examSignal(opts.log, opts.settings);
+  if (ex) cards.push(ex);
 
   const plateaus = plateauSignals(opts.log, opts.allLib);
   cards.push(...plateaus);

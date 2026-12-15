@@ -87,15 +87,23 @@ function Kachel({
       </p>
       <p className="mt-1.5 font-display text-2xl font-extrabold leading-none tabular-nums text-fg">
         {wert}
-        {einheit && <span className="ml-1 font-body text-sm font-semibold text-muted">{einheit}</span>}
+        {einheit && (
+          <span className="ml-1 inline-block font-body text-3xs font-semibold text-muted">
+            {einheit}
+          </span>
+        )}
       </p>
-      {hinweis && <p className="mt-1 truncate text-sm text-muted">{hinweis}</p>}
+      {hinweis && (
+        <p className="mt-1 hyphens-auto text-3xs text-muted">
+          {hinweis}
+        </p>
+      )}
     </div>
   );
 }
 
 /**
- * Übersicht: Kopfzeile (Bewegt gesamt · Level · Woche im Block), Volumen mit
+ * Übersicht: Kopfzeile (Bewegt gesamt · Level · Krafttage), Volumen mit
  * Zeitraum, Rekorde und die Verläufe als Liste mit Mini-Kurve. Die große
  * Kurve öffnet sich im Übungsdetail (Reiter „Verlauf“). Level und Phase
  * öffnen ihr Blatt; Wochen-Volumen je Muskel und Muskel-Balance stehen im
@@ -139,7 +147,12 @@ export function OverviewTab() {
 
   const gezeigt = alleVerlaeufe ? serien : serien.slice(0, VERLAEUFE_VORSCHAU);
   const detailEx = detailId ? (byId.get(detailId) ?? null) : null;
-  const mitPhase = log.length >= 3;
+  const krafttage = phase.strengthDays[0];
+  const phasenHinweis = phase.phase === "entlastung"
+    ? "Entlastung aktiv"
+    : phase.due
+      ? "Entlastung empfohlen"
+      : phase.title.replace("-Phase", "");
 
   return (
     <div className="space-y-4">
@@ -159,23 +172,20 @@ export function OverviewTab() {
         >
           <Kachel label="Level" wert={String(lvl.level)} hinweis={lvl.title} pfeil />
         </Pressable>
-        {mitPhase ? (
-          <Pressable
-            onClick={() => setPhaseOffen(true)}
-            aria-haspopup="dialog"
-            aria-label={`${phase.title}, Woche ${phase.cycleWeek} von ${phase.cycleLength}: Details zeigen`}
-            className="rounded-card focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
-          >
-            <Kachel
-              label="Woche"
-              wert={`${phase.cycleWeek}/${phase.cycleLength}`}
-              hinweis={phase.due ? "Entlastung fällig" : phase.title.replace("-Phase", "")}
-              pfeil
-            />
-          </Pressable>
-        ) : (
-          <Kachel label="Woche" wert="–" hinweis="ab 3 Einheiten" />
-        )}
+        <Pressable
+          onClick={() => setPhaseOffen(true)}
+          aria-haspopup="dialog"
+          aria-label={`${krafttage} ${krafttage === 1 ? "Krafttag" : "Krafttage"} in den letzten 7 Tagen. ${phasenHinweis}. Details zeigen`}
+          className="min-w-0 rounded-card focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+        >
+          <Kachel
+            label="Krafttage"
+            wert={String(krafttage)}
+            einheit="in 7 Tagen"
+            hinweis={phasenHinweis}
+            pfeil
+          />
+        </Pressable>
       </div>
 
       {/* Volumen mit Zeitraum: Woche bzw. Monat als Balken, die laufende voll. */}
@@ -273,8 +283,8 @@ export function OverviewTab() {
       )}
 
       <LevelSheet open={levelOffen} onClose={() => setLevelOffen(false)} />
-      <Sheet open={phaseOffen} onClose={() => setPhaseOffen(false)} title="Phase">
-        <PhaseCard log={log} phase={phase} />
+      <Sheet open={phaseOffen} onClose={() => setPhaseOffen(false)} title="Deine Trainingsphase">
+        <PhaseCard phase={phase} />
       </Sheet>
       <GuideSheet
         open={!!detailEx}
