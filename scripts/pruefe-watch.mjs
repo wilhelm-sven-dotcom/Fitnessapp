@@ -35,8 +35,13 @@ try {
     timezoneId: "Europe/Berlin", reducedMotion: "reduce", serviceWorkers: "block",
   });
   const errors = [];
+  let testsatz;
   await ctx.route("**/*", async route => {
     const req = route.request(), ziel = new URL(req.url());
+    if (testsatz && req.url() === url.origin + "/api/watch-satz" && req.method() === "POST" && req.postData() === testsatz) {
+      testsatz = undefined;
+      return route.continue();
+    }
     if (ziel.origin !== url.origin || !["GET", "HEAD"].includes(req.method()) || ziel.pathname.startsWith("/api/"))
       return route.abort();
     const headers = await req.allHeaders();
@@ -65,10 +70,11 @@ try {
   assert.ok(/^[a-f0-9]{48}$/.test(code));
   await pg.keyboard.press("Escape");
   await dialog.waitFor({state:"hidden"});
-  const result = await ctx.request.post(url.origin + "/api/watch-satz", {
-    data: { code, satz: "10 Wiederholungen mit 47,5 Kilo" }, maxRedirects: 0,
-  });
-  assert.equal(result.status(), 202);
+  testsatz = JSON.stringify({ code, satz: "10 Wiederholungen mit 47,5 Kilo" });
+  const status = await pg.evaluate(async body => (await fetch("/api/watch-satz", {
+    method: "POST", credentials: "omit", redirect: "error", body, headers: { "Content-Type": "application/json" },
+  })).status, testsatz);
+  assert.equal(status, 202);
   await pg.getByRole("dialog",{name:"Satz von der Uhr"}).waitFor();
   const lesen = () => pg.evaluate(() => JSON.parse(localStorage.getItem("wilhelm-training-active")));
   assert.equal((await lesen()).entries.p[0].reps, "");
