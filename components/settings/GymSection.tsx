@@ -4,6 +4,7 @@ import { Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { setCueVolume as setBeepCueVolume, TON_STUFEN } from "@/lib/beep";
 import { spieleProbe, type Probenstand } from "@/lib/tonprobe";
+import { anIPhone, istIPhoneApp } from "@/lib/ios";
 import { countdownVibration, setTrainingVibration } from "@/lib/haptics";
 import { Button } from "@/components/ui/Button";
 import { Kicker } from "@/components/ui/Kicker";
@@ -34,12 +35,15 @@ export function GymSection() {
     has,
     disabledExercises,
     setVoiceCues,
+    setTechnikVorlesen,
+    setTempoSignal,
     setCueVolume,
     setCountdownOption,
     setBikeWarmup,
     setKeepAwake,
   } = useTraining();
   const [stand, setStand] = useState<Probenstand | null>(null);
+  const [iphone, setIphone] = useState(false);
   const [vibration, setVibration] = useState(false);
   const stoppen = useRef<(() => void) | null>(null);
   const stufe = settings.cueVolume ?? 1;
@@ -60,7 +64,8 @@ export function GymSection() {
   }
 
   useEffect(() => {
-    setVibration(typeof navigator.vibrate === "function");
+    setIphone(istIPhoneApp());
+    setVibration(istIPhoneApp() || typeof navigator.vibrate === "function");
     const beiWechsel = () => {
       if (document.hidden) probe(0);
     };
@@ -82,6 +87,18 @@ export function GymSection() {
           onChange={setVoiceCues}
           label="Sprach-Ansagen"
           hint="Zählt die letzten drei Sekunden mit und sagt neue Rekorde an. Benötigt Sprachausgabe im Browser."
+        />
+        <Toggle
+          checked={!!settings.technikVorlesen}
+          onChange={setTechnikVorlesen}
+          label="Techniktipp vorlesen"
+          hint="Ein kurzer Hinweis vor dem ersten Arbeitssatz jeder Übung. Du kannst ihn im Training auch antippen."
+        />
+        <Toggle
+          checked={!!settings.tempoSignal}
+          onChange={setTempoSignal}
+          label="Ton beim Tempowechsel"
+          hint="Starte das Tempo bei der Übung. Ein hoher und ein tiefer Ton markieren die Richtungswechsel. Bei ausgeschalteten Signaltönen siehst du nur die Anzeige."
         />
         {nurStudio && (!has("bike") || disabledExercises.includes("block_bike")) ? (
           <p className="text-sm text-muted">
@@ -139,12 +156,17 @@ export function GymSection() {
             {probenHinweis(stand, stufe, !!spotify.configured)}
           </p>
         </div>
-        <Toggle
+        {iphone ? (
+          <Button type="button" variant="secondary" full disabled={!stufe}
+            onClick={() => { anIPhone("ton", { art: "ende", lautstaerke: stufe }); countdownVibration("ende"); }}>
+            iPhone-Endsignal testen
+          </Button>
+        ) : <Toggle
           label="Endton über Medienplayer"
           checked={!!settings.medienSchluss}
           onChange={an => setCountdownOption("medienSchluss", an)}
           hint="Hilft, wenn nur die Hörprobe zu hören ist. Der Endton für Sätze und Pausen kann Spotify unterbrechen. Tippe nach dem Einschalten auf „Probehören“."
-        />
+        />}
         {vibration ? (
           <Toggle
             label="Vibration im Training"
@@ -154,7 +176,7 @@ export function GymSection() {
               setTrainingVibration(an);
               if (an) countdownVibration("ende");
             }}
-            hint="Zwei kurze Impulse bestätigen den Satz. Drei Impulse zählen herunter, zwei lange melden das Ende der Pause. Bei Rekord oder Trainingsende spürst du drei länger werdende Impulse."
+            hint={iphone ? "Das iPhone bestätigt den Satz und meldet das Pausenende über die Systemhaptik." : "Zwei kurze Impulse bestätigen den Satz. Drei Impulse zählen herunter, zwei lange melden das Ende der Pause. Bei Rekord oder Trainingsende spürst du drei länger werdende Impulse."}
           />
         ) : (
           <p className="text-sm text-muted">

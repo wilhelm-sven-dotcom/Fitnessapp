@@ -1,4 +1,5 @@
 import type { ActiveSessionState } from "@/lib/active-session";
+import { persoenlicherUmfang, type UmfangKontext } from "@/lib/atlas/satzumfang";
 import type { DailySession } from "@/lib/session-model";
 import { muskelErholung } from "@/lib/erholung";
 import { isFilled, workSets } from "@/lib/stats";
@@ -20,7 +21,7 @@ export function ursprung(st: ActiveSessionState, neu: DailySession) {
 
 /** Nur noch unberührte Übungen vorschlagen, nie Zusatzwunsch, aktuelles
  * Gerät oder Supersatz kürzen. Entscheidung über denselben Umfang merken. */
-export function restVorschlag(st: ActiveSessionState, byId: Map<string, Exercise>) {
+function nachErgaenzung(st: ActiveSessionState, byId: Map<string, Exercise>) {
   if (!st.vorZusatz || st.session.variant === "exam" || st.phase !== "exercise") return;
   const ziele = new Set<Muscle>();
   const geplant = new Map<Muscle, number>();
@@ -49,9 +50,16 @@ export function restVorschlag(st: ActiveSessionState, byId: Map<string, Exercise
     const key = [m, ziel.id, ziel.exerciseId, ...st.session.items.filter(it =>
       st.vorZusatz?.[it.id] != null).map(it => it.exerciseId + "-" + it.sets)].join("/");
     if (st.belastungGeprueft?.includes(key)) continue;
-    return { key, ziel, name: byId.get(ziel.exerciseId)!.name, muskel: MUSCLE_LABEL[m], n,
+    return { key, ziel, name: byId.get(ziel.exerciseId)!.name, muskel: MUSCLE_LABEL[m], n, begruendung: undefined,
       fertig: fertig.get(m) ?? 0, hart: hart.has(m) };
   }
+}
+
+/** Die bewusste Ergänzung hat Vorrang. Pro Übung höchstens eine freiwillige
+ * Entscheidung und immer über denselben Weg mit Rückgängig-Funktion. */
+export function restVorschlag(st: ActiveSessionState, byId: Map<string, Exercise>, kontext?: UmfangKontext) {
+  if (st.vorZusatz) return nachErgaenzung(st, byId);
+  if (kontext) return persoenlicherUmfang(st, byId, kontext);
 }
 
 /** Mit derselben Berechnung wie auf Heute zeigen, welche Muskeln die App

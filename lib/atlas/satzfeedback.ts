@@ -1,4 +1,5 @@
-import { firstOpenWorkSet, type ActiveSessionState } from "@/lib/active-session";
+import { firstOpenWorkSet, ohneGewichtsTipp, workSetNo, type ActiveSessionState } from "@/lib/active-session";
+import { steigerungVertagen } from "@/lib/atlas/gewichtstipps";
 import { persoenlicherAbfall, type SatzVergleich } from "@/lib/atlas/satzvergleich";
 import { fmtGewicht } from "@/lib/format";
 import { liveCoachGewicht, stufeHoch, stufeRunter } from "@/lib/progression";
@@ -60,6 +61,11 @@ export function satzFeedback(
     return { ziel, vorschlag: reduzieren,
       text: limit ? "Keine Reserve mehr. Versuche eine Stufe weniger." : "Unter dem Ziel. Probiere eine Stufe weniger." };
   }
+  if (ziel && schritt && schwerer && schritt > last && ziel.kg >= last && opts.vergleich &&
+      steigerungVertagen(ex, sets, index, schritt, opts.vergleich)) {
+    return { ziel, text: `Zweimal blieb nach dieser Steigerung das Ziel mit Reserve außer Reichweite. Bleib bei ${fmtGewicht(last)} kg.`,
+      ...(ziel.kg > last && { vorschlag: last }) };
+  }
   if (ziel && schritt && schwerer && schritt <= last * 1.1 && ziel.kg >= last && schritt !== ziel.kg) {
     return { ziel, vorschlag: schritt,
       text: `${s.rir} in Reserve. Bei stabiler Technik steigern.` };
@@ -80,7 +86,7 @@ export function satzFeedback(
 /** Eine Übernahme ändert nur den angezeigten Folgesatz. Die Uhr, alle
  * bisherigen Einträge und spätere Zielgewichte bleiben unangetastet. */
 export function folgeGewicht(
-  st: ActiveSessionState, id: string, index: number, kg: number,
+  st: ActiveSessionState, id: string, index: number, kg: number, atlas = false,
 ): ActiveSessionState {
   const saetze = st.entries[id];
   if (st.phase !== "exercise" || st.session.items[st.currentIndex]?.id !== id ||
@@ -90,5 +96,17 @@ export function folgeGewicht(
       (st.rest && (st.rest.itemId !== id || st.rest.setIdx !== index - 1))) return st;
   const neu = saetze.slice();
   neu[index] = { ...saetze[index], weight: String(kg) };
+  st = ohneGewichtsTipp(st, id, index);
+  if (atlas && !st.backSafe && !st.session.supersatz?.includes(id) &&
+      (!st.session.variant || st.session.variant === "normal")) {
+    const ausgang = saetze[index - 1];
+    const it = st.session.items[st.currentIndex];
+    const tipp = {
+      satz: workSetNo(saetze, index), von: Number(ausgang.weight), wdh: Number(ausgang.reps),
+      reserve: ausgang.rir, auf: kg, min: it.repLow, max: it.repHigh,
+    };
+    const alt = st.gewichtTipps?.[id];
+    st = { ...st, gewichtTipps: { ...st.gewichtTipps, [id]: [...(Array.isArray(alt) ? alt : []), tipp] } };
+  }
   return { ...st, entries: { ...st.entries, [id]: neu } };
 }

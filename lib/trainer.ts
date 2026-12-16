@@ -21,7 +21,7 @@ import { stufeHoch } from "@/lib/progression";
 import { technikTipp } from "@/lib/technik";
 import { fmtGewicht, fmtKg, fmtPct, isoWeek } from "@/lib/format";
 import { stufeFuerUebung } from "@/lib/active-session";
-import { gespeicherteZiele, kraftreihen, zielstand, zielUebung } from "@/lib/kraftziel";
+import { gespeicherteZiele, kraftprognose, kraftreihen, zielPasst, zielUebung } from "@/lib/kraftziel";
 import type { FatigueState } from "@/lib/fatigue";
 import type { PhaseState } from "@/lib/periodization";
 import { band, type ReadinessScale } from "@/lib/readiness";
@@ -48,6 +48,7 @@ import type {
   AppSettings,
   CardioSession,
   Exercise,
+  GymProfile,
   LastPerf,
   LoggedSession,
   Muscle,
@@ -129,6 +130,8 @@ export interface TrainerState {
 }
 
 export interface TrainerInput {
+  activeGym?: GymProfile | null;
+  exerciseNotes?: Record<string, string>;
   nurStudio?: boolean;
   hantelStep?: number;
   log: LoggedSession[];
@@ -523,13 +526,18 @@ function watchFor(input: TrainerInput): WatchSignal[] {
 
   // Dasselbe persönliche Arbeitsgewicht wie im Fortschritt. Keine geschätzte
   // Einwiederholungsleistung als naheliegendes Trainingsgewicht ausgeben.
+  const { activeGym } = input;
   const ziel = gespeicherteZiele(input.settings).find(z =>
-    z.ortId === input.settings.activeGymId && input.allLib.some(e => e.id === z.exId && zielUebung(e)));
+    z.ortId === (activeGym?.id ?? input.settings.activeGymId) && input.allLib.some(e =>
+      e.id === z.exId && zielUebung(e) && (!activeGym || zielPasst(z, e, activeGym))));
   const ex = ziel && input.allLib.find(e => e.id === ziel.exId);
   if (ziel && ex && !ex.custom && schontMuskeln(ex, input.geschont)) {
     const daten = kraftreihen(log, ziel.ortId, new Set([ex.id]), input.ref);
     const schritt = stufeFuerUebung(ex, { weightStep: input.settings.weightStep, hantelStep: input.hantelStep });
-    const stand = zielstand(daten.get(ex.id) ?? [], ziel, schritt, phase, input.ref);
+    const { stand } = kraftprognose(ex, daten.get(ex.id) ?? [], ziel, schritt, {
+      ...input,
+      backSafeActive: input.backSpareToday || input.lastBackRed || input.seeDoctor,
+    });
     if (stand.wochen || stand.erreicht) out.push({
       id: "prognose",
       label: "Kraftziel",

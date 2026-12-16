@@ -145,9 +145,11 @@ export interface SetEntry {
   /** Vor diesem Satz gemessen, vom Eintrag des vorigen Satzes bis zum
    *  Antippen von „Pause beenden“. Ohne bestätigte Pause fehlt der Wert. */
   pauseDavorSek?: number;
+  pauseAtlas?: { basis: number; plus: 15 | 30 };
 }
 
 export interface SessionExercise {
+  gewichtTipps?: GewichtsTipp[];
   id: string;
   name: string;
   unit: Unit;
@@ -166,7 +168,13 @@ export interface StabiEintrag {
   proSeite: number;
 }
 
+export type GewichtsTipp = {
+  satz: number; von: number; wdh: number; reserve?: number;
+  auf: number; min: number; max: number;
+};
+
 export interface LoggedSession {
+  rueckenDanach?: { tag: string; wert: TrafficLight | "ausgelassen" };
   rueckenStabi?: StabiEintrag[];
   date: string; // ISO
   dayKey: string;
@@ -278,6 +286,9 @@ export interface AppSettings {
   lastExamDate?: string;
   /** Speak rest-timer countdown and PR cues aloud (Gym-Modus, hands-free). */
   voiceCues?: boolean;
+  technikVorlesen?: boolean;
+  tempoSignal?: boolean;
+  bewegungstempo?: Record<string, { hin: number; zurueck: number }>;
   /** Lautstärke der Signaltöne (Countdown/Ende) als Multiplikator 0–3;
    *  1 = Standard. Lauter stellen, wenn nebenbei Musik läuft. Default 1. */
   cueVolume?: number;

@@ -157,8 +157,11 @@ export function RestPanel({
 
         {anpassung && (
           <p className="mt-2 text-sm leading-snug text-muted">
-            <b className="text-fg">+{anpassung.plus} s zum Test.</b>{" "}
-            Mit längerer Pause sank deine Wiederholungszahl meist weniger. Vergleich aus {anpassung.tage} Einheiten.
+            <b className="text-fg">+{anpassung.plus} s {anpassung.bestaetigt ? "übernommen" : "zum Test"}.</b>{" "}
+            {anpassung.bestaetigt
+              ? "Bei mindestens zwei Vergleichen hieltest du mit dieser Pause mehr Wiederholungen."
+              : "Bei längeren Pausen sank deine Wiederholungszahl meist weniger."}
+            {" "}Basis sind {anpassung.tage} Trainingstage.
           </p>
         )}
 

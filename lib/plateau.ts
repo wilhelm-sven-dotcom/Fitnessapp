@@ -40,6 +40,8 @@ export interface Plateau extends Omit<Vergleichstag, "date" | "notiz" | "minRese
   zuletzt: string;
   grund: string;
   tipp: string;
+  /** Längerer Stillstand trotz dokumentierter Reserve. Kein automatischer Tausch. */
+  wechselSinnvoll?: boolean;
   verlauf: Pick<Vergleichstag, "date" | "wdh" | "rir">[];
 }
 
@@ -137,6 +139,11 @@ function stabil(werte: number[]) {
     aktuell >= mittel(vorher) - 0.5 && aktuell <= werte[werte.length - 2];
 }
 
+function unveraendert(serie: Vergleichstag[]) {
+  return stabil(serie.map((t) => t.wdh)) &&
+    (serie[0].rir == null || stabil(serie.map((t) => t.rir!)));
+}
+
 function naechsterSchritt(ex: Exercise, wert: Vergleichstag, schonen: boolean) {
   if (schonen) return "Heute ist Erholung eingeplant. Lass die Übung aus und prüfe beim nächsten Training, wie sich das bisherige Gewicht anfühlt.";
   if (wert.rir == null)
@@ -173,26 +180,42 @@ export function erkennePlateaus(
     const letzter = tage[tage.length - 1];
     const aktuell = letzter.wert;
     if (!aktuell || heute - letzter.tag >= 7) continue;
-    const serie: Vergleichstag[] = [];
+    const ex = allLib.find((e) => e.id === aktuell.exId)!;
+    let serie: Vergleichstag[] = [];
+    let kurz: Vergleichstag[] | undefined;
+    let wechselSinnvoll = false;
     for (let i = tage.length - 1; i >= 0; i--) {
       const { wert } = tage[i];
       if (!wert || tage[i].tag <= letzteEntlastung || (tage[i + 1] && tage[i + 1].tag - tage[i].tag > 7) ||
         wert.gewicht !== aktuell.gewicht || wert.saetze !== aktuell.saetze || wert.modell !== aktuell.modell ||
         wert.notiz !== aktuell.notiz || (wert.rir == null) !== (aktuell.rir == null)) break;
       serie.unshift(wert);
-      if (serie.length >= 4 && letzter.tag - tage[i].tag >= 14) break;
+      const dauer = letzter.tag - tage[i].tag;
+      if (serie.length < 4 || dauer < 14) continue;
+      // Das kurze Fenster bleibt maßgeblich. Eine ältere Phase darf weder
+      // einen aktuellen Fortschritt verdecken noch den normalen Tipp löschen.
+      if (!kurz) {
+        if (!unveraendert(serie)) break;
+        kurz = serie.slice();
+        if (aktuell.rir == null || aktuell.minWdh >= ex.repHigh || !schontMuskeln(ex, opts.geschont)) break;
+      }
+      // Vorsichtige Vorschlagsschwelle. Bei fehlender Reserve, zu hoher
+      // Last oder einem abweichenden Trend gilt weiter der kurze Hinweis.
+      if (serie.length >= 6 && dauer >= 21) {
+        wechselSinnvoll = serie.every(t => (t.minReserve ?? 0) >= 1 && (t.rir ?? 0) > 1 && t.minWdh >= ex.repLow)
+          && unveraendert(serie);
+        break;
+      }
     }
-    if (serie.length < 4 || letzter.tag - tag(new Date(serie[0].date)) < 14) continue;
-    if (!stabil(serie.map((t) => t.wdh))) continue;
-    if (aktuell.rir != null && !stabil(serie.map((t) => t.rir!))) continue;
+    if (!kurz) continue;
+    if (!wechselSinnvoll) serie = kurz;
     const { exId, name, ort, ortId, gewicht, saetze, wdh, rir } = aktuell;
-    const ex = allLib.find((e) => e.id === exId)!;
     const muskel = muscleOf(ex).primary;
     const grund = `An ${serie.length} Trainingstagen hast du jeweils ${saetze} Sätze mit ${fmtGewicht(gewicht)} kg gemacht. ` +
       (rir == null ? "Die Wiederholungen blieben ähnlich. Angaben zur Reserve fehlen." : "Wiederholungen und Reserve blieben ähnlich.");
     hinweise.push({
       exId, name, ort, ortId, gewicht, saetze, wdh, rir, muskel, grund,
-      tage: serie.length, seit: serie[0].date, zuletzt: aktuell.date,
+      tage: serie.length, seit: serie[0].date, zuletzt: aktuell.date, wechselSinnvoll,
       tipp: naechsterSchritt(ex, aktuell, !schontMuskeln(ex, opts.geschont)),
       verlauf: serie.map(({ date, wdh, rir }) => ({ date, wdh, rir })),
     });

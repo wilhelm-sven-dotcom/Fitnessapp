@@ -14,6 +14,7 @@ import { KEYS, storage } from "@/lib/storage";
 import type {
   AppSettings,
   Exercise,
+  GewichtsTipp,
   GymProfile,
   LastPerf,
   Readiness,
@@ -32,6 +33,8 @@ export interface ActiveSessionState {
   session: DailySession;
   /** Satz-Protokoll je Item-Instanz-Id (nicht Übungs-Id!). */
   entries: Record<string, SetEntry[]>;
+  /** Explizit übernommene Vorschläge je Item, erst mit dem Folgesatz auswertbar. */
+  gewichtTipps?: Record<string, GewichtsTipp[]>;
   currentIndex: number;
   phase: "warmup" | "exercise" | "finish";
   startedAt: string;
@@ -51,7 +54,7 @@ export interface ActiveSessionState {
    *  übersteht. */
   rest?: RestState;
   /** Nur im aktiven Training. Erst ein passender Folgesatz bestätigt die Messung. */
-  pauseGemessen?: { itemId: string; setIdx: number; bis: number; sek: number };
+  pauseGemessen?: { itemId: string; setIdx: number; bis: number; sek: number; atlas?: SetEntry["pauseAtlas"] };
   schemaVersion: 1;
 }
 
@@ -69,7 +72,7 @@ export interface RestState {
   total: number;
   /** Für die Messung getrennt führen, da ±15 s das Ende verschieben kann. */
   beginn?: number;
-  anpassung?: { plus: 15 | 30; tage: number };
+  anpassung?: { plus: 15 | 30; tage: number; bestaetigt?: boolean };
   manuell?: boolean;
 }
 
@@ -386,6 +389,20 @@ export function prefillEntries(
 
 const filledSet = (s: SetEntry) => s.reps !== "" && s.reps != null;
 
+/** Wenn der Nutzer selbst die Last ändert oder einen Satz entfernt, gilt
+ * eine frühere Übernahme für dieses Satzpaar nicht mehr. */
+export function ohneGewichtsTipp(st: ActiveSessionState, id: string, index: number): ActiveSessionState {
+  const tipps = st.gewichtTipps?.[id];
+  if (!Array.isArray(tipps) || st.entries[id]?.[index]?.warmup) return st;
+  const nr = workSetNo(st.entries[id] ?? [], index);
+  const behalten = tipps.filter(t => t && t.satz !== nr && t.satz !== nr + 1);
+  if (behalten.length === tipps.length) return st;
+  const gewichtTipps = { ...st.gewichtTipps };
+  if (behalten.length) gewichtTipps[id] = behalten;
+  else delete gewichtTipps[id];
+  return { ...st, gewichtTipps };
+}
+
 /** Eine Berichtigung ist kein neuer Satz. Beim Entfernen wird der Platz
  * wieder frei und die benachbarte Pausenmessung ist nicht mehr belastbar. */
 export function korrigiereSatz(
@@ -393,6 +410,7 @@ export function korrigiereSatz(
 ): ActiveSessionState {
   const alt = st.entries[id]?.[index];
   if (!alt || !filledSet(alt) || st.phase !== "exercise") return st;
+  if (!eintrag || Number(eintrag.weight) !== Number(alt.weight)) st = ohneGewichtsTipp(st, id, index);
   const reihe = st.entries[id].slice();
   const neu = { ...st, entries: { ...st.entries, [id]: reihe } };
   if (eintrag) {
@@ -404,6 +422,7 @@ export function korrigiereSatz(
   if (reihe[index + 1]?.pauseDavorSek != null) {
     reihe[index + 1] = { ...reihe[index + 1] };
     delete reihe[index + 1].pauseDavorSek;
+    delete reihe[index + 1].pauseAtlas;
   }
   if (st.rest?.itemId === id && st.rest.setIdx === index) delete neu.rest;
   if (st.pauseGemessen?.itemId === id && st.pauseGemessen.setIdx === index + 1)

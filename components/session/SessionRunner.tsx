@@ -82,6 +82,7 @@ import {
 import { modellPlan } from "@/lib/lf-uebernahme";
 import { besetzt, station } from "@/lib/besetzt";
 import { ortSignatur } from "@/lib/orte";
+import { ohneGewichtsTipp } from "@/lib/active-session";
 import { estimateRemainingMin, restSecFor } from "@/lib/session-time";
 import { lernePause, ohnePausenmessung, pauseBestaetigt, starteSatzpause } from "@/lib/lernpausen";
 import { aktiverSupersatz, ordneSupersatz, supersatzErsparnisSek, supersatzVorschlag } from "@/lib/supersaetze";
@@ -176,6 +177,7 @@ export function SessionRunner() {
     todayReadiness,
     setReadiness,
     lastBackRed,
+    rueckenHeute,
     backSpareToday,
     setBackSpareToday,
     saveActiveSession,
@@ -367,7 +369,7 @@ export function SessionRunner() {
     const r = readiness ?? todayReadiness ?? undefined;
     const sc = startScale(settings, r ?? null);
     const backSafe =
-      base.variant === "reset" || lastBackRed || (spare ?? backSpareToday);
+      base.variant === "reset" || lastBackRed || rueckenHeute || (spare ?? backSpareToday);
     const known = {
       ...base,
       ...(activeGym?.nurLifeFitness ? {ort: {
@@ -576,12 +578,15 @@ export function SessionRunner() {
         field === "weight" && typeof val === "string"
           ? cascadeWeight(cur, i, val)
           : cur.map((s, j) => (j === i ? { ...s, [field]: val } : s));
+      if ((field === "weight" && val !== cur[i].weight) || (field === "reps" && !val))
+        st = ohneGewichtsTipp(st, itemId, i);
       if (field === "reps" && !val) {
         st = ohnePausenmessung(st);
         for (const j of [i, i + 1]) {
           if (next[j]?.pauseDavorSek != null) {
             next[j] = { ...next[j] };
             delete next[j].pauseDavorSek;
+            delete next[j].pauseAtlas;
           }
         }
       }
@@ -783,7 +788,7 @@ export function SessionRunner() {
       !phase.due && !scale.cap && scale.loadMult >= 1 &&
       activeGym && (!st.session.ort || st.session.ort.sig === ortSignatur(activeGym, disabledExercises));
     const plus = normal
-      ? lernePause(log, ex, activeGym, exerciseNotes[ex.id], st.entries[itemId], i)
+      ? lernePause(log, ex, activeGym, exerciseNotes[ex.id], st.entries[itemId], i, Date.now(), st.readiness)
       : undefined;
     commit(starteSatzpause(st, itemId, i, pauseSek, plus));
     scheduleCoachCall(itemId, i);
@@ -1214,9 +1219,9 @@ export function SessionRunner() {
   const rat = feedbackFuer(st, bezug.id, satzIdx);
   const antwort = coachCall?.itemId === bezug.id && coachCall.setIdx === satzIdx ? coachCall : null;
   const ziel = rat?.ziel;
-  const uebernehmen = (kg: number) => {
+  const uebernehmen = (kg: number, atlas = false) => {
     if (!ziel || activeRef.current !== st || uhrOffen()) return;
-    const neu = folgeGewicht(st, bezug.id, ziel.index, kg);
+    const neu = folgeGewicht(st, bezug.id, ziel.index, kg, atlas);
     if (neu === st) return;
     cancelCoachCall();
     setCoachCall(null);
@@ -1251,7 +1256,7 @@ export function SessionRunner() {
         live: !!antwort,
         aktion,
         uebernehmen: () => {
-          if (rat.vorschlag != null) uebernehmen(rat.vorschlag);
+          if (rat.vorschlag != null) uebernehmen(rat.vorschlag, true);
           else if (zusatzPause && activeRef.current === st) {
             setRest(r => r ? shiftRest(r, zusatzPause) : r);
             setCoachCall(null);
@@ -1305,7 +1310,10 @@ export function SessionRunner() {
   };
 
   const restMark = "var(--accent)";
-  const umfang = restVorschlag(st, byId);
+  const umfang = restVorschlag(st, byId, {
+    log, ort: activeGym, notizen: exerciseNotes, geschont, disabled: disabledExercises,
+    schonen: !!pause || phase.returning || phase.due || rueckenHeute,
+  });
   const umfangWahl = (reduzieren: boolean) => {
     setUmfangOffen(false);
     if (!umfang || activeRef.current !== st || uhrOffen()) return;
@@ -1407,6 +1415,8 @@ export function SessionRunner() {
         </p>
       )}
       <ExerciseStage
+        pausiert={!!rest || overviewOpen || editOpen || exitOpen || !!anleitung || swapOpen || !!besetztId || !!korrektur || ergaenzen || !!auswahl || umfangOffen}
+        einheitId={st.startedAt}
         key={`${item.id}:${item.exerciseId}`}
         ex={ex}
         item={item}
@@ -1533,12 +1543,11 @@ export function SessionRunner() {
           <div className="space-y-3">
             <p className="font-display text-lg font-extrabold text-accent-ink">ATLAS · {umfang.muskel}</p>
             <p className="text-base text-fg">
-              Mit deiner Ergänzung sind {umfang.n} direkte Sätze geplant, {umfang.fertig} davon erledigt.
-              {umfang.hart ? " Du warst bereits am Limit." : ""}
+              {umfang.begruendung || `Mit deiner Ergänzung sind ${umfang.n} direkte Sätze geplant, ${umfang.fertig} davon erledigt.${umfang.hart ? " Du warst bereits am Limit." : ""}`}
             </p>
             <p className="text-sm text-muted">
               Wenn du Kräfte sparen möchtest, kannst du bei „{umfang.name}“ von {umfang.ziel.sets} auf {umfang.ziel.sets - 1} reduzieren.
-              Deine Ergänzung bleibt im Plan.
+              {!umfang.begruendung && " Deine Ergänzung bleibt im Plan."}
             </p>
             <Button full onClick={() => umfangWahl(false)}>So lassen</Button>
             <Button full variant="secondary" onClick={() => umfangWahl(true)}>Einen Satz weniger</Button>

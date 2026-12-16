@@ -14,11 +14,12 @@ import {
   aufStufe,
   gespeicherteZiele,
   kraftreihen,
-  meilensteine,
-  zielstand,
+  kraftprognose,
+  zielPasst,
   zielUebung,
   type Krafttag,
 } from "@/lib/kraftziel";
+import { eindeutigesModell, katalogNr } from "@/lib/life-fitness";
 import { availableExercises } from "@/lib/today-session";
 import type { Exercise, Kraftziel } from "@/lib/types";
 
@@ -37,7 +38,8 @@ function Zielangaben({
   ziel?: Kraftziel;
   speichern: (wert: Pick<Kraftziel, "kg" | "wdh"> | null) => void;
 }) {
-  const { phase, weightStep, hantelStep } = useTraining();
+  const training = useTraining();
+  const { weightStep, hantelStep } = training;
   const schritt = stufeFuerUebung(ex, { weightStep, hantelStep });
   const [last, setLast] = useState(ziel ? fmtGewicht(ziel.kg) : "");
   const [reps, setReps] = useState(String(ziel?.wdh ?? ex.repLow));
@@ -45,12 +47,21 @@ function Zielangaben({
   const wdh = /^\d+$/.test(reps) ? Number(reps) : NaN;
   const wdhOk = Number.isSafeInteger(wdh) && wdh > 0;
   const kgOk = aufStufe(kg, schritt);
-  const stand = zielstand(tage, { kg, wdh }, schritt, phase);
-  const best = stand.marken[stand.marken.length - 1];
-  const naechsteStufe = (Math.floor((best?.kg ?? 0) / schritt + 1e-6) + 1) * schritt;
-  const vorschlag = kg > 0 && !kgOk ? Math.ceil(kg / schritt) * schritt : naechsteStufe;
+  const { stand, danach, best, vorschlag, naechsteStufe, modell, ohneModell } = kraftprognose(
+    ex, tage, { kg: last ? kg : undefined, wdh }, schritt, training,
+  );
+  const vorschau = !last || !!danach;
+  const ausblick = danach ?? stand;
+  const zielKg = vorschau ? vorschlag : kg;
+  const zuletzt = ausblick.serie[ausblick.serie.length - 1];
   return (
     <div className="space-y-3">
+      {modell && (
+        <p className="text-sm font-bold text-fg">
+          LF1 {katalogNr(modell)} · {modell.label}
+          {ohneModell && <span className="block font-normal text-muted">Bisherige Einträge ohne Modellangabe.</span>}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <label className={beschreibung}>
           Zielgewicht (kg)
@@ -59,7 +70,7 @@ function Zielangaben({
             inputMode="decimal"
             value={last}
             onChange={(e) => setLast(e.target.value.trim())}
-            placeholder={best ? fmtGewicht(naechsteStufe) : "kg"}
+            placeholder={vorschlag ? fmtGewicht(vorschlag) : "kg"}
             aria-invalid={!!last && !kgOk}
             aria-describedby="stufe-hinweis"
           />
@@ -90,17 +101,45 @@ function Zielangaben({
               Wähle ein positives Gewicht in Schritten von {fmtGewicht(schritt)} kg.
             </p>
           )}
-          {((!last && best) || (kg > 0 && !kgOk)) && (
-            <Button full variant="secondary" onClick={() => setLast(fmtGewicht(vorschlag))}>
-              {fmtGewicht(vorschlag)} kg übernehmen
+          {kg > 0 && !kgOk ? (
+            <Button full variant="secondary" onClick={() => setLast(fmtGewicht(Math.ceil(kg / schritt) * schritt))}>
+              {fmtGewicht(Math.ceil(kg / schritt) * schritt)} kg übernehmen
             </Button>
+          ) : best && naechsteStufe && vorschlag && (
+            <div className="flex flex-wrap gap-2">
+              {[...new Set([naechsteStufe, vorschlag])].map((wert) => (
+                <Button
+                  key={wert}
+                  variant={kg === wert ? "strong" : "secondary"}
+                  aria-pressed={kg === wert}
+                  className="grow px-2 text-sm"
+                  onClick={() => setLast(fmtGewicht(wert))}
+                >
+                  +{fmtGewicht(wert - best.kg)} kg · {fmtGewicht(wert)} kg
+                </Button>
+              ))}
+            </div>
           )}
           <div className="space-y-2 rounded-inner bg-surface-2 p-3" aria-live="polite">
-            <p className="text-sm text-muted">Bisher bei mindestens {wdh} Wdh</p>
-            <p className="font-display text-xl font-extrabold text-fg">
-              {best ? fmtSatz(best.kg, best.wdh, false) : "Noch kein passender Satz"}
+            <p className="text-sm text-muted">
+              {best ? "Bestmarke · " + fmtSatz(best.kg, best.wdh, false) : "Noch kein passender Satz"}
             </p>
-            {kgOk && <p className="text-sm font-semibold text-fg">{stand.hinweis}</p>}
+            {kgOk && stand.erreicht && <p className="text-sm font-bold text-fg">{stand.hinweis}</p>}
+            {(!last || kgOk) && (
+              <div data-testid="zielprognose" className="space-y-1">
+                {zielKg && (
+                  <p className="font-display text-lg font-extrabold text-fg">
+                    {danach ? "Nächstes Ziel" : vorschau ? "Vorschau" : "Ziel"} · {fmtSatz(zielKg, wdh, false)}
+                  </p>
+                )}
+                <p className="text-sm font-semibold text-fg">{ausblick.hinweis}</p>
+                {ausblick.zeitraum && zuletzt && zielKg && (
+                  <p className="text-sm font-bold tabular-nums text-accent-ink">
+                    {ausblick.zeitraum} · noch {fmtGewicht(zielKg - zuletzt.kg)} kg
+                  </p>
+                )}
+              </div>
+            )}
             {stand.serie.length >= 2 && (
               <TrendChart
                 points={stand.serie.map((m) => ({
@@ -154,6 +193,10 @@ function Zielangaben({
           Wie entsteht die Schätzung?
         </summary>
         <p>
+          Die Vorschau zeigt ein längerfristiges Ziel. Wähle eine Gewichtsstufe oder gib dein Ziel ein und speichere es.
+          Nach jedem gespeicherten oder korrigierten Training rechne ich neu.
+        </p>
+        <p className="mt-2">
           Der schwerste passende Arbeitssatz pro Tag zählt. Ich vergleiche dieselbe Übung am selben
           Ort mit gleicher Notiz und gleichem erfassten Modell. Ältere Sätze ohne Modell bleiben
           unter sich.
@@ -173,6 +216,7 @@ function Zielangaben({
 }
 
 export function Kraftziele() {
+  const training = useTraining();
   const {
     allLib,
     log,
@@ -180,11 +224,10 @@ export function Kraftziele() {
     disabledExercises,
     activeGym,
     settings,
-    phase,
     setKraftziele,
     weightStep,
     hantelStep,
-  } = useTraining();
+  } = training;
   const [wahl, waehle] = useState<string | null>(null);
   const ortId = activeGym?.id;
   const auswahl = useMemo(
@@ -201,7 +244,7 @@ export function Kraftziele() {
   if (!activeGym || !auswahl.length) return null;
 
   const ziele = gespeicherteZiele(settings);
-  const hier = ziele.filter((z) => z.ortId === ortId && auswahl.some((ex) => ex.id === z.exId));
+  const hier = ziele.filter((z) => auswahl.some((ex) => zielPasst(z, ex, activeGym)));
   const aktuell = hier[0];
   const erste =
     auswahl.find((e) => e.id === aktuell?.exId) ??
@@ -209,26 +252,22 @@ export function Kraftziele() {
       (reihen.get(a.id)?.length ?? 0) >= (reihen.get(b.id)?.length ?? 0) ? a : b,
     );
   const ex = auswahl.find((e) => e.id === wahl) ?? erste;
-  const stand =
-    aktuell &&
-    zielstand(
-      reihen.get(erste.id) ?? [],
-      aktuell,
-      stufeFuerUebung(erste, { weightStep, hantelStep }),
-      phase,
-    );
+  const { stand, danach, vorschlag, best } = kraftprognose(
+    erste, reihen.get(erste.id) ?? [], aktuell ?? { wdh: erste.repLow },
+    stufeFuerUebung(erste, { weightStep, hantelStep }), training,
+  );
   const status = stand?.erreicht
     ? "Ziel erreicht"
     : aktuell
       ? "Dein Kraftziel"
       : "Kraftziel festlegen";
-  const erstmal = !aktuell ? meilensteine(reihen.get(erste.id) ?? [], erste.repLow) : [];
-  const letzte = erstmal[erstmal.length - 1];
 
   function speichern(wert: Pick<Kraftziel, "kg" | "wdh"> | null) {
-    if (!ortId) return;
-    const weitere = ziele.filter((z) => z.ortId !== ortId || z.exId !== ex.id);
-    setKraftziele(wert ? [{ ...wert, ortId, exId: ex.id }, ...weitere] : weitere);
+    if (!ortId || !activeGym) return;
+    const weitere = ziele.filter((z) => !zielPasst(z, ex, activeGym));
+    const modell = eindeutigesModell(ex, activeGym.equip);
+    const neu = wert && { ...wert, ortId, exId: ex.id, modell };
+    setKraftziele(neu ? [neu, ...weitere] : weitere);
     waehle(null);
   }
 
@@ -254,19 +293,24 @@ export function Kraftziele() {
             </>
           ) : (
             <span className="block text-sm text-muted">
-              {letzte
+              {best
                 ? "Bisherige Bestmarke · " +
                   erste.name +
                   " · " +
-                  fmtSatz(letzte.kg, letzte.wdh, false)
+                  fmtSatz(best.kg, best.wdh, false)
                 : "Übung und Zielgewicht wählen, Fortschritt verfolgen"}
+            </span>
+          )}
+          {(!aktuell || danach) && vorschlag && (danach ?? stand).wochen && (
+            <span className="mt-1 block text-sm font-bold text-accent-ink">
+              Vorschau · {fmtSatz(vorschlag, aktuell?.wdh ?? erste.repLow, false)} · {(danach ?? stand).hinweis}
             </span>
           )}
         </span>
         <ChevronRight className="shrink-0 text-muted" size={18} aria-hidden />
       </Pressable>
       <Sheet open={wahl !== null} onClose={() => waehle(null)} title="Kraftziel und Prognose">
-        <p className="mb-3 text-sm text-muted">{activeGym.name} · Ein Ziel je Übung</p>
+        <p className="mb-3 text-sm text-muted">{activeGym.name} · Ein Ziel je Übung und Gerät</p>
         <label className={beschreibung}>
           Übung
           <select className={feld + " mb-3"} value={ex.id} onChange={(e) => waehle(e.target.value)}>

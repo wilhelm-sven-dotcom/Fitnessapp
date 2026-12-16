@@ -187,6 +187,13 @@ export function beep(rest = 1): void {
   abspielen(doppelton(rest));
 }
 
+/** Optionaler, kurzer Taktwechsel ohne Medienplayer oder Spotify-Steuerung.
+ * Bei gesperrtem Ton bleibt allein die optische Orientierung aktiv. */
+export function tempoTon(hin: boolean): void {
+  if (!tonBereit() || laufend.size) return;
+  abspielen({ pegel: 0.14, toene: [[hin ? 880 : 554, 95, 0]] });
+}
+
 /** Langer, absteigender Dreiklang beim Ende. */
 export function beepEnd(medien = false, melde?: (bereit: boolean) => void): void {
   if (!cueVolume) return;

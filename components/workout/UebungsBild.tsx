@@ -4,6 +4,7 @@ import { useReducedMotion } from "framer-motion";
 import { ChevronRight, Maximize2, Minimize2, Pause, Play } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { BewegungsBild } from "@/components/bewegung/BewegungsBild";
+import { TechnikKarte } from "@/components/workout/TechnikKarte";
 import { GeraetBild, useGeraetFoto } from "@/components/geraete/GeraetBild";
 import { PhasenFigur } from "@/components/phasen/PhasenFigur";
 import { Pressable } from "@/components/ui/pressable";
@@ -131,18 +132,17 @@ export function UebungsBild({
     const x = element ? parseFloat(getComputedStyle(element).backgroundPositionX) : 0;
     setPhase(Math.min(1, Math.max(0, (x || 0) / 100)) / phasenPosition(ex.id, 1));
   };
-  if (!bewegt && !geraetVon(ex) && !modelle.length)
-    return (
-      <div className="mb-3 flex items-center gap-4 rounded-inner bg-surface-2 p-3">
-        <div className="w-16 shrink-0" aria-hidden>
-          <PhasenFigur figur={figurFor(ex)} color="var(--fg)" />
-        </div>
-        <span className="text-sm text-muted">Symbolbild · {ex.tag}</span>
-      </div>
-    );
   return (
     <div className="mb-3">
       <Originalfoto ex={ex} modelle={modelle} merker={merker} />
+      {!bewegt && !geraetVon(ex) && !modelle.length && (
+        <div className="flex items-center gap-4 rounded-inner bg-surface-2 p-3">
+          <div className="w-16 shrink-0" aria-hidden>
+            <PhasenFigur figur={figurFor(ex)} color="var(--fg)" />
+          </div>
+          <span className="text-sm text-muted">Symbolbild · {ex.tag}</span>
+        </div>
+      )}
       {bewegt && (
         <>
           <div
@@ -196,6 +196,7 @@ export function UebungsBild({
           </div>
         </>
       )}
+      <TechnikKarte ex={ex} />
     </div>
   );
 }

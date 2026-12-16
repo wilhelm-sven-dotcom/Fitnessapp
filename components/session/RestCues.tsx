@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { beep, beepEnd, beepStart, getCueVolume, halteTonBereit, primeAudio, tonBereit } from "@/lib/beep";
 import { absenkDauer, countdownSchritt, type CountdownArt } from "@/lib/countdown";
 import { countdownVibration } from "@/lib/haptics";
+import { anIPhone, istIPhoneApp } from "@/lib/ios";
 import { medienBereit } from "@/lib/tonprobe";
 import { useCountdown } from "@/lib/use-countdown";
 import { isSpeechSupported, speak } from "@/lib/voice";
@@ -63,14 +64,17 @@ export function useCountdownSignal(
       leiser.current = false;
       if (vibration && art !== "probe") countdownVibration(signal);
       if (!an) return;
-      if (signal === "start") beepStart();
-      else beepEnd(medien && !document.hidden, setPlayer);
+      const nativ = !document.hidden && anIPhone("ton", { art: signal, lautstaerke: getCueVolume() });
+      if (!nativ) {
+        if (signal === "start") beepStart();
+        else beepEnd(medien && !document.hidden, setPlayer);
+      }
       if (stimme && art === "pause") speak("Pause vorbei.", { interrupt: true });
       if (stimme && art === "uebung") speak("Zeit erreicht.", { interrupt: true });
     } else if (signal === "tick") {
       if (vibration && art !== "probe") countdownVibration("tick");
       if (!an) return;
-      beep(rest);
+      if (document.hidden || !anIPhone("ton", { art: "tick", lautstaerke: getCueVolume() })) beep(rest);
       if (stimme && art !== "wechsel")
         speak(["", "eins", "zwei", "drei"][rest], { interrupt: true });
     } else if (signal === "zehn" && stimme && an) {
@@ -87,7 +91,7 @@ export function useCountdownSignal(
 
   // Nach einem Kaltstart kann ein echter Tap für die Audiofreigabe nötig
   // sein. Kein zweiter Klang über dem eigentlichen Countdown.
-  if (!aktiv || !laut || rest <= 3 || (medien ? player : web)) return null;
+  if (istIPhoneApp() || !aktiv || !laut || rest <= 3 || (medien ? player : web)) return null;
   return (
     <div className="flex items-center justify-between gap-2 rounded-card border-dick border-rand bg-surface-1 px-2 py-1 text-xs text-fg">
       <p className="min-w-0" role="status">
@@ -113,6 +117,10 @@ export function useCountdownSignal(
 
 /** Eigene Komponente, damit die Sekundenticks nicht die ganze Einheit rendern. */
 export function RestCues({ endsAt, voice }: { endsAt: number; voice: boolean }) {
+  useEffect(() => {
+    anIPhone("pause", { bis: endsAt });
+    return () => { anIPhone("pause", { bis: 0 }); };
+  }, [endsAt]);
   const left = useCountdown(endsAt);
   const hinweis = useCountdownSignal(left, "pause", true, voice);
   if (left > 3) return hinweis;

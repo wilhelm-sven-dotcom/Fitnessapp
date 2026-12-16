@@ -1,5 +1,6 @@
 import { stressesInjury } from "@/lib/progression";
 import type { Exercise, LastPerf } from "@/lib/types";
+export { technikAnsage, technikFehler } from "@/lib/technikfehler";
 
 /** Beobachtbare Merkmale für die Selbstkontrolle. Kein Rückschluss aus
  *  Wiederholungen oder Gewicht auf die tatsächlich ausgeführte Bewegung. */

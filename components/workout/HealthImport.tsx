@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { healthVorschlag, leseHealthDatei, type HealthAuszug } from "@/lib/apple-health";
+import { appleHealth, istIPhoneApp } from "@/lib/ios";
 import { todayKey } from "@/lib/session-model";
 
 function zeit(min: number) {
@@ -18,16 +19,39 @@ export function HealthImport({
 }) {
   const feld = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
-  const [stand, setStand] = useState<number | null>(null);
+  const [stand, setStand] = useState<number | "health" | null>(null);
   const [daten, setDaten] = useState<HealthAuszug | null>(null);
   const [fehler, setFehler] = useState("");
-  useEffect(() => () => controller.current?.abort(), []);
+  const [direkt, setDirekt] = useState(false);
+  useEffect(() => {
+    setDirekt(istIPhoneApp());
+    return () => controller.current?.abort();
+  }, []);
 
   function zurueck() {
     controller.current?.abort();
     setStand(null);
     setDaten(null);
     setFehler("");
+  }
+
+  async function abrufen() {
+    if (!direkt || stand != null || !istIPhoneApp()) return;
+    zurueck();
+    const ctrl = new AbortController();
+    controller.current = ctrl;
+    setStand("health");
+    try {
+      const werte = await appleHealth();
+      if (ctrl.signal.aborted) return;
+      if (werte.datum !== todayKey()) throw new Error();
+      setDaten(werte);
+    } catch {
+      if (!ctrl.signal.aborted)
+        setFehler("Keine aktuellen Werte übernommen. Du kannst den Check-in selbst ausfüllen.");
+    } finally {
+      if (!ctrl.signal.aborted) setStand(null);
+    }
   }
 
   async function lies(datei: File) {
@@ -66,7 +90,9 @@ export function HealthImport({
       .join(" · ");
 
   return (
-    <details className="text-sm text-fg">
+    <details className="text-sm text-fg" onToggle={e => {
+      if (!e.currentTarget.open) zurueck();
+    }}>
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-accent-ink">
         Apple Health · optional
       </summary>
@@ -89,12 +115,24 @@ export function HealthImport({
         />
         {stand != null ? (
           <Button type="button" full variant="secondary" onClick={zurueck}>
-            {stand} % · Abbrechen
+            {stand === "health" ? "Health" : stand + " %"} · Abbrechen
           </Button>
         ) : !h ? (
-          <Button type="button" full variant="secondary" onClick={() => feld.current?.click()}>
-            Health-Datei wählen
-          </Button>
+          <>
+            {direkt && (
+              <>
+                <p className="text-xs leading-relaxed text-muted">
+                  Auf Wunsch liest die App Schlaf, Ruhepuls und gestrige Trainingsminuten aus
+                  Apple Health. Zum Vergleich dienen die vorherigen 14 Tage. Du entscheidest bei
+                  jedem Abruf und kannst einzelne Werte in Health sperren.
+                </p>
+                <Button type="button" full onClick={abrufen}>Apple Health abrufen</Button>
+              </>
+            )}
+            <Button type="button" full variant="secondary" onClick={() => feld.current?.click()}>
+              Health-Datei wählen
+            </Button>
+          </>
         ) : (
           <>
             <dl className="space-y-2">

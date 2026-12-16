@@ -49,15 +49,36 @@ springt beim Start direkt zum Aufwärmen. Der Check-in gilt für diesen
 Tag und wird beim Abschließen oder Verwerfen zurückgesetzt. Bei starker
 Erschöpfung, Schonung oder Wiedereinstieg gibt es keine zusätzlichen Sätze.
 
-**Apple Health** ist eine optionale lokale Dateiübernahme im Check-in.
+**ATLAS im Training**
+
+- **Fortschritt → Übersicht → ATLAS · Was funktioniert?** vergleicht bestätigte
+  Gewichtstipps und tatsächlich eingehaltene Pausen mit dem Ergebnis im
+  Folgesatz. Ein wiederholt zu großer Gewichtssprung wird zurückgestellt.
+- **Heute** fragt am Folgetag nach dem unteren Rücken. Die Antwort lässt sich
+  auslassen oder korrigieren. Beschwerden führen zur Schonung. Die Bilanz
+  vergleicht Tage mit und ohne eine Übung. Zusammenhänge sind keine Diagnose.
+- Bei wiederholtem Leistungsabfall kann ATLAS einen Satz weniger vorschlagen.
+  Du entscheidest, kannst die Änderung rückgängig machen und weitere Sätze
+  hinzufügen. Bei einem länger bestätigten Plateau gibt es nach Möglichkeit
+  eine alternative Übung für dieselbe Muskelgruppe im Studio.
+- **Fortschritt → Übersicht → Kraftziel** schätzt bei ausreichendem Verlauf
+  eine Spanne für die nächsten 5 kg am selben Gerät. Die Schätzung setzt
+  einen ähnlichen Trainingsverlauf voraus.
+- Die **Anleitung** zeigt die beanspruchten Muskeln und einen typischen
+  Technikfehler. Vor dem ersten Arbeitssatz ist ein gesprochener Hinweis
+  optional. Unter dem offenen Satz kannst du pro Übung ein Bewegungstempo
+  einstellen. Tonsignale sind optional. Wiederholungen trägst du selbst ein.
+
+**Apple Health** unterstützt im Browser die lokale Dateiübernahme im Check-in.
 Wähle die entpackte Health-Datei `export.xml` oder einen datierten
 Kurzbefehle-Auszug wie
 `{"datum":"2026-03-19","schlafMin":320,"ruhepuls":58,"aktivMinGestern":20}`
 mit dem heutigen Datum. Die App liest die Datei auf dem Gerät. Erst
 nach deiner Bestätigung werden vorgeschlagene Check-in-Stufen übernommen.
 Nur diese Stufen behandelt die App wie eine manuelle Eingabe. Die
-Messwerte werden weder gespeichert noch versendet. Es gibt keine laufende
-HealthKit-Verbindung.
+Messwerte werden weder gespeichert noch versendet. In der
+[iPhone-App mit Watch-Begleitung](iOS/README.md) kannst du die Zusammenfassung
+für einen einzelnen Check-in mit deiner Zustimmung direkt über HealthKit abrufen.
 
 **Training (`/workout`)** — folgt der Einstellung Hell oder Dunkel: Check-in
 (Tagesform) → geführtes Aufwärmen → eine Übung nach der anderen (mit

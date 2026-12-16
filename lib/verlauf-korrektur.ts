@@ -1,3 +1,4 @@
+import { ausgefuehrteTipps } from "@/lib/atlas/gewichtstipps";
 import { hatArbeitssatz } from "@/lib/last-perf";
 import { prTimeline } from "@/lib/records";
 import { weeklySetStats } from "@/lib/set-plan";
@@ -27,6 +28,7 @@ function ohneSatz(sets: SetEntry[], index: number): SetEntry[] {
   if (!sets[index].warmup && neu[index]?.pauseDavorSek != null) {
     neu[index] = { ...neu[index] };
     delete neu[index].pauseDavorSek;
+    delete neu[index].pauseAtlas;
   }
   return neu;
 }
@@ -105,7 +107,18 @@ export function korrigiereVerlauf(
 
   // Wie beim Abschluss keine Übungen aus bloß vorbefüllten Aufwärmsätzen.
   const exercises = session.exercises.slice();
-  if (neu || hatArbeitssatz(sets)) exercises[uebungIndex] = { ...ex, sets };
+  if (neu || hatArbeitssatz(sets)) {
+    const korrigiert = { ...ex, sets };
+    if (korrigiert.gewichtTipps) {
+      // Nach Entfernen eines Arbeitssatzes ist auch die Position aller
+      // folgenden Sätze verschoben. Keine fremden Folgewerte zuordnen.
+      const bis = neu || vorher.warmup ? Infinity : workSets(ex.sets.slice(0, satzIndex)).length;
+      const tipps = ausgefuehrteTipps(ex.gewichtTipps, sets).filter(t => t.satz <= bis);
+      if (tipps.length) korrigiert.gewichtTipps = tipps;
+      else delete korrigiert.gewichtTipps;
+    }
+    exercises[uebungIndex] = korrigiert;
+  }
   else exercises.splice(uebungIndex, 1);
   const next = log.slice();
   if (neu || exercises.some(e => hatArbeitssatz(e.sets))) next[index] = { ...session, exercises };

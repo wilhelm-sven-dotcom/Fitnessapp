@@ -11,6 +11,7 @@ import { SessionCard } from "@/components/home/SessionCard";
 import { StartDock } from "@/components/home/StartDock";
 import { MuskelErholung } from "@/components/home/MuskelErholung";
 import { PlateauHinweis } from "@/components/home/PlateauHinweis";
+import { MorgenFrage } from "@/components/home/MorgenFrage";
 import { SupersatzWahl } from "@/components/home/SupersatzWahl";
 import { schoneMuskeln } from "@/lib/tagesplan";
 import { supersatzErsparnisSek } from "@/lib/supersaetze";
@@ -88,6 +89,7 @@ export default function HomePage() {
     acceptExam,
     dismissCard,
     lastBackRed,
+    rueckenHeute,
     backSpareToday,
     setBackSpareToday,
     backSafeActive,
@@ -492,9 +494,9 @@ export default function HomePage() {
   // gewichtsfreien Reset.
   const spareEl = (
     <>
-      {lastBackRed ? (
+      {rueckenHeute || lastBackRed ? (
         <p className="flex basis-full items-center gap-1.5 text-sm text-warnung">
-          <ShieldAlert size={16} aria-hidden /> Rückenschonung aktiv, letzte Einheit „rot“
+          <ShieldAlert size={16} aria-hidden /> {rueckenHeute ? "Rückenschonung nach deinem Morgencheck" : "Rückenschonung aktiv, letzte Einheit „rot“"}
         </p>
       ) : (
         <Pressable
@@ -585,6 +587,7 @@ export default function HomePage() {
           </div>
         )}
       </header>
+      {!running && !liegt && <MorgenFrage />}
 
       {frageOffen && <WochenLeiste log={log} />}
 
@@ -777,7 +780,7 @@ export default function HomePage() {
         </Card>
       )}
 
-      {!frageOffen && !running && !liegt && <PlateauHinweis />}
+      {!frageOffen && !running && !liegt && <PlateauHinweis plan={startbereit && !running && !startet && !veraltet && !composing ? plan : null} />}
 
       {deloadActive && !frageOffen && (!plan?.items.length || todaySession?.completedAt) && (
         <p role="status" className="mb-4 text-sm leading-relaxed text-muted">

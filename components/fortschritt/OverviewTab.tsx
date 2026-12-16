@@ -4,6 +4,8 @@ import { ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Monatscheck } from "@/components/fortschritt/Monatscheck";
+import { Pausenbilanz } from "@/components/fortschritt/Pausenbilanz";
+import { RueckenBilanz } from "@/components/home/MorgenFrage";
 import { LevelSheet } from "@/components/progress/LevelSheet";
 import { Kraftziele } from "@/components/progress/Kraftziele";
 import { MiniKurve } from "@/components/progress/MiniKurve";
@@ -195,6 +197,8 @@ export function OverviewTab() {
 
       <Kraftziele />
       <Monatscheck log={log} allLib={allLib} phase={phase} />
+      <RueckenBilanz />
+      <Pausenbilanz />
 
       {/* Volumen mit Zeitraum: Woche bzw. Monat als Balken, die laufende voll. */}
       <Card>

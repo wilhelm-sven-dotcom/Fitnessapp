@@ -101,6 +101,8 @@ import {
   setzeCloudKonto,
 } from "@/lib/storage";
 import { toast } from "@/lib/toast";
+import { gespeicherteGewichtTipps } from "@/lib/atlas/gewichtstipps";
+import { beantworteMorgen, morgenCheck, type MorgenWahl } from "@/lib/ruecken-verlauf";
 import { youtubeEmbedUrl } from "@/lib/youtube";
 import { isCloudConfigured, loadSupabase } from "@/lib/supabase";
 import { leseAnmeldeEingabe } from "@/lib/anmeldung";
@@ -304,6 +306,8 @@ interface TrainingContextValue {
   setBackSpareToday: (on: boolean) => void;
   /** Rücken-Schonung heute aktiv — Ampel-rot ODER manueller Tages-Schalter. */
   backSafeActive: boolean;
+  rueckenHeute: boolean;
+  meldeRuecken: (gestern: string, wert: MorgenWahl) => Promise<boolean>;
   lastPerf: (id: string) => LastPerf | null;
   /** Nur für die Anzeige — siehe RelatedPerf; speist NIE die Empfehlung. */
   lastPerfRelated: (id: string) => RelatedPerf | null;
@@ -363,6 +367,9 @@ interface TrainingContextValue {
   setVoiceCues: (on: boolean) => void;
   setCueVolume: (v: number) => void;
   setCountdownOption: (feld: "medienSchluss" | "countdownVibration", an: boolean) => void;
+  setTechnikVorlesen: (an: boolean) => void;
+  setTempoSignal: (an: boolean) => void;
+  setBewegungstempo: (id: string, tempo?: { hin: number; zurueck: number }) => void;
   setKraftziele: (ziele: NonNullable<AppSettings["kraftziele"]>) => void;
   setTheme: (t: ThemePref) => void;
   setZoetrope: (on: boolean) => void;
@@ -497,7 +504,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const [rueckenTag, setRueckenTag] = useState<string | null>(null);
   const kalendertag = todayKey();
   const todayReadiness = checkIn?.tag === kalendertag ? checkIn.wert : null;
-  const backSpareToday = rueckenTag === kalendertag;
+  const rueckenHeute = useMemo(() => !!morgenCheck(log, new Date(kalendertag + "T12:00:00"))?.schonen, [log, kalendertag]);
+  const backSpareToday = rueckenHeute || rueckenTag === kalendertag;
   const [dismissed, setDismissed] = useState<string[]>([]);
 
   // Read every key from the local cache into state. Reused after a cloud pull.
@@ -1092,6 +1100,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     () => ({
       log,
       allLib: trainingsLib,
+      activeGym, exerciseNotes,
       settings: { ...settings, weightStep },
       nurStudio,
       hantelStep,
@@ -1116,7 +1125,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       storedTargets: mission?.targets?.weekKey === weekKeyOf(jetzt) ? mission.targets : undefined,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [log, trainingsLib, settings, weightStep, nurStudio, hantelStep, cardio, muscleVolumes, fatigue, phase, weekSetStats,
+    [log, trainingsLib, activeGym, exerciseNotes, settings, weightStep, nurStudio, hantelStep, cardio, muscleVolumes, fatigue, phase, weekSetStats,
      seeDoctor, lastBackRed, backSpareToday, todayReadiness, cardioTip, recTpl, recList, estimatedMin, weekCount, weekTarget, geschont, plateaus, daysAgo, mission, jetzt],
   );
   const trainer = useMemo<TrainerState>(() => {
@@ -1650,6 +1659,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
             if (x.intensity != null) out.intensity = x.intensity;
             if (!x.warmup && Number.isInteger(x.pauseDavorSek) && (x.pauseDavorSek ?? 0) > 0)
               out.pauseDavorSek = x.pauseDavorSek;
+            if (out.pauseDavorSek && x.pauseAtlas) out.pauseAtlas = x.pauseAtlas;
             if (x.warmup) out.warmup = true;
             return out;
           })
@@ -1663,6 +1673,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         const mapped: SessionExercise = { id: ex.id, name: ex.name, unit: ex.unit, sets };
         const modell = modellOrt && eindeutigesModell(ex, modellOrt.equip);
         if (modell) mapped.modell = modell;
+        const tipps = gespeicherteGewichtTipps(state, it.id);
+        if (tipps.length) mapped.gewichtTipps = tipps;
         // Hilfsmittel-Notiz als Snapshot mitschreiben (was an dem Tag galt).
         const exNote = exerciseNotes[ex.id];
         if (exNote) mapped.note = exNote;
@@ -2043,6 +2055,13 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       lastBackRed,
       backSpareToday,
       setBackSpareToday: (an) => setRueckenTag(an ? todayKey() : null),
+      rueckenHeute,
+      meldeRuecken: async (gestern, wert) => {
+        const next = beantworteMorgen(protokoll, gestern, wert);
+        const i = next?.findIndex((s, j) => s !== protokoll[j]) ?? -1;
+        if (!next || i < 0) return false;
+        return speichereKorrektur(next, protokoll[i]);
+      },
       backSafeActive,
       lastPerf,
       lastPerfRelated,
@@ -2087,6 +2106,14 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setVoiceCues,
       setCueVolume,
       setCountdownOption: (feld, an) => void updateSettings({ [feld]: an }),
+      setTechnikVorlesen: an => void updateSettings({ technikVorlesen: an }),
+      setTempoSignal: an => void updateSettings({ tempoSignal: an }),
+      setBewegungstempo: (id, tempo) => void updateSettings(s => {
+        const bewegungstempo = { ...s.bewegungstempo };
+        if (tempo) bewegungstempo[id] = tempo;
+        else delete bewegungstempo[id];
+        return { bewegungstempo };
+      }),
       setKraftziele: (kraftziele) => void updateSettings({ kraftziele }),
       setTheme,
       setZoetrope,
@@ -2157,6 +2184,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     plateaus,
     daysAgo,
     lastBackRed,
+    rueckenHeute,
     backSpareToday,
     backSafeActive,
     deloadActive,

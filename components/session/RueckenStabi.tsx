@@ -8,6 +8,7 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/sheet";
 import type { ActiveSessionState } from "@/lib/active-session";
+import { stabiDosis } from "@/lib/ruecken-verlauf";
 import { STABI, stabiPlan, stabiText } from "@/lib/ruecken-stabi";
 import type { StabiEintrag, TrafficLight } from "@/lib/types";
 
@@ -17,7 +18,7 @@ export function RueckenStabi({ state, ampel, onChange, disabled }: {
   onChange: (saetze: StabiEintrag[], stopp?: boolean) => void;
   disabled: boolean;
 }) {
-  const { allLib, settings, geschont, disabledExercises, backSafeActive } = useTraining();
+  const { log, allLib, settings, geschont, disabledExercises, backSafeActive } = useTraining();
   const [runde, setRunde] = useState<StabiEintrag["id"][]>([]);
   const [menge, setMenge] = useState(4);
   const reduziert = useReducedMotion();
@@ -29,9 +30,10 @@ export function RueckenStabi({ state, ampel, onChange, disabled }: {
   const offen = ids.filter(id => !fertig.some(e => e.id === id));
   const jetzt = runde[0];
   const uebung = STABI[jetzt];
+  const dosis = jetzt && stabiDosis(log, jetzt);
   const weiter = (erledigt: boolean) => {
     if (erledigt && offen.includes(jetzt)) onChange([...fertig, { id: jetzt, proSeite: menge }]);
-    setMenge(4);
+    setMenge(runde[1] ? stabiDosis(log, runde[1]).menge : 4);
     setPause(standbild);
     setRunde(runde.slice(1));
   };
@@ -66,7 +68,7 @@ export function RueckenStabi({ state, ampel, onChange, disabled }: {
           </div>
           <p className="text-sm leading-snug text-muted">Eine leichte Runde für den Rumpf, ohne Gewicht. Starte nur, wenn du dich schmerzfrei bewegen kannst.</p>
           <Button type="button" variant="secondary" full disabled={disabled}
-            onClick={() => { setRunde(offen); setMenge(4); setPause(standbild); }}>
+            onClick={() => { setRunde(offen); setMenge(stabiDosis(log, offen[0]).menge); setPause(standbild); }}>
             <Play size={16} aria-hidden /> {fertig.length ? "Stabi fortsetzen" : "Rücken-Stabi starten"}
           </Button>
         </>
@@ -101,6 +103,7 @@ export function RueckenStabi({ state, ampel, onChange, disabled }: {
               <span role="status" className="text-center font-display text-lg font-extrabold text-fg">{menge} je Seite</span>
               <Button variant="secondary" className="h-11 w-11 p-0" aria-label="Eine je Seite mehr" disabled={menge >= 6} onClick={() => setMenge(menge + 1)}><Plus size={19} /></Button>
             </div>
+            {dosis?.tipp && <p className="text-sm font-bold text-fg">{dosis.tipp}</p>}
             <p className="text-sm text-muted">Trage nur geschaffte Wiederholungen ein. Mach nach Bedarf Pause. Bei Schmerzen oder Ausstrahlung ins Bein sofort aufhören.</p>
           </div>
         </Sheet>

@@ -10,6 +10,7 @@ import { GeraeteMerker } from "@/components/geraete/GeraeteMerker";
 import { geraeteschluessel } from "@/lib/geraetewerte";
 import { PhasenFigur } from "@/components/phasen/PhasenFigur";
 import { SetRow } from "@/components/workout/SetRow";
+import { TechnikTempo } from "@/components/session/TechnikTempo";
 import { TimedSet } from "@/components/workout/TimedSet";
 import { Button } from "@/components/ui/Button";
 import { Sticker } from "@/components/ui/Sticker";
@@ -56,6 +57,8 @@ function vorschlagText(p: Prescription, ex: Exercise): string | undefined {
  */
 export function ExerciseStage({
   ex,
+  pausiert,
+  einheitId,
   item,
   sets,
   presc,
@@ -84,6 +87,8 @@ export function ExerciseStage({
   onCardioMinutes,
 }: {
   ex: Exercise;
+  pausiert: boolean;
+  einheitId: string;
   item: PlannedExercise;
   sets: SetEntry[];
   presc: Prescription;
@@ -464,6 +469,10 @@ export function ExerciseStage({
             return (
               <>
                 {zeilen.filter((_, i) => aktiv(i))}
+                {!pausiert && !uhrAktiv && !alleErledigt && !sets[effActive]?.warmup && (
+                  <TechnikTempo key={`${item.id}:${ex.id}:${effActive}:${done}`}
+                    ex={ex} einheitId={einheitId} erster={done === 0} />
+                )}
                 {item.why && done === 0 && <p className="text-sm leading-snug text-muted">{item.why}</p>}
                 {feedback && werkzeuge}
                 {zeilen.filter((_, i) => !aktiv(i))}

@@ -1,9 +1,11 @@
 import { fmtDateShort, fmtGewicht } from "@/lib/format";
+import { schontMuskeln } from "@/lib/erholung";
+import { eindeutigesModell, istModell, modelleFuer } from "@/lib/life-fitness";
 import type { PhaseState } from "@/lib/periodization";
 import { linearFit } from "@/lib/projection";
 import { band } from "@/lib/readiness";
 import { workSets } from "@/lib/stats";
-import type { AppSettings, Exercise, Kraftziel, LoggedSession, Muscle } from "@/lib/types";
+import type { AppSettings, Exercise, GymProfile, Kraftziel, LoggedSession, ModellKey, Muscle, Readiness } from "@/lib/types";
 import { muscleOf } from "@/lib/volume";
 import { TAG_MS } from "@/lib/zeit";
 
@@ -18,17 +20,23 @@ export interface Krafttag {
   date: string;
   tag: number;
   saetze: Satz[];
-  aufbau: string;
+  modell?: ModellKey;
+  notiz: string;
   normal: boolean;
 }
 
-export function gespeicherteZiele(settings: Pick<AppSettings, "kraftziele">): Kraftziel[] {
+/** Bestehende Ziele ohne Modell bleiben nutzbar. Neue Ziele werden mit
+ * der eindeutigen Studioauswahl gespeichert, auch bei gleicher Übungs-ID. */
+export type Modellziel = Kraftziel & { modell?: ModellKey };
+
+export function gespeicherteZiele(settings: Pick<AppSettings, "kraftziele">): Modellziel[] {
   return Array.isArray(settings.kraftziele)
     ? settings.kraftziele.filter(
-        (z) =>
+        (z: Modellziel) =>
           z &&
           typeof z.ortId === "string" &&
           typeof z.exId === "string" &&
+          (z.modell == null || istModell(z.modell)) &&
           Number.isFinite(z.kg) &&
           z.kg > 0 &&
           Number.isSafeInteger(z.wdh) &&
@@ -36,6 +44,13 @@ export function gespeicherteZiele(settings: Pick<AppSettings, "kraftziele">): Kr
       )
     : [];
 }
+
+export function zielPasst(z: Modellziel, ex: Exercise, ort: GymProfile) {
+  return z.ortId === ort.id && z.exId === ex.id &&
+    (!z.modell || z.modell === eindeutigesModell(ex, ort.equip));
+}
+
+const notiz = (s?: string) => typeof s === "string" ? s.trim().replace(/\s+/g, " ").toLowerCase() : "";
 
 export function aufStufe(kg: number, schritt: number) {
   return Number.isFinite(kg) && kg > 0 && Math.abs(kg / schritt - Math.round(kg / schritt)) < 1e-6;
@@ -80,14 +95,13 @@ export function kraftreihen(
         !s.isExam &&
         !s.isBackReset &&
         (!s.backTraffic || s.backTraffic === "green") &&
-        (!s.readiness || band(s.readiness.score) !== "low") &&
+        (!s.readiness || (Number.isFinite(s.readiness.score) && band(s.readiness.score) !== "low")) &&
         saetze.length === arbeit.length &&
         saetze.length > 0;
-      const aufbau = JSON.stringify([
-        e.modell ?? null,
-        typeof e.note === "string" ? e.note.trim().toLowerCase() || null : null,
-      ]);
-      tage.set(t, { date: s.date, tag: t, aufbau, normal, saetze: normal ? saetze : [] });
+      tage.set(t, {
+        date: s.date, tag: t, modell: e.modell, notiz: notiz(e.note), normal,
+        saetze: normal ? saetze : [],
+      });
       proUebung.set(e.id, tage);
     }
   }
@@ -97,9 +111,10 @@ export function kraftreihen(
     const aktuell = alle[alle.length - 1];
     // Nur die jüngste Konfiguration darf als Vergleich dienen. Ein bewusster
     // Neustart trennt die Trendlinie, frühere Meilensteine bleiben bestehen.
-    const reihe = alle.filter((t) => t.aufbau === aktuell.aufbau);
+    const passt = (t: Krafttag) => t.modell === aktuell.modell && t.notiz === aktuell.notiz;
+    const reihe = alle.filter(passt);
     const zuletztAnders = alle.reduce(
-      (bis, t) => (t.aufbau !== aktuell.aufbau ? t.tag : bis),
+      (bis, t) => (!passt(t) ? t.tag : bis),
       neustart,
     );
     for (const t of reihe) if (t.tag <= zuletztAnders) t.normal = false;
@@ -131,6 +146,7 @@ export interface Zielstand {
   serie: Marke[];
   hinweis: string;
   wochen?: [number, number];
+  zeitraum?: string;
 }
 
 function schwerster(t: Krafttag, wdh: number): Marke | undefined {
@@ -179,7 +195,7 @@ export function zielstand(
   const tageMitLast = letzteSerie(tage, ref, 12);
   for (let i = tageMitLast.length - 1; i >= 0; i--) {
     const s = schwerster(tageMitLast[i], ziel.wdh);
-    if (!s || !aufStufe(s.kg, schritt) || !vergleichbareReserve(s, serie[0] ?? s)) break;
+    if (!s || !aufStufe(s.kg, schritt) || !vergleichbareReserve(s, serie[serie.length - 1] ?? s)) break;
     serie.unshift(s);
   }
   if (erreicht) return ohne("Erstmals erreicht am " + fmtDateShort(erreicht.date) + ".");
@@ -192,17 +208,25 @@ export function zielstand(
       "Dein letzter Eintrag liegt mehr als zwei Wochen zurück. Sammle zunächst neue Vergleichswerte.",
     );
   const aktuell = serie[serie.length - 1];
+  if (!tage.length)
+    return ohne("Noch keine Einträge für diese Übung. Für eine Schätzung brauche ich vier vergleichbare Tage über mindestens drei Wochen.");
+  if (!tage[tage.length - 1].normal)
+    return ohne("Der letzte Eintrag ist kein regulärer Vergleichstag. Die Prognose pausiert bis zu neuen vergleichbaren Einträgen.");
+  if (!aktuell)
+    return ohne("Zuletzt fehlte ein passender Satz. Achte auf Zielwiederholungen, Gewichtsstufe und eine vergleichbare Reserve.");
   if (serie.length < 4 || aktuell.tag - serie[0].tag < 21)
     return ohne(
       "Für eine Schätzung fehlen noch Vergleichstage. Nötig sind mindestens vier über drei Wochen.",
     );
   if (
+    aktuell.wdh < serie[0].wdh ||
     aktuell.kg <= serie[0].kg ||
+    aktuell.kg < serie[serie.length - 2].kg ||
     aktuell.kg <= serie[serie.length - 3].kg ||
     (aktuell.rir ?? 0) < (serie[0].rir ?? 0)
   )
     return ohne(
-      "Zuletzt kein klarer Anstieg bei ähnlicher Anstrengung. Ein Termin wäre zu unsicher.",
+      "Zuletzt kein klarer Anstieg bei ähnlichen Wiederholungen und ähnlicher Reserve. Ein Termin wäre zu unsicher.",
     );
 
   const punkte = serie.map((s) => ({ x: (s.tag - aktuell.tag) / 7, y: s.kg }));
@@ -219,9 +243,17 @@ export function zielstand(
     );
   const frueh = Math.max(1, Math.floor(rest / schnell + 1e-8) - 1);
   const bis = Math.min(12, spaet + 1);
+  const datum = (wochen: number) => {
+    const d = new Date(aktuell.date);
+    d.setDate(d.getDate() + wochen * 7);
+    return fmtDateShort(d);
+  };
+  if (aktuell.tag + 7 * bis <= tag(ref))
+    return ohne("Das bisherige Zeitfenster ist vorbei. Für die nächste Schätzung fehlt ein neuer Vergleichstag.");
   return {
     ...basis,
     wochen: [frueh, bis],
+    zeitraum: datum(frueh) + " – " + datum(bis),
     hinweis:
       "Grob " +
       frueh +
@@ -230,6 +262,65 @@ export function zielstand(
       " Wochen ab " +
       fmtDateShort(aktuell.date) +
       " bei ähnlichem Verlauf.",
+  };
+}
+
+interface Kraftkontext {
+  activeGym?: GymProfile | null;
+  exerciseNotes?: Record<string, string>;
+  geschont?: readonly Muscle[];
+  plateaus?: readonly { exId: string }[];
+  backSafeActive?: boolean;
+  todayReadiness?: Readiness | null;
+  phase?: PhaseState;
+  ref?: Date;
+}
+
+/** Unverbindlicher Ausblick bis zum nächsten Ziel. Das ist keine
+ * Empfehlung, das Gewicht im nächsten Satz um 5 kg zu erhöhen. */
+export function kraftprognose(
+  ex: Exercise,
+  tage: Krafttag[],
+  ziel: { kg?: number; wdh: number },
+  schritt: number,
+  kontext: Kraftkontext,
+) {
+  const { activeGym, exerciseNotes, geschont, plateaus, backSafeActive, todayReadiness, phase, ref } = kontext;
+  const modelle = activeGym ? modelleFuer(ex, activeGym.equip) : [];
+  const modell = modelle.length === 1 ? modelle[0] : undefined;
+  const zuletzt = tage[tage.length - 1];
+  // Auch eine Änderung in den Einstellungen vor der nächsten Einheit
+  // berücksichtigen. Alte Einträge ohne Modell nur untereinander vergleichen.
+  const wechsel = modelle.length > 1
+    ? "Mehrere passende Geräte. Für die Prognose muss in deinem Studio ein Modell eindeutig sein."
+    : activeGym && zuletzt?.modell && zuletzt.modell !== modell?.key
+      ? "Das Gerät hat gewechselt. Für dieses Modell brauche ich neue Vergleichstage."
+      : exerciseNotes && zuletzt && zuletzt.notiz !== notiz(exerciseNotes[ex.id])
+        ? "Die Ausführungsnotiz hat sich geändert. Für diese Variante brauche ich neue Vergleichstage."
+        : "";
+  const pause = !schontMuskeln(ex, geschont) || (backSafeActive && ex.backCaution)
+    ? "Heute ist Schonung eingeplant. Die Prognose pausiert, bis du wieder bereit bist."
+    : todayReadiness && band(todayReadiness.score) === "low"
+      ? "Bei niedriger Tagesform hat Erholung Vorrang. Die Prognose pausiert heute."
+      : plateaus?.some((p) => p.exId === ex.id)
+        ? "Mögliches Plateau. Für eine neue Prognose warte ich auf eine bestätigte Steigerung."
+        : "";
+  const daten = wechsel ? [] : tage;
+  const marken = meilensteine(daten, ziel.wdh);
+  const best = marken[marken.length - 1];
+  const plusFuenf = best && aufStufe(best.kg + 5, schritt) ? best.kg + 5 : undefined;
+  const naechsteStufe = best ? (Math.floor(best.kg / schritt + 1e-6) + 1) * schritt : undefined;
+  const vorschlag = plusFuenf ?? naechsteStufe;
+  const bewerte = (kg: number) => {
+    const stand = zielstand(daten, { kg, wdh: ziel.wdh }, schritt, phase, ref);
+    if (stand.erreicht || !(wechsel || pause)) return stand;
+    return { ...stand, hinweis: wechsel || pause, wochen: undefined, zeitraum: undefined };
+  };
+  const stand = bewerte(ziel.kg ?? vorschlag ?? schritt);
+  const danach = stand.erreicht && vorschlag != null ? bewerte(vorschlag) : undefined;
+  return {
+    stand, danach, best, vorschlag, naechsteStufe, modell,
+    ohneModell: !!(modell && zuletzt && !zuletzt.modell),
   };
 }
 

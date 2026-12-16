@@ -1,17 +1,14 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Pencil, Trash2, Wrench, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { UebungsBild } from "@/components/workout/UebungsBild";
 import { Ausfuehrung } from "@/components/workout/Ausfuehrung";
 import { Button } from "@/components/ui/Button";
-import { MyologieFigur } from "@/components/phasen/MyologieFigur";
 import { GeraetFotoAktionen } from "@/components/geraete/GeraetFotoAktionen";
 import { GeraeteMerker } from "@/components/geraete/GeraeteMerker";
 import { geraeteschluessel } from "@/lib/geraetewerte";
 import { useTraining } from "@/components/providers/TrainingProvider";
-import { PATTERN_LABEL } from "@/lib/exercises";
-import type { MyologieStufe } from "@/lib/heat";
 import { katalogNr, modellBild, modelleFuer, type Modell } from "@/lib/life-fitness";
 import { geraetVon } from "@/lib/geraete";
 import { MUSCLE_LABEL, muscleOf } from "@/lib/volume";
@@ -22,7 +19,7 @@ import { Segment } from "@/components/ui/Segment";
 import { Sheet } from "@/components/ui/sheet";
 import { useOffline } from "@/lib/use-offline";
 import { youtubeEmbedUrl } from "@/lib/youtube";
-import type { Exercise, GymProfile, Muscle } from "@/lib/types";
+import type { Exercise, GymProfile } from "@/lib/types";
 
 type Reiter = "anleitung" | "verlauf";
 
@@ -116,16 +113,6 @@ export function GuideSheet({
   useEffect(() => {
     if (open) setTab(startTab);
   }, [open, startTab, ex?.id]);
-  // Muskelkarte: Hauptmuskel volle Stufe, Nebenmuskel halbe.
-  const stufen = useMemo(() => {
-    const m = new Map<Muscle, MyologieStufe>();
-    if (!ex) return m;
-    const { primary, secondary } = muscleOf(ex);
-    m.set(primary, 4);
-    if (secondary && secondary !== primary) m.set(secondary, 2);
-    return m;
-  }, [ex]);
-
   // Clip resolution, highest priority first: a user-pasted YouTube link (shown
   // as an embed), then the exercise's own `videoUrl` (YouTube → embed, else an
   // mp4), then a drop-in file `/exercise-media/<id>.mp4` (probed per exercise —
@@ -258,26 +245,6 @@ export function GuideSheet({
                 </div>
               )}
               {!plan && geraet && <GeraetFotoAktionen geraet={geraet} />}
-              {!plan && (
-                <div className="my-3 flex items-center gap-3">
-                  <div className="flex shrink-0 gap-1" aria-hidden>
-                    <div className="w-10">
-                      <MyologieFigur seite="vorn" stufen={stufen} />
-                    </div>
-                    <div className="w-10">
-                      <MyologieFigur seite="hinten" stufen={stufen} />
-                    </div>
-                  </div>
-                  <p className="min-w-0 text-sm leading-snug text-muted">
-                    <span className="font-semibold text-fg">{MUSCLE_LABEL[muskeln.primary]}</span>
-                    {muskeln.secondary && muskeln.secondary !== muskeln.primary
-                      ? ` · ${MUSCLE_LABEL[muskeln.secondary]}`
-                      : ""}
-                    <br />
-                    {PATTERN_LABEL[ex.pattern]}
-                  </p>
-                </div>
-              )}
               {hasVideo &&
                 (embedUrl ? (
                   <div className="mb-3 flex justify-center">
