@@ -587,6 +587,13 @@ export function sessionDebrief(opts: {
   const seed = daySeed(new Date(session.date));
   const t = fmtKg(Math.round(summary.tonnage / 100) / 10);
   const saetze = `${summary.sets} ${summary.sets === 1 ? "Satz" : "Sätze"}`;
+  if (session.backTraffic === "red") {
+    return [
+      `${saetze} gespeichert. Lass es für heute dabei.`,
+      "Ich berücksichtige deinen unteren Rücken bei der nächsten Einheit.",
+      "Lass anhaltende, wiederkehrende oder ins Bein ausstrahlende Beschwerden abklären.",
+    ];
+  }
 
   // ① Das Urteil.
   const line1 = session.isExam
@@ -596,8 +603,8 @@ export function sessionDebrief(opts: {
     : session.isBackReset
     ? pick(
         [
-          `Reset gefahren — ${saetze} Stabilität statt Eisen. Genau richtig, wenn der Rücken meckert.`,
-          `Rücken-Reset erledigt: ${saetze}, null Last auf der Wirbelsäule — kluge Entscheidung.`,
+          `${saetze} für deine Rumpfstabilität abgeschlossen.`,
+          `${saetze} für deinen Rücken-Reset gespeichert.`,
         ],
         seed,
       )
@@ -634,9 +641,7 @@ export function sessionDebrief(opts: {
   );
   const avgRir = rirs.length ? rirs.reduce((a, b) => a + b, 0) / rirs.length : null;
   const line2 =
-    session.backTraffic === "red"
-      ? "Der untere Rücken hat sich gemeldet — ernst nehmen, die nächste Einheit entschärfe ich."
-      : opts.readiness && band(opts.readiness.score) === "low"
+    opts.readiness && band(opts.readiness.score) === "low"
         ? "Trotz mäßiger Bereitschaft durchgezogen — das zählt doppelt."
         : avgRir != null && avgRir < 1
           ? "Du warst nah an der Grenze — Mut ja, aber lass meist einen im Tank."

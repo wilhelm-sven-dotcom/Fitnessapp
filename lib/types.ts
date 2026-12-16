@@ -160,7 +160,14 @@ export interface SessionExercise {
   note?: string;
 }
 
+/** Freiwilliger Abschluss auf der Matte, separat von den Arbeitssätzen. */
+export interface StabiEintrag {
+  id: "birddog" | "deadbug";
+  proSeite: number;
+}
+
 export interface LoggedSession {
+  rueckenStabi?: StabiEintrag[];
   date: string; // ISO
   dayKey: string;
   dayName: string;
@@ -274,6 +281,10 @@ export interface AppSettings {
   /** Lautstärke der Signaltöne (Countdown/Ende) als Multiplikator 0–3;
    *  1 = Standard. Lauter stellen, wenn nebenbei Musik läuft. Default 1. */
   cueVolume?: number;
+  /** Optionaler Endton als Medienclip, falls das iPhone Web Audio stummschaltet. */
+  medienSchluss?: boolean;
+  /** Die letzten drei Sekunden und das Ende auf unterstützten Geräten fühlen. */
+  countdownVibration?: boolean;
   /** Darstellung: „Archiv" (light, Default) · „Atelier" (dark) · Auto. */
   theme?: "dark" | "light" | "system";
   /** Zoetrop-Animationen der Phasenfiguren (Default an). */
@@ -310,6 +321,8 @@ export interface AppSettings {
   geraeteM1?: boolean;
   /** Eigene Fotos der Geräte (Geräte-Key → photo-store-Id). */
   geraetFotos?: Partial<Record<string, string>>;
+  /** Persönliche Einstellungen je Ort, Life-Fitness-Modell und Bewegung. */
+  geraetewerte?: Record<string, Partial<Record<"sitz" | "lehne" | "griff" | "radius" | "notiz", string>>>;
   /** Smallest available weight increment — suggestions snap to it (default 2.5). */
   weightStep?: number;
   /** Warm up with an easy bike spin before every session. */

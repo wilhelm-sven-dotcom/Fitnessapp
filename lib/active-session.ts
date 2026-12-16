@@ -18,6 +18,7 @@ import type {
   LastPerf,
   Readiness,
   SetEntry,
+  StabiEintrag,
   TrafficLight,
 } from "@/lib/types";
 
@@ -42,6 +43,9 @@ export interface ActiveSessionState {
   /** Bis zum nächsten Eintrag an der Station. Nur im laufenden Training. */
   zurueckgestellt?: string[];
   backTraffic?: TrafficLight | null;
+  rueckenStabi?: StabiEintrag[];
+  vorZusatz?: Record<string, number>;
+  belastungGeprueft?: string[];
   note?: string;
   /** Laufende Satzpause — gehört zum Live-Stand, damit sie ein Neuladen
    *  übersteht. */
@@ -66,6 +70,7 @@ export interface RestState {
   /** Für die Messung getrennt führen, da ±15 s das Ende verschieben kann. */
   beginn?: number;
   anpassung?: { plus: 15 | 30; tage: number };
+  manuell?: boolean;
 }
 
 /** Eine Pause, die länger als das vorbei ist, zeigt nach dem Neuladen niemand
@@ -87,6 +92,7 @@ function gueltigePause(r: unknown, paar?: DailySession["supersatz"]): RestState 
   if (Date.now() - (x.endsAt as number) > REST_STALE_MS && !(Array.isArray(paar) && paar.includes(x.itemId))) return undefined;
   const pause: RestState = { itemId: x.itemId, setIdx: x.setIdx as number, endsAt: x.endsAt as number, total: x.total as number };
   if (Number.isFinite(x.beginn)) pause.beginn = x.beginn;
+  if (x.manuell === true) pause.manuell = true;
   const a = x.anpassung;
   if (a && (a.plus === 15 || a.plus === 30) && Number.isInteger(a.tage) && a.tage >= 6)
     pause.anpassung = a;
@@ -169,7 +175,7 @@ export async function ladeTrainingsstand(studio?: GymProfile | null, disabled: s
  *  Pause startet bei „+“ neu ab jetzt; gekürzt wird nie unter jetzt. */
 export function shiftRest(r: RestState, sek: number, now = Date.now()): RestState {
   // Ab manueller Korrektur stimmt die Begründung der vorgeschlagenen Zeit nicht mehr.
-  const uhr = { ...r };
+  const uhr = { ...r, manuell: true };
   delete uhr.anpassung;
   if (sek >= 0) {
     return { ...uhr, endsAt: Math.max(now, r.endsAt) + sek * 1000, total: r.total + sek };

@@ -5,6 +5,7 @@ import { Check, Minus, Pencil, Plus, Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "./Scale";
+import { EingabeFrage } from "./EingabeFrage";
 import { SatzDiktat } from "./SatzDiktat";
 import { TimedSet } from "./TimedSet";
 import { useDockSlot } from "@/components/session/DockSlot";
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { Sticker } from "@/components/ui/Sticker";
 import { Pressable } from "@/components/ui/pressable";
 import { dumbbellHint } from "@/lib/equipment";
+import { eingabeHinweis, type EingabeHinweis } from "@/lib/eingabeschutz";
 import { fmtGewicht, fmtSatz } from "@/lib/format";
 import { tick } from "@/lib/haptics";
 import { SPRING } from "@/lib/motion";
@@ -19,7 +21,7 @@ import { stufeHoch, stufeRunter } from "@/lib/progression";
 import { cn } from "@/lib/utils";
 import type { SetEntry, Unit } from "@/lib/types";
 
-/** Stepper-Taste „spotter“: rund, 44 px, Tinte-Rand; Minus weiß, Plus Sonne. */
+/** Stepper-Taste „spotter“: rund, 48–52 px, Tinte-Rand; Minus weiß, Plus Sonne. */
 function StepBtn({
   dir,
   label,
@@ -34,19 +36,22 @@ function StepBtn({
       onClick={onStep}
       aria-label={label}
       className={cn(
-        "flex h-11 w-11 touch-manipulation items-center justify-center rounded-pill border-dick border-rand focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
+        "flex h-12 w-12 shrink-0 touch-manipulation min-[375px]:h-[52px] min-[375px]:w-[52px] items-center justify-center rounded-pill border-dick border-rand focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
         dir === 1 ? "bg-sonne text-sonne-auf" : "bg-surface-1 text-fg",
       )}
     >
-      {dir === 1 ? <Plus size={20} strokeWidth={2.5} /> : <Minus size={20} strokeWidth={2.5} />}
+      {dir === 1 ? <Plus size={22} strokeWidth={2.5} /> : <Minus size={22} strokeWidth={2.5} />}
     </Pressable>
   );
 }
 
 export type SetState = "done" | "active" | "upcoming";
+type Werte = Pick<SetEntry, "weight" | "reps">;
 
-const inputClass =
-  "mt-0.5 w-full min-w-0 rounded-inner bg-transparent text-center font-display text-5xl font-extrabold leading-tight tabular-nums text-fg placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus";
+const inputClass = (wert: string) => cn(
+  "h-14 w-full min-w-0 rounded-inner bg-transparent text-center font-display font-extrabold leading-none tabular-nums text-fg placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
+  wert.length > 5 ? "text-3xl" : wert.length > 4 ? "text-4xl" : "text-5xl",
+);
 
 /** Ein Satz in drei Zuständen: eingetragen (Pille mit blauem Haken,
  *  Antippen = korrigieren), offen (die Satzkarte mit großen Zahlen und runden
@@ -70,6 +75,7 @@ export function SetRow({
   alignWeightToStep = false,
   zielLabel,
   lastLabel,
+  vergleich,
   vorschlag,
   onUhrAktiv,
   onWeight,
@@ -105,6 +111,8 @@ export function SetRow({
   zielLabel?: string;
   /** „20 kg × 12 · RIR 2“ — bester Satz vom letzten Mal. */
   lastLabel?: string | null;
+  /** Ausschließlich letzte Leistung derselben Übung. */
+  vergleich?: SetEntry[];
   /** Vorschlag mit Grund („Vorschlag 22,5 kg × 9 · mehr als letztes Mal“). */
   vorschlag?: string;
   onUhrAktiv?: (aktiv: boolean) => void;
@@ -127,26 +135,38 @@ export function SetRow({
   // einen App-weiten Re-Render samt Gewichts-Kaskade aus.
   const [w, setW] = useState(set.weight);
   const [r, setR] = useState(set.reps);
+  const [frage, setFrage] = useState<{ hinweis: EingabeHinweis; werte: Werte } | null>(null);
+  const bestaetigt = useRef<string | undefined>(undefined);
+  const gewichtFeld = useRef<HTMLInputElement>(null);
+  const wdhFeld = useRef<HTMLInputElement>(null);
   useEffect(() => setW(set.weight), [set.weight]);
   useEffect(() => setR(set.reps), [set.reps]);
   // Stepper-Ticks sammeln und erst nach kurzer Ruhe committen — schnelles
   // Durchsteppen erzeugt so EINEN Storage-Write statt vieler.
-  const commitTimerW = useRef<number | undefined>(undefined);
-  const commitTimerR = useRef<number | undefined>(undefined);
-  useEffect(
-    () => () => {
-      window.clearTimeout(commitTimerW.current);
-      window.clearTimeout(commitTimerR.current);
-    },
-    [],
-  );
-  const commitWeight = () => {
-    window.clearTimeout(commitTimerW.current);
-    if (w !== set.weight) onWeight(w);
+  const commitTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(commitTimer.current), [state]);
+  const uebernehmen = (werte: Werte) => {
+    if (werte.weight !== set.weight) onWeight(werte.weight);
+    setW(werte.weight);
+    if (werte.reps) {
+      setR(werte.reps);
+      onReps(set.reps, werte.reps);
+      onDeactivate?.();
+    }
   };
-  const commitReps = () => {
-    window.clearTimeout(commitTimerR.current);
-    if (r !== set.reps) onReps(set.reps, r);
+  // Schon beim Verlassen des Gewichtsfelds kann onWeight die Last späterer
+  // Sätze ändern. Deshalb alle Eingaben vor dem ersten Speichern prüfen.
+  const pruefen = (werte: Werte) => {
+    window.clearTimeout(commitTimer.current);
+    if (frage) return;
+    const hinweis = eingabeHinweis(werte, {
+      vorher: set, vergleich, hantel: !!dumbbellCount, bestaetigt: bestaetigt.current,
+    });
+    if (hinweis) {
+      setFrage({ hinweis, werte });
+      return;
+    }
+    uebernehmen(werte);
   };
   const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") e.currentTarget.blur();
@@ -165,9 +185,9 @@ export function SetRow({
     const next = String(Math.max(0, Math.round(kg * 100) / 100));
     setW(next);
     tick();
-    window.clearTimeout(commitTimerW.current);
-    commitTimerW.current = window.setTimeout(() => {
-      if (next !== set.weight) onWeight(next);
+    window.clearTimeout(commitTimer.current);
+    commitTimer.current = window.setTimeout(() => {
+      if (next !== set.weight || r) pruefen({ weight: next, reps: r });
     }, 350);
   };
   const stepReps = (dir: 1 | -1) => {
@@ -175,9 +195,9 @@ export function SetRow({
     const next = String(Math.max(0, base + dir));
     setR(next);
     tick();
-    window.clearTimeout(commitTimerR.current);
-    commitTimerR.current = window.setTimeout(() => {
-      if (next !== set.reps) onReps(set.reps, next);
+    window.clearTimeout(commitTimer.current);
+    commitTimer.current = window.setTimeout(() => {
+      if (next !== set.reps) pruefen({ weight: w, reps: next });
     }, 350);
   };
   // Ein-Tap-Commit: übernimmt Vorschlag (bzw. bereits Getipptes) und löst den
@@ -186,15 +206,6 @@ export function SetRow({
     const reps = r !== "" && r != null ? r : (ghostReps ?? "");
     if (reps === "") return null;
     return { weight: w !== "" && w != null ? w : (ghostWeight ?? ""), reps };
-  };
-  const eintragen = (v: { weight: string; reps: string }) => {
-    window.clearTimeout(commitTimerW.current);
-    window.clearTimeout(commitTimerR.current);
-    if (v.weight !== set.weight) onWeight(v.weight);
-    setW(v.weight);
-    setR(v.reps);
-    onReps(set.reps, v.reps);
-    onDeactivate?.();
   };
 
   const zeile =
@@ -240,7 +251,7 @@ export function SetRow({
             <Trophy size={12} strokeWidth={2.5} aria-hidden /> Rekord
           </motion.span>
         )}
-        <Pencil size={15} className="shrink-0 text-muted" aria-hidden />
+        <Pencil size={18} className="shrink-0 text-muted" aria-hidden />
       </Pressable>
     );
   }
@@ -274,7 +285,7 @@ export function SetRow({
         <Button
           data-testid="satz-protokollieren"
           size="lg"
-          onClick={() => eintragen(v)}
+          onClick={() => pruefen(v)}
           className="min-w-0 flex-1 touch-manipulation gap-1.5 px-2 py-1 text-base"
         >
           <Check size={19} strokeWidth={2.5} className="shrink-0" aria-hidden />
@@ -288,7 +299,7 @@ export function SetRow({
           satz={label}
           gewichtNoetig={weighted || Number(w) > 0}
           jeHantel={dumbbellCount === 2}
-          eintragen={eintragen}
+          eintragen={pruefen}
         />
       </div>
     ) : null;
@@ -296,11 +307,28 @@ export function SetRow({
   return (
     <motion.div
       data-testid="satz-aktiv"
-      className="set-active relative mt-5 space-y-3 rounded-card p-4 pt-5"
+      className="set-active relative mt-5 space-y-2 rounded-card px-2 pb-3 pt-4 min-[375px]:px-4"
       initial={reduce ? false : { opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={SPRING.panel}
     >
+      {frage && (
+        <EingabeFrage
+          hinweis={frage.hinweis}
+          onClose={() => {
+            setFrage(null);
+            setW(set.weight);
+            setR(set.reps);
+            const feld = frage.hinweis.feld === "weight" ? gewichtFeld : wdhFeld;
+            requestAnimationFrame(() => feld.current?.focus());
+          }}
+          onConfirm={() => {
+            bestaetigt.current = frage.werte.weight;
+            setFrage(null);
+            uebernehmen(frage.werte);
+          }}
+        />
+      )}
       <Sticker
         ton={isWarmup ? "sonne" : "orange"}
         drehung={-3}
@@ -309,7 +337,7 @@ export function SetRow({
         {label}
       </Sticker>
       {zielLabel && !isWarmup && (
-        <p className="text-right text-sm font-semibold tabular-nums text-muted">{zielLabel}</p>
+        <p className="absolute -top-3 right-3 !mt-0 rounded-xs bg-surface-1 px-1.5 text-right text-sm font-semibold tabular-nums text-muted">{zielLabel}</p>
       )}
       {isRecord && !isWarmup && (
         <motion.p
@@ -324,44 +352,48 @@ export function SetRow({
       {timed ? (
         <TimedSet value={set.reps} zielSek={Number(ghostReps)} onUhrAktiv={onUhrAktiv} onChange={(val) => onReps(set.reps, val)} />
       ) : (
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           {/* Gewicht: ± in weightStep-Schritten — Tastatur nur bei direktem
               Tipp ins Feld (Fokus markiert den Inhalt komplett). */}
-          <div className="rounded-inner p-1">
+          <div className="min-w-0 rounded-inner px-1">
             <p className="text-center text-sm font-bold text-muted">
               {dumbbellCount === 2 ? "kg je Hantel" : "Gewicht kg"}
             </p>
             <input
-              type="number"
+              ref={gewichtFeld}
+              type="text"
               inputMode="decimal"
-              step={String(weightStep)}
               value={w}
               onFocus={(e) => {
                 onActivate();
                 e.currentTarget.select();
               }}
               onBlur={() => {
-                commitWeight();
-                if (r !== "" && r != null) onDeactivate?.();
+                if (w !== set.weight) pruefen({ weight: w, reps: r });
               }}
               onKeyDown={blurOnEnter}
-              onChange={(e) => setW(e.target.value)}
+              onChange={(e) => {
+                window.clearTimeout(commitTimer.current);
+                bestaetigt.current = undefined;
+                setW(e.target.value.trim().replace(",", "."));
+              }}
               placeholder={ghostWeight ?? "–"}
               aria-label={dumbbellCount === 2 ? "Gewicht in kg je Hantel" : "Gewicht in kg"}
-              className={inputClass}
+              className={inputClass(w || ghostWeight || "")}
             />
-            <div className="mt-2 flex justify-center gap-2.5">
+            <div className="mt-1 flex justify-center gap-2 min-[375px]:gap-3">
               <StepBtn dir={-1} label={`Gewicht ${fmtGewicht(weightStep)} kg weniger`} onStep={() => stepWeight(-1)} />
               <StepBtn dir={1} label={`Gewicht ${fmtGewicht(weightStep)} kg mehr`} onStep={() => stepWeight(1)} />
             </div>
           </div>
           {/* Wiederholungen: ±1, Basis ist der Vorschlag. */}
-          <div className="rounded-inner p-1">
+          <div className="min-w-0 rounded-inner px-1">
             <p className="text-center text-sm font-bold text-muted">
               Wiederholungen
             </p>
             <input
-              type="number"
+              ref={wdhFeld}
+              type="text"
               inputMode="numeric"
               value={r}
               onFocus={(e) => {
@@ -369,16 +401,18 @@ export function SetRow({
                 e.currentTarget.select();
               }}
               onBlur={() => {
-                commitReps();
-                if (r !== "" && r != null) onDeactivate?.();
+                if (r && r !== set.reps) pruefen({ weight: w, reps: r });
               }}
               onKeyDown={blurOnEnter}
-              onChange={(e) => setR(e.target.value)}
+              onChange={(e) => {
+                window.clearTimeout(commitTimer.current);
+                setR(e.target.value.trim());
+              }}
               placeholder={ghostReps ?? "–"}
               aria-label="Wiederholungen"
-              className={inputClass}
+              className={inputClass(r || ghostReps || "")}
             />
-            <div className="mt-2 flex justify-center gap-2.5">
+            <div className="mt-1 flex justify-center gap-2 min-[375px]:gap-3">
               <StepBtn dir={-1} label="Eine Wiederholung weniger" onStep={() => stepReps(-1)} />
               <StepBtn dir={1} label="Eine Wiederholung mehr" onStep={() => stepReps(1)} />
             </div>
@@ -421,9 +455,9 @@ export function SetRow({
         set.reps !== "" &&
         set.reps != null &&
         (timed ? (
-          <Scale label="Int" options={INTENSITY_OPTIONS} value={set.intensity} onPick={onIntensity} />
+          <Scale label="Int" className="[&_button]:h-12 max-[375px]:[&>span]:sr-only" options={INTENSITY_OPTIONS} value={set.intensity} onPick={onIntensity} />
         ) : (
-          <Scale label="RIR" options={RIR_OPTIONS} value={set.rir} onPick={onRir} />
+          <Scale label="RIR" className="[&_button]:h-12 max-[375px]:[&>span]:sr-only" options={RIR_OPTIONS} value={set.rir} onPick={onRir} />
         ))}
     </motion.div>
   );

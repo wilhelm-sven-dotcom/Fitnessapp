@@ -1,4 +1,5 @@
 import type { ActiveSessionState } from "@/lib/active-session";
+import { stabiText } from "@/lib/ruecken-stabi";
 import { PATTERN_LABEL } from "@/lib/exercises";
 import type { ExRecord } from "@/lib/records";
 import type { Exercise, SetEntry } from "@/lib/types";
@@ -174,6 +175,8 @@ export function buildDebriefFacts(opts: {
     );
   if (state.backTraffic)
     lines.push(`Rücken-Ampel nach der Einheit: ${state.backTraffic}.`);
+  const stabi = stabiText(state.rueckenStabi);
+  if (stabi) lines.push(`Freiwilliger Abschluss auf der Matte (separat von Arbeitssätzen): ${stabi}.`);
   if (state.note) lines.push(`Notiz des Athleten: „${state.note.slice(0, 200)}”.`);
   lines.push("Sätze im Detail:");
   s.items.forEach((it, i) => {

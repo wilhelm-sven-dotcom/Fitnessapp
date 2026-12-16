@@ -19,6 +19,7 @@ export interface PlateauOptionen {
 /** Wiederholungen und Reserve sind Mittelwerte je Arbeitssatz bei derselben Last. */
 export interface Vergleichstag {
   exId: string;
+  modell?: SessionExercise["modell"];
   name: string;
   ort?: string;
   ortId?: string;
@@ -108,7 +109,7 @@ function termine(log: readonly LoggedSession[], allLib: readonly Exercise[], opt
       const alt = tage.get(datum);
       if (alt && alt.zeit > zeit) continue;
       const messung = leicht ? null : leistung(e);
-      const wert = messung && { exId: e.id, name: ex.name, ort: ortName, ortId, date: s.date, ...messung };
+      const wert = messung && { exId: e.id, name: ex.name, ort: ortName, ortId, date: s.date, modell: e.modell, ...messung };
       tage.set(datum, { tag: datum, zeit, wert });
     }
   }
@@ -176,7 +177,7 @@ export function erkennePlateaus(
     for (let i = tage.length - 1; i >= 0; i--) {
       const { wert } = tage[i];
       if (!wert || tage[i].tag <= letzteEntlastung || (tage[i + 1] && tage[i + 1].tag - tage[i].tag > 7) ||
-        wert.gewicht !== aktuell.gewicht || wert.saetze !== aktuell.saetze ||
+        wert.gewicht !== aktuell.gewicht || wert.saetze !== aktuell.saetze || wert.modell !== aktuell.modell ||
         wert.notiz !== aktuell.notiz || (wert.rir == null) !== (aktuell.rir == null)) break;
       serie.unshift(wert);
       if (serie.length >= 4 && letzter.tag - tage[i].tag >= 14) break;

@@ -1,15 +1,16 @@
 "use client";
 
 import { Mic } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/sheet";
 import { fmtGewicht } from "@/lib/format";
 import { satzDiktat, type DiktatWerte } from "@/lib/satzdiktat";
+import { hoereEinenSatz, sprachErkennung } from "@/lib/voice";
 
-/** Die Gerätetastatur übernimmt die Spracheingabe. Die App hat keinen
- * Mikrofonzugriff und verwirft den Diktattext beim Schließen des Blattes. */
+/** Das Browser-Mikrofon beginnt nur nach gesondertem Tipp. Diktat oder
+ * Eingabe bleiben bis zur Bestätigung ein flüchtiger Entwurf. */
 export function SatzDiktat({
   uebung,
   satz,
@@ -24,6 +25,31 @@ export function SatzDiktat({
   eintragen: (werte: DiktatWerte) => void;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const [hoert, setHoert] = useState(false);
+  const [fehler, setFehler] = useState(false);
+  const mikro = useRef<(() => void) | null>(null);
+  const unterstuetzt = text !== null && !!sprachErkennung();
+  useEffect(() => () => mikro.current?.(), []);
+  const stoppen = () => {
+    mikro.current?.();
+    mikro.current = null;
+    setHoert(false);
+  };
+  const sprechen = () => {
+    if (hoert) return stoppen();
+    setFehler(false);
+    setHoert(true);
+    try {
+      mikro.current = hoereEinenSatz(resultat => {
+        setHoert(false);
+        if (resultat) setText(resultat);
+        else setFehler(true);
+      });
+    } catch {
+      setHoert(false);
+      setFehler(true);
+    }
+  };
   const ausloeser = useRef<HTMLButtonElement | null>(null);
   const hinweis = useId();
   const werte = text && satzDiktat(text, gewichtNoetig, jeHantel);
@@ -33,6 +59,7 @@ export function SatzDiktat({
       ? "10 Wiederholungen mit 60 Kilo"
       : "10 Wiederholungen";
   const abbrechen = () => {
+    stoppen();
     setText(null);
     ausloeser.current?.focus({ preventScroll: true });
   };
@@ -47,6 +74,7 @@ export function SatzDiktat({
         aria-haspopup="dialog"
         onClick={(event) => {
           ausloeser.current = event.currentTarget;
+          setFehler(false);
           setText("");
         }}
       >
@@ -61,11 +89,22 @@ export function SatzDiktat({
                 {uebung} · {satz}
               </p>
               <p id={hinweis} className="text-sm leading-snug text-muted">
-                Tippe auf das Mikrofon deiner Tastatur und sag zum Beispiel „{beispiel}“. Du kannst
-                den Text auch tippen und korrigieren.
+                Sag zum Beispiel „{beispiel}“. Du kannst auch tippen oder das Mikrofon deiner Tastatur nutzen.
               </p>
+              {unterstuetzt && (
+                <div className="space-y-1.5">
+                  <p className="text-xs leading-snug text-muted" id={hinweis + "-mikro"}>
+                    Bei „Jetzt sprechen“ kann dein Browser die Aufnahme an seinen Sprachdienst senden.
+                  </p>
+                  <Button type="button" full variant="secondary" onClick={sprechen}
+                    aria-describedby={hinweis + "-mikro"}>
+                    <Mic size={18} aria-hidden /> {hoert ? "Zuhören abbrechen" : "Jetzt sprechen"}
+                  </Button>
+                </div>
+              )}
               <textarea
-                autoFocus
+                autoFocus={!unterstuetzt}
+                readOnly={hoert}
                 lang="de"
                 rows={2}
                 autoComplete="off"
@@ -75,7 +114,10 @@ export function SatzDiktat({
                 aria-label="Wiederholungen und Gewicht diktieren oder tippen"
                 aria-describedby={hinweis}
                 value={text}
-                onChange={(e) => setText(e.currentTarget.value)}
+                onChange={(e) => {
+                  setFehler(false);
+                  setText(e.currentTarget.value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -88,7 +130,9 @@ export function SatzDiktat({
                 className="block w-full resize-none rounded-inner border-dick border-rand bg-surface-1 px-3 py-2 text-base text-fg placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-fokus"
               />
               <div role="status" className="rounded-inner bg-surface-2 px-3 py-2 text-sm">
-                {werte ? (
+                {hoert ? "Ich höre zu …" : fehler ? (
+                  "Kein Diktat erkannt. Versuche es erneut oder nutze deine Tastatur."
+                ) : werte ? (
                   <p className="font-bold tabular-nums">
                     {werte.reps} Wdh
                     {werte.weight &&
@@ -107,9 +151,9 @@ export function SatzDiktat({
               <Button
                 type="button"
                 full
-                disabled={!werte}
+                disabled={!werte || hoert || fehler}
                 onClick={() => {
-                  if (!werte) return;
+                  if (!werte || hoert || fehler) return;
                   setText(null);
                   eintragen(werte);
                 }}
@@ -117,8 +161,7 @@ export function SatzDiktat({
                 Satz bestätigen und eintragen
               </Button>
               <p className="text-xs text-muted">
-                Die App speichert nur die bestätigten Werte. Für das Diktat gelten die Einstellungen
-                deiner Tastatur.
+                Die App speichert nur die bestätigten Werte.
               </p>
             </div>
           </Sheet>,

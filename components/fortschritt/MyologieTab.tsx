@@ -6,6 +6,7 @@ import { MuscleBalanceCard } from "@/components/progress/MuscleBalanceCard";
 import { MuscleVolumeBars } from "@/components/progress/MuscleVolumeBars";
 import { Muskeltrends } from "@/components/progress/Muskeltrends";
 import { Card } from "@/components/ui/Card";
+import { Aufbauziele } from "@/components/fortschritt/Aufbauziele";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { muskelStufen, type MyologieStufe } from "@/lib/heat";
 import { weeklyMuscleVolume } from "@/lib/volume";
@@ -30,6 +31,7 @@ export function MyologieTab() {
 
   return (
     <div className="space-y-4">
+      <Aufbauziele />
       <Card>
         <div className="flex justify-between text-3xs font-bold text-muted">
           <span>Muskelgruppen</span>

@@ -18,7 +18,13 @@ const alleModelle = LIFE_FITNESS.map((m) => m.key);
 
 /** Foto und Bewegungsablauf bleiben gemeinsam sichtbar. Die Wahl betrifft nur
  * diese Ansicht und ändert weder Ausstattung noch Übung im laufenden Plan. */
-function Originalfoto({ ex, modelle }: { ex: Exercise; modelle: Modell[] }) {
+interface GeraeteProps {
+  ex: Exercise;
+  modelle: Modell[];
+  merker?: (modell: Modell) => React.ReactNode;
+}
+
+function Originalfoto({ ex, modelle, merker }: GeraeteProps) {
   const geraet = geraetVon(ex);
   const eigen = useGeraetFoto(geraet);
   const [index, waehle] = useState(0);
@@ -40,7 +46,7 @@ function Originalfoto({ ex, modelle }: { ex: Exercise; modelle: Modell[] }) {
       ? "Dein Studiofoto"
       : "Gerät";
   const aktion = gross ? "Verkleinern" : "Vergrößern";
-  return (
+  const foto = (
     <div
       data-testid="geraeteansicht"
       className="mb-2 flex items-center overflow-hidden rounded-inner border border-line bg-surface-1"
@@ -103,17 +109,15 @@ function Originalfoto({ ex, modelle }: { ex: Exercise; modelle: Modell[] }) {
       )}
     </div>
   );
+  return <>{foto}{modell && !beispiel && merker?.(modell)}</>;
 }
 
 export function UebungsBild({
   ex,
   modelle,
+  merker,
   animation,
-}: {
-  ex: Exercise;
-  modelle: Modell[];
-  animation: boolean;
-}) {
+}: GeraeteProps & { animation: boolean }) {
   const reduziert = useReducedMotion();
   const bewegt = hatBewegung(ex.id);
   const bild = useRef<HTMLDivElement>(null);
@@ -138,7 +142,7 @@ export function UebungsBild({
     );
   return (
     <div className="mb-3">
-      <Originalfoto ex={ex} modelle={modelle} />
+      <Originalfoto ex={ex} modelle={modelle} merker={merker} />
       {bewegt && (
         <>
           <div

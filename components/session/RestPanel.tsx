@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { Minus, Pencil, Plus } from "lucide-react";
+import { Minus, Pencil, Plus, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "@/components/workout/Scale";
 import { Pressable } from "@/components/ui/pressable";
@@ -48,6 +48,7 @@ export function RestPanel({
   atlas,
   gewicht,
   onKorrektur,
+  onUndo,
   set,
   timed,
   setNo,
@@ -57,6 +58,7 @@ export function RestPanel({
   onIntensity,
   onAdd,
   onZusatzsatz,
+  onMehrPause,
   onSub,
   onSkip,
 }: {
@@ -67,6 +69,7 @@ export function RestPanel({
   atlas?: React.ReactNode;
   gewicht?: { weniger?: () => void; mehr: () => void; paar: boolean };
   onKorrektur: () => void;
+  onUndo: () => void;
   set: SetEntry | undefined;
   timed: boolean;
   setNo: number;
@@ -78,6 +81,7 @@ export function RestPanel({
   onIntensity: (v: number) => void;
   onAdd: () => void;
   onZusatzsatz?: () => void;
+  onMehrPause?: () => void;
   onSub: () => void;
   onSkip: () => void;
 }) {
@@ -107,7 +111,7 @@ export function RestPanel({
           {ansage}
         </p>
         {atlas}
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="mt-1.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <p className="order-2 text-sm font-bold text-muted">
               {over ? "Pause vorbei" : "Pause"}
@@ -124,8 +128,13 @@ export function RestPanel({
             </motion.p>
           </div>
           <div className="flex flex-col items-end gap-1 pb-1">
+            {onMehrPause && (
+              <Button type="button" className="min-h-12 whitespace-nowrap px-3 text-sm" onClick={onMehrPause}>
+                +30 s Pause
+              </Button>
+            )}
             {onZusatzsatz && (
-              <Button type="button" variant="secondary" className="gap-1 whitespace-nowrap px-3 text-sm"
+              <Button type="button" variant="secondary" className="min-h-12 gap-1 whitespace-nowrap px-3 text-sm"
                 onClick={onZusatzsatz} aria-label="Einen Satz hinzufügen">
                 <Plus size={16} aria-hidden /> 1 Satz
               </Button>
@@ -133,7 +142,7 @@ export function RestPanel({
           </div>
         </div>
         <div
-          className="mt-1.5 h-3 overflow-hidden rounded-pill border-dick border-rand bg-surface-1"
+          className="mt-1 h-2.5 overflow-hidden rounded-pill border-dick border-rand bg-surface-1"
           aria-hidden
         >
           <div
@@ -154,7 +163,7 @@ export function RestPanel({
         )}
 
         {teile && (
-          <div className="mt-2 flex min-h-11 items-center gap-2 rounded-inner border-dick border-dashed border-rand px-2 py-1">
+          <div className="mt-1.5 flex min-h-11 items-center gap-1.5 rounded-inner border-dick border-dashed border-rand px-2 py-1">
             {!wechsel && !gewicht && <span className="shrink-0 text-sm text-muted">Als Nächstes</span>}
             <span className={cn("min-w-0 flex-1 text-base font-semibold text-fg",
               wechsel ? "hyphens-auto leading-snug" : gewicht ? "truncate" : "truncate text-right")}>
@@ -164,8 +173,8 @@ export function RestPanel({
             {gewicht && (
               <Pressable type="button" aria-label="Nächster Satz leichter" disabled={!gewicht.weniger}
                 onClick={gewicht.weniger}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand text-fg disabled:opacity-40">
-                <Minus size={18} aria-hidden />
+                className="flex h-12 w-12 touch-manipulation shrink-0 min-[375px]:h-[52px] min-[375px]:w-[52px] items-center justify-center rounded-pill border-dick border-rand text-fg disabled:opacity-40">
+                <Minus size={20} aria-hidden />
               </Pressable>
             )}
             {teile.werte && (
@@ -176,8 +185,8 @@ export function RestPanel({
             )}
             {gewicht && (
               <Pressable type="button" aria-label="Nächster Satz schwerer" onClick={gewicht.mehr}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-sonne text-sonne-auf">
-                <Plus size={18} aria-hidden />
+                className="flex h-12 w-12 touch-manipulation shrink-0 min-[375px]:h-[52px] min-[375px]:w-[52px] items-center justify-center rounded-pill border-dick border-rand bg-sonne text-sonne-auf">
+                <Plus size={20} aria-hidden />
               </Pressable>
             )}
           </div>
@@ -188,21 +197,21 @@ export function RestPanel({
             onClick={onSub}
             aria-label="Pause 15 Sekunden kürzer"
             disabled={over}
-            className="flex min-h-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-3 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-40"
+            className="flex min-h-12 touch-manipulation shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-3 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus disabled:opacity-40"
           >
             −15 s
           </Pressable>
           <Pressable
             onClick={onAdd}
             aria-label="Pause 15 Sekunden länger"
-            className="flex min-h-11 shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-3 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+            className="flex min-h-12 touch-manipulation shrink-0 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 px-3 font-display text-base font-extrabold tabular-nums text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
           >
             +15 s
           </Pressable>
           <Pressable
             onClick={onSkip}
             className={cn(
-              "flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-pill border-dick border-rand px-2 font-display text-base font-extrabold focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
+              "flex min-h-12 touch-manipulation flex-1 items-center justify-center whitespace-nowrap rounded-pill border-dick border-rand px-2 font-display text-base font-extrabold focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
               over
                 ? "bg-accent text-on-accent shadow-hart-sm active:bg-accent-press"
                 : "bg-surface-1 text-fg",
@@ -215,10 +224,15 @@ export function RestPanel({
         {set && !set.warmup && (
           <div className="mt-1">
             <div className="flex items-center justify-between gap-1">
-              <p className="text-sm font-semibold text-fg">{timed ? "Intensität" : "Wdh. in Reserve"}</p>
+              <p className="mr-auto text-sm font-semibold text-fg">{timed ? "Intensität" :
+                <><span className="hidden min-[410px]:inline">Wdh. in </span>Reserve</>}</p>
+              <Pressable type="button" aria-label="Letzten Satz rückgängig machen" onClick={onUndo}
+                className="flex min-h-12 touch-manipulation items-center justify-center gap-1 px-1 text-sm font-bold text-fg">
+                <Undo2 size={17} aria-hidden /> Rückgängig
+              </Pressable>
               <Pressable type="button" aria-label={`Satz ${setNo} korrigieren`} aria-haspopup="dialog"
-                className="flex min-h-11 items-center gap-1.5 px-1 text-sm font-bold text-accent-ink" onClick={onKorrektur}>
-                <Pencil size={15} aria-hidden /> Korrigieren
+                className="flex min-h-12 items-center gap-1 px-1 text-sm font-bold text-accent-ink" onClick={onKorrektur}>
+                <Pencil size={15} className="hidden min-[350px]:block" aria-hidden /> Korrigieren
               </Pressable>
             </div>
             {timed ? (
@@ -226,7 +240,7 @@ export function RestPanel({
             ) : (
               <Scale className="mt-0" label="" options={RIR_OPTIONS} value={set.rir} onPick={onRir} />
             )}
-            <p className="mt-1.5 text-3xs text-muted">{skalaHinweis(timed, set)}</p>
+            <p className="mt-1 text-3xs text-muted">{skalaHinweis(timed, set)}</p>
           </div>
         )}
       </div>

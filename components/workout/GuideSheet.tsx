@@ -7,6 +7,8 @@ import { Ausfuehrung } from "@/components/workout/Ausfuehrung";
 import { Button } from "@/components/ui/Button";
 import { MyologieFigur } from "@/components/phasen/MyologieFigur";
 import { GeraetFotoAktionen } from "@/components/geraete/GeraetFotoAktionen";
+import { GeraeteMerker } from "@/components/geraete/GeraeteMerker";
+import { geraeteschluessel } from "@/lib/geraetewerte";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { PATTERN_LABEL } from "@/lib/exercises";
 import type { MyologieStufe } from "@/lib/heat";
@@ -170,6 +172,7 @@ export function GuideSheet({
   };
 
   const geraet = geraetVon(ex);
+  const geraeteOrt = ort === undefined ? activeGym : ort;
   const modelleHier = modelle?.length ? modelle : ex ? modelleFuer(ex, ort?.equip ?? equip) : [];
   const muskeln = ex && muscleOf(ex);
   return (
@@ -206,6 +209,10 @@ export function GuideSheet({
                 key={`${plan?.itemId ?? ""}-${ex.id}-${modelleHier[0]?.key ?? ""}`}
                 ex={ex}
                 modelle={modelleHier}
+                merker={geraeteOrt ? m => (
+                  <GeraeteMerker key={geraeteschluessel(geraeteOrt.id, m.key, ex.id)}
+                    ex={ex} ort={geraeteOrt} modell={m} nurLesen={!!plan} />
+                ) : undefined}
                 animation={settings.zoetrope !== false}
               />
               {plan?.vergleich && !plan.aktualisiert && (

@@ -151,7 +151,21 @@ async function pruefe(browser, width, height) {
     assert.match(await feedback.innerText(), /ATLAS/i);
     await imBild(timer);
     await imBild(ende);
+    await imBild(button(pause, "Letzten Satz rückgängig machen"));
+    assert.ok(await pause.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1));
     for (const el of weitere) await imBild(el);
+  };
+  const sichtbar = async () => {
+    const speichern = pg.getByTestId("satz-protokollieren");
+    await imBild(speichern);
+    for (const name of ["Gewicht 2,5 kg weniger", "Eine Wiederholung mehr"]) {
+      const el = button(offen, name);
+      await imBild(el);
+      const box = await el.boundingBox();
+      assert.ok(box.width >= 48 && box.height >= 48 && box.y + box.height <= (await pg.locator(".satzleiste").boundingBox()).y,
+        format + " · gut erreichbare Taste ohne Scrollen: " + name + " " + JSON.stringify(box));
+    }
+    assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   };
   const eintragen = async (wdh, rir, ...sofort) => {
     const feld = offen.getByLabel("Wiederholungen", { exact: true });
@@ -178,6 +192,8 @@ async function pruefe(browser, width, height) {
   await pg.goto(url.origin + "/workout");
   await stage.getByRole("heading", { name: /Brustpresse/ }).waitFor();
   await pg.evaluate(() => document.fonts.ready.then(() => undefined));
+  await sichtbar();
+  await foto("satzeingabe");
   const eins = await eintragen("6", 0, senken);
   assert.equal(eins.rest.setIdx, 1);
   assert.deepEqual(eins.entries.m0, [
@@ -216,6 +232,11 @@ async function pruefe(browser, width, height) {
   await zeit(19);
   await senken.tap();
   await dock(vorschau);
+  await button(pg, "Rückgängig").tap();
+  await dock(senken);
+  assert.deepEqual(await pruefePause(19), eins.entries.m0, "Nur die Gewichtsübernahme rückgängig machen");
+  await senken.tap();
+  await dock(vorschau);
   const soll = eins.entries.m0.map((s, i) => i === 2 ? { ...s, weight: "47.5" } : s);
   assert.deepEqual(await pruefePause(19), soll, "Nur Satz 2 erhält 47,5 kg");
   await foto("uebernommen");
@@ -225,6 +246,8 @@ async function pruefe(browser, width, height) {
   await ende.tap();
   await pause.waitFor({ state: "hidden" });
   assert.equal(await offen.getByLabel("Gewicht in kg", { exact: true }).inputValue(), "47.5");
+  await sichtbar();
+  await foto("weiter");
   console.log("OK  ", format, "Vorschau, Gewicht und laufende Pause auch nach Neuladen korrekt");
 
   await zeit(54);

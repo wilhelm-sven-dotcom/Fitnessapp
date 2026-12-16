@@ -13,6 +13,7 @@ import { EASE_OUT } from "@/lib/motion";
 import { beep, primeAudio, setCueVolume as setBeepCueVolume, TON_STUFEN } from "@/lib/beep";
 import { useCountdownSignal } from "@/components/session/RestCues";
 import { hatBewegung } from "@/lib/bewegung";
+import { countdownVibration } from "@/lib/haptics";
 import { katalogNr, modellBild } from "@/lib/life-fitness";
 import { useOffline } from "@/lib/use-offline";
 import { speak } from "@/lib/voice";
@@ -23,10 +24,6 @@ import type { WarmupDrill } from "@/lib/warmup";
 const SWITCH_SEC = 5;
 /** Umschaltbare Signalton-Stufen (zyklisch per Tap im Player). */
 const VOL_LABEL = Object.fromEntries(TON_STUFEN.map(({ value, label }) => [value, label]));
-
-function vibrate(p: number | number[]) {
-  if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(p);
-}
 
 export function WarmupPlayer({
   drills,
@@ -106,13 +103,15 @@ export function WarmupPlayer({
     const d = drills[index];
     if (!d) return;
     starte(d.durationSec);
-    vibrate(50);
+    if (index === 0 && settings.countdownVibration !== false) countdownVibration("start");
     if (voiceOn) speak(d.name, { interrupt: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, done]);
 
   // Ein Wechsel schließt aufsteigend ab, das Übungsende absteigend.
-  useCountdownSignal(left, phase === "drill" ? "aufwaermen" : "wechsel", !paused && !done, voiceOn);
+  const tonHinweis = useCountdownSignal(
+    left, phase === "drill" ? "aufwaermen" : "wechsel", !paused && !done, voiceOn,
+  );
 
   // Countdown; bei 0: Drill → 5-s-Wechselpause → nächster Drill (bzw. Done).
   useEffect(() => {
@@ -363,6 +362,7 @@ export function WarmupPlayer({
         </p>
       </div>
 
+      {tonHinweis && <div className="mb-2 px-5">{tonHinweis}</div>}
       {/* controls */}
       <div className="flex items-center gap-2 px-5">
         <Pressable

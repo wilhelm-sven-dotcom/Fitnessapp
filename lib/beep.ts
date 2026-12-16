@@ -1,10 +1,12 @@
 import { ABFALL_MS, ANSTIEG_MS, doppelton, schluss, spitze, type Signal } from "./signale";
+import { spieleProbe, stoppeClip } from "./tonprobe";
 
 /** Lokale Signale über Web Audio. Die gewählte Stufe verändert ausschließlich
  *  App-Töne und Ansagen. Keine Änderung der Medienlautstärke des Geräts. */
 let ctx: AudioContext | null = null;
 let master: DynamicsCompressorNode | null = null;
 let cueVolume = 1;
+let generation = 0;
 const laufend = new Set<OscillatorNode>();
 
 export const TON_STUFEN = [
@@ -29,6 +31,8 @@ export function tonBereit(): boolean {
 }
 
 export function stoppeToene() {
+  generation++;
+  stoppeClip();
   for (const osc of laufend) {
     try {
       osc.stop();
@@ -39,17 +43,15 @@ export function stoppeToene() {
   laufend.clear();
 }
 
-function wecke(): void {
+function wecke(): Promise<void> | undefined {
   if (ctx && ctx.state !== "running" && ctx.state !== "closed") {
     try {
-      void ctx.resume().catch(() => {});
+      return ctx.resume().catch(() => {});
     } catch {
       /* kein Audio verfügbar */
     }
   }
 }
-
-let weckerAn = false;
 
 /** iOS gibt Audio erst im Tap frei. Nach Sperre bzw. Audio-Unterbrechung
  *  erneut wecken. Töne werden beim Zurückkommen nicht nachgeholt. */
@@ -67,17 +69,48 @@ export function primeAudio(): boolean {
       return false;
     }
   }
-  wecke();
-  if (!weckerAn && typeof document !== "undefined") {
-    weckerAn = true;
-    const beiRueckkehr = () => {
-      if (document.visibilityState === "visible") wecke();
-    };
-    document.addEventListener("visibilitychange", beiRueckkehr);
-    window.addEventListener("pageshow", beiRueckkehr);
-    window.addEventListener("focus", beiRueckkehr);
-  }
+  void wecke();
   return true;
+}
+
+/** Nach einer Unterbrechung braucht Safari mitunter einen neuen echten
+ * Klick. Nur während des Timers zuhören, keine dauerhaft laufenden Töne. */
+export function halteTonBereit(melde: (bereit: boolean) => void): () => void {
+  let audio: AudioContext | null = null;
+  let timer: ReturnType<typeof setTimeout>;
+  function pruefe() {
+    clearTimeout(timer);
+    if (tonBereit()) melde(true);
+    else timer = setTimeout(() => melde(tonBereit()), 600);
+  }
+  const beiRueckkehr = () => {
+    if (document.hidden || !cueVolume) {
+      stoppeToene();
+      return;
+    }
+    if (!tonBereit()) primeAudio();
+    if (audio !== ctx) {
+      audio?.removeEventListener?.("statechange", pruefe);
+      audio = ctx;
+      audio?.addEventListener?.("statechange", pruefe);
+    }
+    pruefe();
+  };
+  beiRueckkehr();
+  document.addEventListener("visibilitychange", beiRueckkehr);
+  window.addEventListener("pageshow", beiRueckkehr);
+  window.addEventListener("focus", beiRueckkehr);
+  document.addEventListener("click", beiRueckkehr, true);
+  document.addEventListener("keydown", beiRueckkehr, true);
+  return () => {
+    clearTimeout(timer);
+    audio?.removeEventListener?.("statechange", pruefe);
+    document.removeEventListener("visibilitychange", beiRueckkehr);
+    window.removeEventListener("pageshow", beiRueckkehr);
+    window.removeEventListener("focus", beiRueckkehr);
+    document.removeEventListener("click", beiRueckkehr, true);
+    document.removeEventListener("keydown", beiRueckkehr, true);
+  };
 }
 
 /** Limiter mit schmalem Knie. Die Lautstärkestufen bleiben hörbar
@@ -102,11 +135,20 @@ function bus(audio: AudioContext): AudioNode {
 /** Das frühere 40-ms-Signal fiel nach dem Anschlag sofort exponentiell ab.
  *  Kurzer weicher Anschlag, deutlich hörbare Haltephase, sanftes Ende. Die
  *  Folge wird auf einer gemeinsamen Audio-Uhr geplant, auch bei hoher UI-Last. */
-function abspielen(signal: Signal) {
+function abspielen(signal: Signal, nachgeholt = false) {
+  if (!ctx || ctx.state === "closed") primeAudio();
   const audio = ctx;
   if (!audio || cueVolume === 0) return;
+  const id = ++generation;
   if (audio.state !== "running") {
-    wecke();
+    // Bei asynchronem resume den aktuellen Ton noch spielen, solange er
+    // zum Zeitstand gehört. Keine alten Töne bei einem späteren Tap.
+    if (nachgeholt) return;
+    const ab = Date.now();
+    void wecke()?.then(() => {
+      if (id === generation && audio === ctx && Date.now() - ab < 160)
+        abspielen(signal, true);
+    });
     return;
   }
   const ziel = bus(audio);
@@ -146,8 +188,30 @@ export function beep(rest = 1): void {
 }
 
 /** Langer, absteigender Dreiklang beim Ende. */
-export function beepEnd(): void {
-  abspielen(schluss);
+export function beepEnd(medien = false, melde?: (bereit: boolean) => void): void {
+  if (!cueVolume) return;
+  if (!medien) return abspielen(schluss);
+  // Nur auf ausdrücklichen Wunsch. Der Player kann auch andere Musik
+  // unterbrechen. Falls der Browser play() ablehnt, Web Audio nutzen.
+  let gestartet = false;
+  const ab = Date.now();
+  const id = ++generation;
+  const ersatz = () => {
+    if (id !== generation) return;
+    melde?.(false);
+    if (!gestartet && Date.now() - ab < 600) abspielen(schluss);
+  };
+  try {
+    spieleProbe(cueVolume, stand => {
+      if (stand === "Ende") {
+        gestartet = true;
+        melde?.(true);
+      }
+      if (stand === "fehler") ersatz();
+    }, true);
+  } catch {
+    ersatz();
+  }
 }
 
 /** Ein Wechsel endet mit einem aufsteigenden Doppelton. */

@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { BewegungsBild } from "@/components/bewegung/BewegungsBild";
 import { useGeraetFoto } from "@/components/geraete/GeraetBild";
 import { GeraetZeichnung } from "@/components/geraete/GeraetZeichnung";
+import { GeraeteMerker } from "@/components/geraete/GeraeteMerker";
+import { geraeteschluessel } from "@/lib/geraetewerte";
 import { PhasenFigur } from "@/components/phasen/PhasenFigur";
 import { SetRow } from "@/components/workout/SetRow";
 import { TimedSet } from "@/components/workout/TimedSet";
@@ -20,7 +22,7 @@ import { hatBewegung } from "@/lib/bewegung";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { istHantelUebung } from "@/lib/exercises";
 import { kurzhantelAnzahl } from "@/lib/equipment";
-import { modellBild, modelleFuer } from "@/lib/life-fitness";
+import { modellBild, modelleFuer, type Modell } from "@/lib/life-fitness";
 import { geraetBildUrl, geraetVon } from "@/lib/geraete";
 import { figurFor } from "@/lib/phasen/figuren";
 import { isFilled } from "@/lib/stats";
@@ -97,7 +99,7 @@ export function ExerciseStage({
   weightStep?: number;
   /** Zoetrop-Gate (settings.zoetrope). */
   zoetropOn?: boolean;
-  onOpenGuide: () => void;
+  onOpenGuide: (modelle: Modell[]) => void;
   /** Schnell-Tausch der aktuellen Übung — nur gereicht, wenn erlaubt & Pool da. */
   onSwap?: () => void;
   onBesetzt?: () => void;
@@ -121,8 +123,13 @@ export function ExerciseStage({
   const reduce = useReducedMotion();
 
   const cardio = ex.pattern === "cardio";
-  const { equip, activeGym } = useTraining();
-  const modell = modelleFuer(ex, equip)[0];
+  const { equip, activeGym, settings } = useTraining();
+  const modelle = modelleFuer(ex, equip);
+  const [modellwahl, waehleModell] = useState<string>();
+  const modell = modelle.find(m => m.key === modellwahl)
+    ?? (activeGym && modelle.find(m => settings.geraetewerte?.[geraeteschluessel(activeGym.id, m.key, ex.id)]))
+    ?? modelle[0];
+  const anleitung = () => onOpenGuide(modell ? [modell, ...modelle.filter(m => m !== modell)] : []);
   const geraet = geraetVon(ex);
   const foto = useGeraetFoto(geraet);
   // Ohne eigenes Foto: das mitgelieferte Bild (kleine Datei) als Kachel.
@@ -160,8 +167,8 @@ export function ExerciseStage({
   const verschiebbar = !alleErledigt && !cardioDone && onBesetzt &&
     (modell || geraet || ex.req.some(k => ["bench", "pullup", "rings", "box", "machine"].includes(k)));
   const aktion = cn(
-    "flex min-h-11 items-center justify-center rounded-pill border-dick border-rand bg-surface-1 font-display text-sm font-extrabold text-fg",
-    verschiebbar ? "flex-auto gap-1 px-2" : "gap-2 px-4",
+    "flex min-h-12 touch-manipulation items-center justify-center rounded-pill border-dick border-rand bg-surface-1 font-display text-sm font-extrabold text-fg",
+    verschiebbar ? "flex-auto gap-1 px-1.5" : "flex-1 gap-1.5 px-2",
   );
   const [minuten, setMinuten] = useState(() => String(sets[0]?.reps || item.repLow));
   const figur = figurFor(ex);
@@ -199,12 +206,62 @@ export function ExerciseStage({
       ? "Alle Sätze erledigt"
       : `Satz ${Math.min(done + 1, work.length)} von ${work.length}`;
 
+  const werkzeuge = (
+    <>
+      {modell && activeGym && (
+        <div className="mt-2">
+          <GeraeteMerker key={geraeteschluessel(activeGym.id, modell.key, ex.id)}
+            ort={activeGym} modell={modell} ex={ex}
+            weiter={modelle.length > 1
+              ? () => waehleModell(modelle[(modelle.indexOf(modell) + 1) % modelle.length].key)
+              : undefined}
+          />
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Pressable
+          onClick={anleitung}
+          className={aktion}
+        >
+          {modell ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className={cn("h-9 w-9 rounded-inner bg-white object-contain p-0.5", verschiebbar && "max-[359px]:hidden")} alt="" src={modellBild(modell)} />
+          ) : <BookOpen size={18} aria-hidden />}
+          Anleitung
+        </Pressable>
+        {onSwap && (
+          <Pressable
+            onClick={onSwap}
+            aria-label={`${ex.name} tauschen`}
+            className={aktion}
+          >
+            <ArrowLeftRight size={18} aria-hidden className={verschiebbar ? "hidden min-[380px]:block" : undefined} /> Tauschen
+          </Pressable>
+        )}
+        {verschiebbar && (
+          <Pressable className={aktion} aria-label="Gerät besetzt" aria-haspopup="dialog" onClick={onBesetzt}>
+            Besetzt
+          </Pressable>
+        )}
+      </div>
+      {aidNote && (
+        <Pressable
+          onClick={anleitung}
+          className="mt-1 flex min-h-11 w-full items-center gap-1.5 rounded-inner text-sm text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+        >
+          <Wrench size={14} className="shrink-0" aria-hidden />
+          <span className="min-w-0 truncate">Hilfsmittel: {aidNote}</span>
+        </Pressable>
+      )}
+    </>
+  );
+
   return (
     <section data-testid="stage-order">
       {/* Übungskopf = Wischfläche: horizontal blättern; Satzliste darunter
           bleibt reine Tipp-Zone. */}
       <motion.div
-        className="relative mt-3 flex items-center gap-3 rounded-card border-dick border-rand bg-accent p-4 pr-5 text-on-accent shadow-hart"
+        className="relative mt-2 flex items-center gap-2 rounded-card border-dick border-rand bg-accent px-3 py-2.5 text-on-accent shadow-hart min-[390px]:p-3"
         drag={reduce ? false : "x"}
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.18}
@@ -237,17 +294,18 @@ export function ExerciseStage({
         )}
         <div className="relative min-w-0 flex-1">
           <h2
+            aria-label={ex.name}
             className={cn(
               "hyphens-auto break-words font-display font-extrabold leading-tight",
-              langesWort ? "text-xl" : "text-2xl",
+              langesWort ? "text-lg min-[390px]:text-xl" : "text-xl min-[390px]:text-2xl",
             )}
           >
-            {ex.name}
+            {modell ? ex.name.replace(/ \(Maschine\)$/, "") : ex.name}
           </h2>
-          {modell && <p className="mt-1 text-xs">{modell.label}</p>}
-          <p className="mt-1 text-sm font-semibold tabular-nums">
+          {modell && <p className="mt-0.5 text-xs">{modell.label}</p>}
+          <p className="mt-0.5 text-xs font-semibold tabular-nums min-[375px]:text-sm">
             {stand}
-            {zielLabel && !alleErledigt ? ` · ${zielLabel}` : ""}
+            {zielLabel && !alleErledigt ? ` · ${zielLabel.replace(/^Ziel /, "")}` : ""}
           </p>
         </div>
         {/* Bewegungsbild als Kachel rechts; erledigt oder mit Figuren aus
@@ -257,8 +315,8 @@ export function ExerciseStage({
             type="button"
             aria-haspopup="dialog"
             aria-label={modell ? `Originalfoto und Bewegung für ${ex.name}` : `Bewegung für ${ex.name}`}
-            onClick={onOpenGuide}
-            className="relative aspect-bild w-28 shrink-0 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
+            onClick={anleitung}
+            className="relative aspect-bild w-20 shrink-0 min-[375px]:w-24 min-[414px]:w-28 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
           >
             <BewegungsBild id={ex.id} klein steht={alleErledigt || cardioDone || zoetropOn === false} />
           </Pressable>
@@ -268,7 +326,7 @@ export function ExerciseStage({
         {!bewegt && geraet && !foto && bild && (
           <div
             aria-hidden
-            className="pointer-events-none relative aspect-bild w-28 shrink-0 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
+            className="pointer-events-none relative aspect-bild w-20 shrink-0 min-[375px]:w-24 min-[414px]:w-28 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -286,51 +344,38 @@ export function ExerciseStage({
           </div>
         )}
         {/* Die Region als Sticker an der Kartenkante (Wort, nicht Farbe). */}
-        <Sticker drehung={4} className="absolute -top-3.5 right-3 max-w-48 overflow-hidden">
+        <Sticker drehung={4} className="absolute -top-3.5 right-3 hidden max-w-48 overflow-hidden min-[375px]:flex">
           {ex.tag}
         </Sticker>
       </motion.div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <Pressable
-          onClick={onOpenGuide}
-          className={aktion}
-        >
-          {modell ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="-ml-1 h-9 w-9 rounded-inner bg-white object-contain p-0.5" alt="" src={modellBild(modell)} />
-          ) : <BookOpen size={18} aria-hidden />}
-          Anleitung
-        </Pressable>
-        {onSwap && (
-          <Pressable
-            onClick={onSwap}
-            aria-label={`${ex.name} tauschen`}
-            className={aktion}
-          >
-            <ArrowLeftRight size={18} aria-hidden className={verschiebbar ? "hidden min-[380px]:block" : undefined} /> Tauschen
-          </Pressable>
-        )}
-        {verschiebbar && (
-          <Pressable className={aktion} aria-label="Gerät besetzt" aria-haspopup="dialog" onClick={onBesetzt}>
-            Besetzt
-          </Pressable>
-        )}
-      </div>
-      {aidNote && (
-        <Pressable
-          onClick={onOpenGuide}
-          className="mt-1 flex min-h-11 w-full items-center gap-1.5 rounded-inner text-sm text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
-        >
-          <Wrench size={14} className="shrink-0" aria-hidden />
-          <span className="min-w-0 truncate">Hilfsmittel: {aidNote}</span>
-        </Pressable>
-      )}
-      {/* Warum diese Übung — Kontext für den Einstieg, danach nur Ballast. */}
-      {item.why && done === 0 && (
-        <p className="mt-2 text-sm leading-snug text-muted">{item.why}</p>
-      )}
+      {(!feedback || cardio) && werkzeuge}
+      {cardio && item.why && !cardioDone && <p className="mt-2 text-sm leading-snug text-muted">{item.why}</p>}
       {feedback && <div className="mt-2">{feedback}</div>}
+
+      {alleErledigt && onZusatzsatz && (
+        <Button type="button" variant="secondary" full className="mt-3 min-h-12"
+          onClick={onZusatzsatz} aria-label="Einen Satz hinzufügen">
+          <Plus size={18} aria-hidden /> Noch ein Satz
+        </Button>
+      )}
+
+      {/* Nach dem letzten Satz liegt die nächste Aktion vor der Satzliste. */}
+      {alleErledigt && (
+        <Button size="lg" full onClick={onNext} className="mt-3 whitespace-nowrap">
+          {nextExName ? (
+            <>
+              <span className="shrink-0">Nächste Übung</span>
+              <span className="min-w-0 truncate font-normal">{nextExName}</span>
+              <ChevronRight size={18} strokeWidth={2.5} className="shrink-0" aria-hidden />
+            </>
+          ) : (
+            <>
+              <Check size={18} strokeWidth={2.5} aria-hidden /> Zum Abschluss
+            </>
+          )}
+        </Button>
+      )}
 
       {cardio ? (
         <div className="mt-3 rounded-card border-dick border-rand bg-surface-1 p-4">
@@ -372,7 +417,9 @@ export function ExerciseStage({
         <div className="mt-3 space-y-2">
           {(() => {
             let workIdx = 0;
-            return sets.map((s, i) => {
+            // Anzeige und Speicherung verwenden weiterhin denselben Satzindex.
+            // Offene Aufwärmsätze bleiben vor dem ersten Arbeitssatz erreichbar.
+            const zeilen = sets.map((s, i) => {
               const label = s.warmup ? "Aufwärmen" : `Satz ${++workIdx}`;
               const filled = s.reps !== "" && s.reps != null;
               const state: "active" | "done" | "upcoming" =
@@ -396,7 +443,9 @@ export function ExerciseStage({
                     alignWeightToStep={activeGym?.nurLifeFitness && !istHantelUebung(ex)}
                     zielLabel={zielLabel}
                     lastLabel={lastInline}
-                    vorschlag={state === "active" && !s.warmup ? vorschlag : undefined}
+                    vergleich={lastPerf?.sets}
+                    vorschlag={state === "active" && !s.warmup && (isExam || !s.weight ||
+                      (presc.w && Number(s.weight) === Number(presc.w))) ? vorschlag : undefined}
                     onUhrAktiv={onUhrAktiv}
                     onWeight={(val) => onWeight(i, val)}
                     onReps={(oldVal, val) => onReps(i, oldVal, val)}
@@ -410,33 +459,18 @@ export function ExerciseStage({
                 </motion.div>
               );
             });
+            const davor = (i: number) => done === 0 && !!sets[i].warmup && !isFilled(sets[i]);
+            const aktiv = (i: number) => i === effActive || davor(i);
+            return (
+              <>
+                {zeilen.filter((_, i) => aktiv(i))}
+                {item.why && done === 0 && <p className="text-sm leading-snug text-muted">{item.why}</p>}
+                {feedback && werkzeuge}
+                {zeilen.filter((_, i) => !aktiv(i))}
+              </>
+            );
           })()}
         </div>
-      )}
-
-      {alleErledigt && onZusatzsatz && (
-        <Button type="button" variant="secondary" full className="mt-3"
-          onClick={onZusatzsatz} aria-label="Einen Satz hinzufügen">
-          <Plus size={18} aria-hidden /> Noch ein Satz
-        </Button>
-      )}
-
-      {/* Übung fertig → hier weiter: der Blick steht nach dem letzten
-          Eintrag genau hier. */}
-      {alleErledigt && (
-        <Button size="lg" full onClick={onNext} className="mt-3 whitespace-nowrap">
-          {nextExName ? (
-            <>
-              <span className="shrink-0">Nächste Übung</span>
-              <span className="min-w-0 truncate font-normal">{nextExName}</span>
-              <ChevronRight size={18} strokeWidth={2.5} className="shrink-0" aria-hidden />
-            </>
-          ) : (
-            <>
-              <Check size={18} strokeWidth={2.5} aria-hidden /> Zum Abschluss
-            </>
-          )}
-        </Button>
       )}
     </section>
   );

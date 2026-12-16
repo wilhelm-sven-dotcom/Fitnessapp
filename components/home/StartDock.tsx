@@ -24,6 +24,7 @@ export function StartDock({
   budgetMin,
   onBudget,
   onStart,
+  startet,
   onPreview,
   locked,
 }: {
@@ -32,6 +33,7 @@ export function StartDock({
   budgetMin: number;
   onBudget: (min: number) => void;
   onStart: () => void;
+  startet: boolean;
   onPreview: () => void;
   /** Einheit läuft schon: nur „Weiter geht’s“, keine Zeitwahl. */
   locked?: boolean;
@@ -69,6 +71,7 @@ export function StartDock({
           {BUDGETS.map((b) => (
             <Pressable
               key={b}
+              disabled={startet}
               onClick={() => onBudget(b)}
               aria-label={`Zeitbudget ${b} Minuten`}
               aria-pressed={budgetMin === b}
@@ -82,6 +85,7 @@ export function StartDock({
               setFrei(istFrei ? String(budgetMin) : "");
               setFreiOffen(true);
             }}
+            disabled={startet}
             aria-label={
               istFrei ? `Zeitbudget frei, ${budgetMin} Minuten` : "Zeitbudget frei wählen"
             }
@@ -103,6 +107,7 @@ export function StartDock({
         <Button
           type="button"
           onClick={onPreview}
+          disabled={startet}
           aria-haspopup="dialog"
           variant="secondary"
           className="gap-1.5 rounded-card px-3 text-sm min-[375px]:px-4 min-[375px]:text-base"
@@ -111,15 +116,21 @@ export function StartDock({
         </Button>
         <Button
           data-testid="start"
+          disabled={startet}
+          aria-busy={startet}
           size="lg"
-          className="min-w-0 flex-1 gap-1.5 px-2 text-lg min-[375px]:text-xl"
+          className="min-h-16 min-w-0 flex-1 touch-manipulation gap-1.5 px-2 text-lg disabled:opacity-100 min-[375px]:text-xl"
           onClick={() => {
             tap();
             onStart();
           }}
         >
-          <Play size={18} strokeWidth={2.5} aria-hidden />
-          {locked ? "Weiter geht’s" : "Los geht’s"}
+          {startet ? (
+            <span className="size-5 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" aria-hidden />
+          ) : (
+            <Play size={20} strokeWidth={2.5} aria-hidden />
+          )}
+          <span aria-live="polite">{startet ? "Öffnet …" : locked ? "Weiter geht’s" : "Los geht’s"}</span>
         </Button>
       </div>
     </div>

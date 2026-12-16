@@ -1,4 +1,5 @@
 import { firstOpenWorkSet, type ActiveSessionState } from "@/lib/active-session";
+import { persoenlicherAbfall, type SatzVergleich } from "@/lib/atlas/satzvergleich";
 import { fmtGewicht } from "@/lib/format";
 import { liveCoachGewicht, stufeHoch, stufeRunter } from "@/lib/progression";
 import { isFilled } from "@/lib/stats";
@@ -8,6 +9,8 @@ export interface SatzFeedback {
   text: string;
   /** Gewicht für genau den nächsten offenen Arbeitssatz. */
   vorschlag?: number;
+  /** Option für dieselbe laufende Pause. Erst nach Bestätigung verlängern. */
+  pausePlus?: 30;
   ziel?: { index: number; kg: number };
 }
 
@@ -18,7 +21,7 @@ export function satzFeedback(
   sets: SetEntry[],
   index: number,
   stufe: number,
-  opts: { schonen: boolean; pruefung: boolean; wechsel: boolean; rekord: boolean },
+  opts: { schonen: boolean; pruefung: boolean; wechsel: boolean; rekord: boolean; vergleich?: SatzVergleich },
 ): SatzFeedback | null {
   const s = sets[index];
   if (!s || s.warmup || !isFilled(s) || ex.pattern === "cardio") return null;
@@ -42,14 +45,19 @@ export function satzFeedback(
   const ziel = ex.weighted && ex.unit === "Wdh" && next === index + 1 && !opts.wechsel &&
     !sets.slice(next).some(isFilled) && Number.isFinite(kg) && kg > 0 &&
     Number.isFinite(last) && last > 0 ? { index: next, kg } : undefined;
-  const leichter = limit || (zuWenig && (s.rir == null || s.rir <= 1));
+  const abfall = ziel && !opts.schonen && opts.vergleich
+    ? persoenlicherAbfall(ex, sets, index, opts.vergleich)
+    : undefined;
+  const leichter = !!abfall || limit || (zuWenig && (s.rir == null || s.rir <= 1));
   const schwerer = !opts.schonen && oben && s.rir != null && s.rir >= 3;
   const kandidat = leichter ? stufeRunter(last, stufe) : schwerer ? stufeHoch(last, stufe) : last;
   const schritt = ziel && liveCoachGewicht(last, kandidat, stufe);
   // Bei großen Hantelsprüngen erst die Ausführung festigen. Bereits
   // eingestellte leichtere Folgesätze bei Erschöpfung respektieren.
-  if (ziel && schritt && leichter && schritt < ziel.kg) {
-    return { ziel, vorschlag: schritt,
+  const reduzieren = ziel && schritt && leichter && schritt < last && schritt < ziel.kg ? schritt : undefined;
+  if (abfall) return { ziel, text: abfall, vorschlag: reduzieren, pausePlus: 30 };
+  if (reduzieren) {
+    return { ziel, vorschlag: reduzieren,
       text: limit ? "Keine Reserve mehr. Versuche eine Stufe weniger." : "Unter dem Ziel. Probiere eine Stufe weniger." };
   }
   if (ziel && schritt && schwerer && schritt <= last * 1.1 && ziel.kg >= last && schritt !== ziel.kg) {

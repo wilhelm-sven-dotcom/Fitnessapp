@@ -3,12 +3,15 @@ import type { PhaseState } from "@/lib/periodization";
 import {
   erkennePlateaus, vergleichsKey, vergleichstage, type Plateau, type Vergleichstag,
 } from "@/lib/plateau";
-import type { Exercise, LoggedSession } from "@/lib/types";
+import type { Exercise, LoggedSession, Muscle } from "@/lib/types";
+import { muskelbilanz, type MuskelBilanz } from "@/lib/muskelziel";
+import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 
 type Befund = "fortschritt" | "plateau" | "erholung" | "offen";
 
 export interface Monatsvergleich {
   key: string;
+  muskel: Muscle;
   name: string;
   ort?: string;
   befund: Befund;
@@ -29,6 +32,7 @@ export interface Monatsbericht {
   krafttage: number[];
   saetze: number;
   vergleiche: Monatsvergleich[];
+  muskeln: MuskelBilanz[];
 }
 
 const monatsname = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" });
@@ -69,11 +73,12 @@ function fortschrittsTipp(letzter: Vergleichstag, phase?: PhaseState) {
   return `Bestätige die ${fmtGewicht(letzter.gewicht)} kg noch einmal mit sauberer Technik. Lass ein bis zwei Wiederholungen in Reserve.`;
 }
 
-function bewerte(serie: Vergleichstag[], plateau?: Plateau, phase?: PhaseState): Monatsvergleich {
+function bewerte(serie: Vergleichstag[], muskel: Muscle, plateau?: Plateau, phase?: PhaseState): Monatsvergleich {
   const erster = serie[0];
   const letzter = serie[serie.length - 1];
   const davor = serie[serie.length - 2];
   const basis = {
+    muskel,
     key: vergleichsKey(letzter),
     name: letzter.name,
     ort: letzter.ort,
@@ -162,10 +167,12 @@ export function monatscheck(
     const key = vergleichsKey(tag);
     const serie = serien.get(key);
     const vor = serie?.[serie.length - 1];
-    if (serie && vor && vor.notiz === tag.notiz && vor.saetze === tag.saetze) serie.push(tag);
+    if (serie && vor && vor.notiz === tag.notiz && vor.saetze === tag.saetze && vor.modell === tag.modell) serie.push(tag);
     else serien.set(key, [tag]);
   }
-  const vergleiche = [...serien].map(([key, serie]) => bewerte(serie, plateaus.get(key), opts.phase));
+  const byId = new Map(allLib.map(e => [e.id, e]));
+  const vergleiche = [...serien].map(([key, serie]) =>
+    bewerte(serie, muscleOf(byId.get(serie[0].exId)!).primary, plateaus.get(key), opts.phase));
   vergleiche.sort((a, b) => b.tage - a.tage || a.name.localeCompare(b.name, "de"));
   return {
     monat: monatsname.format(start),
@@ -174,6 +181,7 @@ export function monatscheck(
     krafttage: [...tage].sort((a, b) => a - b),
     saetze,
     vergleiche,
+    muskeln: muskelbilanz(log, byId, start, stichtag, laufend, vergleiche, opts.phase),
   };
 }
 
@@ -194,5 +202,7 @@ export function monatscheckKurz(
   }
   if (kurz.length === 1) kurz.push("Noch kein belastbarer Übungstrend.");
   else kurz.push("Je Übung am selben Ort, Ø Wiederholungen pro Satz.");
+  for (const wert of m.muskeln.filter(b => b.proWoche != null && b.saetze > 0).slice(0, 4))
+    kurz.push(`${MUSCLE_LABEL[wert.muskel]} · Ø ${fmtGewicht(wert.proWoche!)} Sätze pro Woche · ${wert.status}`);
   return kurz.join("\n");
 }

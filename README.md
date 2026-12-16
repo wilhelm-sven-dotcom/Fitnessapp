@@ -94,10 +94,37 @@ ergänzen. Antworten auf überholte Eingaben oder Pläne werden verworfen.
   Die Dauer ist eine Planungshilfe. Zusätzliche Sätze verlängern die Einheit
   ohne Zeitwarnung. Das gilt für Kraft- und Halteübungen bis sechs
   Arbeitssätze je Übung, ausgenommen Krafttests.
-- **Diktat** öffnet bei Wiederholungssätzen ein Feld für die Diktierfunktion
-  der Tastatur. Sprich etwa „Zehn Wiederholungen mit 60 Kilo“. Erst nach
-  Bestätigung werden die erkannten Zahlen übernommen. Die App fordert
-  keinen Mikrofonzugriff an. Die Diktierfunktion gehört zum Betriebssystem.
+- **Rücken-Stabi** ist ein freiwilliger Abschluss auf der Matte. Wähle bei
+  „Zum Abschluss“ die aktuelle Rückenampel. Bei „Gut“ und schmerzfreier
+  Bewegung kannst du je eine Runde Dead Bug und Bird Dog anschließen.
+  Die App berücksichtigt Schonung, bereits beanspruchten Rumpf und
+  deaktivierte Übungen. Überspringen und „Stopp bei Beschwerden“ sind
+  jederzeit möglich. Der Verlauf zeigt die Wiederholungen pro Seite
+  getrennt von Kraftsätzen und Rekorden.
+- **Gerät einstellen** speichert Sitz, Lehne, Griff, Bewegungsradius
+  und Notiz pro Studio, Life-Fitness-Modell und Übung.
+- **Persönlicher Satzvergleich** prüft bei wenig verbleibender Kraft, ob
+  die Wiederholungen bei gleichem Gewicht stärker als üblich sinken.
+  Dafür braucht ATLAS mindestens drei vergleichbare Tage. Wenn es passt,
+  lassen sich Gewicht und 30 Sekunden zusätzliche Pause getrennt wählen.
+  Nach Extras kann ATLAS bei der gleichen Muskelgruppe eine Kürzung um
+  einen Satz anbieten. Beim Abschluss siehst du die voraussichtliche Erholung.
+- **Eingaben prüfen** fragt bei auffälligen Gewichten und Wiederholungen
+  vor der Übernahme nach. Der gebogene Pfeil in der Pause nimmt den
+  letzten Satz zurück. Fünf Sekunden lang kannst du ihn wiederherstellen.
+  Auch bei Korrekturen, Übernahmen des vorgeschlagenen Gewichts und
+  Ergänzungen bietet die App „Rückgängig“ für den letzten Schritt an.
+  Eine weitere Änderung beendet diese Möglichkeit.
+- **Satz diktieren** öffnet ein Feld für die Tastatureingabe oder das
+  Diktat des Betriebssystems. In unterstützten Browsern kannst du mit
+  „Jetzt sprechen“ einmalig die deutsche Spracherkennung starten. Dafür
+  kann dein Browser nach Mikrofonzugriff fragen und eine Aufnahme an
+  seinen Sprachdienst senden. Sprich etwa „Zehn Wiederholungen mit
+  60 Kilo“. Erst nach deiner Bestätigung werden die Zahlen übernommen.
+- **Aufbauziele** unter Fortschritt → Muskeln priorisieren bis zu zwei
+  Muskelgruppen. Direkte Sätze zählen voll, indirekte zur Hälfte. Der
+  Monatscheck vergleicht Umfang und Leistung je Muskelgruppe mit dem
+  vorherigen Zeitraum. Daraus lässt sich kein Muskelwachstum messen.
 - **Satzpausen** werden vom Satzeintrag bis „Pause beenden“ gemessen
   und beim Folgesatz derselben Übung festgehalten. Bei mindestens sechs
   vergleichbaren Trainingstagen mit unterschiedlicher Pausenlänge kann
@@ -162,8 +189,12 @@ Fotos werden erst beim Eintragen gespeichert und bei Anmeldung synchronisiert.
   Ihre Anzeige folgt der Wiedergabe. Ein Wechsel der Lautstärke startet
   eine laufende Probe neu. Das Betriebssystem kann dabei Musik pausieren.
   Bei ausbleibendem Ton die Medienlautstärke und den Bluetooth-Ausgang prüfen.
-  Die Trainingstöne verwenden weiterhin Web Audio. Dafür am iPhone den
-  Stummmodus ausschalten. Drei ansteigende
+  Standardmäßig verwenden die Trainingstöne Web Audio. Dafür am iPhone
+  den Stummmodus ausschalten. Optional lässt sich „Endton über Medienplayer“
+  aktivieren. Der Endton kann Spotify unterbrechen. Unterstützte Geräte
+  bieten zusätzlich „Vibration im Training“ an. Safari auf dem iPhone
+  unterstützt die Web-Vibration nicht. Ein gelber Rahmen markiert
+  den Ablauf des Countdowns. Drei ansteigende
   Doppeltöne kündigen das Ende von Pause, Haltezeit und Ausdauer an.
   Drei fallende Töne markieren das Ziel. Einträge bestätigst du selbst.
   Optional lässt sich unter **Dienste → Spotify** die Musik für den
@@ -260,8 +291,10 @@ Nachweis: `npm run pruefe:offline` und `npm run pruefe:daten`.
   nimmt der Server ATLAS-Anfragen nur mit diesem Code an.
 - Jede Antwort trägt Sicherheits-Header (`next.config.mjs`): kein Erraten des
   Dateityps, keine Einbettung in fremde Seiten, fremde Adressen erfahren nur
-  die Herkunft, und Mikrofon, Standort, Zahlung und USB sind abgeschaltet
-  (die Kamera nicht: Fortschrittsfotos nutzen sie). HTTPS erzwingt Vercel. Eine vollständige
+  die Herkunft. Standort, Zahlung und USB sind abgeschaltet. Nur die
+  Dokumente für Heute und Training erlauben dem eigenen Ursprung eine
+  Mikrofonanfrage. Das Diktat startet nur nach ausdrücklichem Tippen im
+  Training. Fortschrittsfotos nutzen die Kamera. HTTPS erzwingt Vercel. Eine vollständige
   Content-Security-Policy gibt es bewusst nicht: sie verlangte eine Kennung je
   Antwort, dann wäre keine Seite mehr statisch und ließe sich nicht für das
   Training ohne Netz vorladen.
@@ -297,6 +330,13 @@ npm test         # Unit-Tests der Trainingslogik (tests/, node:test über tsx)
 npm run smoke    # End-to-End-Smoke gegen den Build (ohne API-Key = Fallback-Pfade)
 npm run pruefe:training   # misst im Fokus-Modus, was Strings nicht hergeben
 npm run pruefe:trainer    # Wochenziel, Erholung, Plateau, Supersatz und Monatscheck
+npm run pruefe:rueckenstabi  # Rückenampel, Animation, Stopp und separater Verlauf
+npm run pruefe:folgeplan     # Zusätzliche Sätze, Kürzung und Rücknahme
+npm run pruefe:satzvergleich # Persönlicher Vergleich, Gewicht und Pause
+npm run pruefe:geraetewerte  # Modell und Geräteeinstellungen
+npm run pruefe:eingabeschutz # Ausreißer bei Diktat, Satzeintrag und Korrektur
+npm run pruefe:muskelziel    # Prioritäten und Monatsvergleich
+npm run pruefe:starttempo    # Anzahl der Anfragen und Zeit bis zum Check-in
 npm run pruefe:geraete    # Modellfotos, Bewegung, Zeitgerät, Diktat und Web Audio
 npm run pruefe:tagesform  # Check-in, Health-Datei und Vorschau
 npm run pruefe:besetzt    # Reihenfolge, Wiederaufnahme und Rückkehr

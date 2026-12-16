@@ -57,6 +57,7 @@ import {
 import { lastPerfOf, lastPerfRelatedOf } from "@/lib/last-perf";
 import { estimateSessionMin, sessionMinutes } from "@/lib/session-time";
 import { setCueVolume as setBeepCueVolume } from "@/lib/beep";
+import { setTrainingVibration } from "@/lib/haptics";
 import { weeklyMuscleVolume, type MuscleVolume } from "@/lib/volume";
 import { trainingLevel } from "@/lib/achievements";
 import { mergeCloudLocal } from "@/lib/merge";
@@ -79,6 +80,7 @@ import {
 } from "@/lib/sanitize";
 import { weeklySetStats } from "@/lib/set-plan";
 import { sessionVolume } from "@/lib/stats";
+import { stabiEintraege } from "@/lib/ruecken-stabi";
 import {
   aktualisiereAuswertungen,
   korrigiereVerlauf,
@@ -317,6 +319,7 @@ interface TrainingContextValue {
   setNurLifeFitness: (id: string, an: boolean) => void;
   /** Eigenes Foto eines Geräts setzen (photo-store-Id) oder entfernen (null). */
   setGeraetFoto: (geraet: string, photoId: string | null) => void;
+  setGeraetewerte: (schluessel: string, werte: NonNullable<AppSettings["geraetewerte"]>[string] | null) => void;
   addCustom: (data: CustomExerciseInput) => void;
   updateCustom: (id: string, data: CustomExerciseInput) => void;
   removeCustom: (id: string) => void;
@@ -359,6 +362,7 @@ interface TrainingContextValue {
   setBudget: (min: number) => void;
   setVoiceCues: (on: boolean) => void;
   setCueVolume: (v: number) => void;
+  setCountdownOption: (feld: "medienSchluss" | "countdownVibration", an: boolean) => void;
   setKraftziele: (ziele: NonNullable<AppSettings["kraftziele"]>) => void;
   setTheme: (t: ThemePref) => void;
   setZoetrope: (on: boolean) => void;
@@ -1234,6 +1238,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     setBeepCueVolume(settings.cueVolume ?? 1);
   }, [settings.cueVolume]);
 
+  useEffect(() => {
+    setTrainingVibration(settings.countdownVibration !== false);
+  }, [settings.countdownVibration]);
+
   cardioRef.current = cardio;
   hiddenCardioRef.current = hiddenCardio;
 
@@ -1684,6 +1692,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
           - Math.round(supersatzErsparnisSek(s, allLib) / 60)),
       };
       if (state.backTraffic) newSession.backTraffic = state.backTraffic;
+      const stabi = stabiEintraege(state.rueckenStabi);
+      if (stabi.length) newSession.rueckenStabi = stabi;
       const durationMin = liegengeblieben ? null : sessionMinutes(state.startedAt, jetzt);
       if (durationMin != null) newSession.durationMin = durationMin;
       const noteText = (state.note ?? "").trim();
@@ -2042,6 +2052,12 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setNurGeraete,
       setNurLifeFitness,
       setGeraetFoto,
+      setGeraetewerte: (schluessel, werte) => void updateSettings(s => {
+        const geraetewerte = { ...s.geraetewerte };
+        if (werte) geraetewerte[schluessel] = werte;
+        else delete geraetewerte[schluessel];
+        return { geraetewerte };
+      }),
       addCustom,
       updateCustom,
       removeCustom,
@@ -2070,6 +2086,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setBudget,
       setVoiceCues,
       setCueVolume,
+      setCountdownOption: (feld, an) => void updateSettings({ [feld]: an }),
       setKraftziele: (kraftziele) => void updateSettings({ kraftziele }),
       setTheme,
       setZoetrope,

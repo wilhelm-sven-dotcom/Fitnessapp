@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Gauge, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { OffeneEinheit } from "@/components/home/OffeneEinheit";
 import { OrtFrage } from "@/components/home/OrtFrage";
 import { SessionCard } from "@/components/home/SessionCard";
@@ -59,6 +59,7 @@ const StreakCalendar = dynamic(() => import("@/components/progress/StreakCalenda
 
 export default function HomePage() {
   const router = useRouter();
+  const [startet, zumTraining] = useTransition();
   const reduce = useReducedMotion();
   const {
     todaySession,
@@ -171,7 +172,7 @@ export default function HomePage() {
   /** Die EINE laufende KI-Anfrage; jede neue bricht sie ab. */
   const atlasAbort = useRef<AbortController | null>(null);
   const runningRef = useRef(false);
-  runningRef.current = !!running;
+  runningRef.current = !!running || startet;
 
   const sessionLocked = !!running || !!todaySession?.completedAt;
 
@@ -180,10 +181,12 @@ export default function HomePage() {
   // stempelt sie auf die Einheit — weicht sie später ab, passt die Einheit
   // nicht mehr zum Ort.
   const mehrereOrte = !nurStudio && gyms.length >= 2;
-  const profil = effectiveProfile(settings, body);
-  const ortJetzt = activeGym
+  const profil = useMemo(() => effectiveProfile(settings, body), [settings, body]);
+  // Für die Signatur werden Geräte und ausgeblendete Übungen sortiert.
+  // Beim Öffnen der Vorschau oder Tippen auf Start bleibt der Ort gleich.
+  const ortJetzt = useMemo(() => activeGym
     ? { id: activeGym.id, name: activeGym.name, sig: ortSignatur(activeGym, disabledExercises) }
-    : undefined;
+    : undefined, [activeGym, disabledExercises]);
 
   /** Frisch komponieren: Fallback sofort, ATLAS ersetzt still, wenn möglich.
    *
@@ -419,12 +422,35 @@ export default function HomePage() {
     Math.max(0, estimateSessionMin(resolved) - Math.round(plan ? supersatzErsparnisSek(plan, allLib) / 60 : 0)),
     [resolved, plan, allLib]);
 
+  const startbereit = aktivGeprueft && !frageOffen && !liegt && !fremderPlan &&
+    !!todaySession && !!plan?.items.length && !todaySession.completedAt;
+  const vorladen = startbereit || !!running;
+  useEffect(() => {
+    if (!vorladen || navigator.onLine === false) return;
+    const netz = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (netz?.saveData) return;
+    // Nur die Route laden. Der Check-in und die laufende Einheit entstehen
+    // erst beim Tippen. Safari ohne Idle-Callback bekommt kurz Zeit zum Zeichnen.
+    const lade = () => {
+      if (!document.hidden && navigator.onLine !== false) router.prefetch("/workout");
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(lade, { timeout: 1000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(lade, 200);
+    return () => window.clearTimeout(id);
+  }, [router, vorladen]);
+
   const start = () => {
+    if (startet) return;
     primeAudio();
     // Ab jetzt keine späte KI-Antwort mehr übernehmen — der Runner friert
     // seine eigene Fassung ein.
     runningRef.current = true;
-    router.push("/workout");
+    window.clearTimeout(atlasTimer.current);
+    atlasAbort.current?.abort();
+    zumTraining(() => router.push("/workout"));
   };
 
   const waehleZeit = (min: number) => {
@@ -631,14 +657,16 @@ export default function HomePage() {
           begann und heute noch die Ortsfrage steht. */}
       {running && (frageOffen || !todaySession || !!todaySession.completedAt) && (
         <Pressable
-          onClick={() => router.push("/workout")}
+          onClick={start}
+          aria-busy={startet}
+          disabled={startet}
           className="mb-4 flex min-h-12 w-full items-center justify-between gap-3 rounded-card border-dick border-rand bg-surface-1 px-4 py-3 text-left"
         >
           <span className="min-w-0 truncate text-sm text-fg">
             Einheit läuft · {running.session.name}
           </span>
           <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-fg">
-            Fortsetzen <ChevronRight size={16} />
+            {startet ? "Öffnet …" : "Fortsetzen"} <ChevronRight size={16} />
           </span>
         </Pressable>
       )}
@@ -806,21 +834,17 @@ export default function HomePage() {
 
       {/* Zeit + Start über der Tab-Leiste — nie während der Ortsfrage (erst
           wählen, dann komponieren) und nicht für eine erledigte Einheit. */}
-      {!frageOffen &&
-        !liegt &&
-        !fremderPlan &&
-        todaySession &&
-        !!plan?.items.length &&
-        !todaySession.completedAt && (
-          <StartDock
-            slot={navSlot}
-            budgetMin={settings.timeBudgetMin}
-            onBudget={waehleZeit}
-            onPreview={() => vorschau.current?.()}
-            onStart={start}
-            locked={!!running}
-          />
-        )}
+      {startbereit && (
+        <StartDock
+          slot={navSlot}
+          budgetMin={settings.timeBudgetMin}
+          onBudget={waehleZeit}
+          onPreview={() => vorschau.current?.()}
+          onStart={start}
+          startet={startet}
+          locked={!!running}
+        />
+      )}
 
       {todaySession && editing && (
         <SessionEditSheet

@@ -54,7 +54,7 @@ export function TimedSet({
     };
   }, [start]);
 
-  useCountdownSignal(rest, "uebung", run && ziel > 0, !!settings.voiceCues);
+  const tonHinweis = useCountdownSignal(rest, "uebung", run && ziel > 0, !!settings.voiceCues);
 
   const toggle = () => {
     if (start != null) {
@@ -83,13 +83,14 @@ export function TimedSet({
           ? "Gehalten"
           : "Vergangen";
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      {tonHinweis && <div className="w-full">{tonHinweis}</div>}
       <div
         role="timer"
         aria-label={status}
         className={cn(
           "min-w-0 flex-1 rounded-card py-2 text-center font-display text-2xl font-extrabold tabular-nums",
-          schluss ? "bg-sonne text-sonne-auf" : "bg-surface-2 text-fg",
+          schluss ? "bg-sonne text-3xl text-sonne-auf ring-2 ring-rand" : "bg-surface-2 text-fg",
         )}
       >
         <span className="block font-body text-3xs font-bold">{status}</span>
@@ -99,7 +100,7 @@ export function TimedSet({
         onClick={toggle}
         aria-label={run ? "Stoppuhr anhalten" : "Stoppuhr starten"}
         className={cn(
-          "flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-card px-3 text-sm font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
+          "flex min-h-[52px] shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-card px-2 text-sm min-[375px]:px-3 font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus",
           run ? "bg-accent text-on-accent" : "bg-surface-2 text-accent-ink",
         )}
       >
@@ -109,9 +110,9 @@ export function TimedSet({
       <Pressable
         onClick={reset}
         aria-label="Stoppuhr zurücksetzen"
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-surface-2 text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+        className="flex h-[52px] w-[52px] shrink-0 touch-manipulation items-center justify-center rounded-card bg-surface-2 text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
       >
-        <RotateCcw size={16} />
+        <RotateCcw size={20} />
       </Pressable>
     </div>
   );

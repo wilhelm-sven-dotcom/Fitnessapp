@@ -9,6 +9,10 @@
  *
  * HTTPS-Zwang (Strict-Transport-Security) setzt Vercel selbst.
  */
+const richtlinie = (mikrofon = "") => ({
+  key: "Permissions-Policy",
+  value: `microphone=(${mikrofon}), geolocation=(), payment=(), usb=(), browsing-topics=()`,
+});
 const SICHERHEIT = [
   // Der Browser rät den Dateityp nicht selbst: was als Text kommt, läuft nie
   // als Skript.
@@ -26,10 +30,7 @@ const SICHERHEIT = [
   // Kamera: Fortschrittsfotos öffnen sie über die Dateiauswahl
   // (`capture="environment"`). Chromium lässt das auch bei gesperrter Kamera
   // zu; wie Safari auf dem iPhone damit umgeht, ließ sich hier nicht prüfen.
-  {
-    key: "Permissions-Policy",
-    value: "microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
-  },
+  richtlinie(),
 ];
 
 /** @type {import('next').NextConfig} */
@@ -37,7 +38,13 @@ const nextConfig = {
   // Kein „X-Powered-By: Next.js“ — niemand muss wissen, womit die App gebaut ist.
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: SICHERHEIT }];
+    return [
+      { source: "/:path*", headers: SICHERHEIT },
+      // Beim Start von Heute bleibt dessen Dokument samt Richtlinie aktiv.
+      // Nur im Training gibt es eine ausdrücklich ausgelöste Sprachabfrage.
+      { source: "/", headers: [richtlinie("self")] },
+      { source: "/workout", headers: [richtlinie("self")] },
+    ];
   },
 };
 

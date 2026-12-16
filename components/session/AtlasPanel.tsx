@@ -99,7 +99,7 @@ export function AtlasPanel({
   if (satz) {
     return (
       <section data-testid="satzfeedback" aria-label="ATLAS zum letzten Satz"
-        className="flex items-center gap-2 rounded-kachel border-dick border-rand bg-sonne px-3 py-2 text-sonne-auf">
+        className="flex items-center gap-1.5 rounded-kachel border-dick border-rand bg-sonne px-2 py-2 text-sonne-auf min-[375px]:px-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-1.5 font-display text-xs font-extrabold tabular-nums">
             <span className="inline-flex items-center gap-1">
@@ -112,7 +112,7 @@ export function AtlasPanel({
         </div>
         {satz.aktion && (
           <Pressable type="button" onClick={satz.uebernehmen}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-pill border-dick border-rand bg-strong px-3 font-display text-sm font-extrabold tabular-nums text-on-strong">
+            className="inline-flex min-h-12 touch-manipulation shrink-0 items-center rounded-pill border-dick border-rand bg-strong px-3 font-display text-sm font-extrabold tabular-nums text-on-strong">
             {satz.aktion}
           </Pressable>
         )}

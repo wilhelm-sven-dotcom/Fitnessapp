@@ -1,11 +1,13 @@
 "use client";
 
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useId, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/Button";
 import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
+import { EingabeFrage } from "@/components/workout/EingabeFrage";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "@/components/workout/Scale";
+import { eingabeHinweis, type EingabeHinweis } from "@/lib/eingabeschutz";
 import { fmtGewicht, fmtSatz } from "@/lib/format";
 import type { SetEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -48,7 +50,7 @@ function Zahlenfeld({
         aria-label={`${schrittText} ${richtung === 1 ? "mehr" : "weniger"}`}
         disabled={neu <= 0}
         className={cn(
-          "flex h-12 w-12 shrink-0 touch-manipulation items-center justify-center rounded-full border-dick border-rand disabled:opacity-40",
+          "flex h-[52px] w-[52px] shrink-0 touch-manipulation items-center justify-center rounded-full border-dick border-rand disabled:opacity-40",
           richtung === 1 ? "bg-sonne text-sonne-auf" : "bg-surface-1 text-fg",
         )}
         onClick={() => aendern(kg ? fmtGewicht(neu) : String(neu))}
@@ -60,7 +62,7 @@ function Zahlenfeld({
 
   return (
     <div>
-      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2">
+      <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
         <label htmlFor={id} className="text-sm font-bold text-fg">{name}</label>
         {jeHantel && <span id={id + "-paar"} className="text-sm font-semibold text-accent-ink">je Hantel</span>}
       </div>
@@ -103,7 +105,9 @@ export function SatzKorrektur({
   const [menge, setMenge] = useState(() => String(satz.reps ?? ""));
   const [note, setNote] = useState(zeit ? satz.intensity : satz.rir);
   const [rueckfrage, setRueckfrage] = useState(false);
+  const [pruefung, setPruefung] = useState<{ hinweis: EingabeHinweis; neu: SetEntry } | null>(null);
   const feld = useRef<HTMLInputElement>(null);
+  const lastFeld = useRef<HTMLInputElement>(null);
   const kg = last.trim().replace(",", ".");
   const anzahl = menge.trim();
   const optional = !String(satz.weight ?? "").trim();
@@ -123,25 +127,30 @@ export function SatzKorrektur({
       if (note == null) delete neu[key];
       else neu[key] = note;
     }
-    onSave(neu);
+    const hinweis = eingabeHinweis(neu, { vorher: satz, zeit, hantel: hantelpaar, korrektur: true });
+    if (hinweis) setPruefung({ hinweis, neu });
+    else onSave(neu);
   }
 
   return (
     <Sheet open title={titel} onClose={onClose} footer={rueckfrage ? (
       <div className="flex gap-2">
-        <Button type="button" className="flex-1 px-2" variant="secondary" onClick={() => setRueckfrage(false)}>
+        <Button type="button" className="min-h-12 flex-1 touch-manipulation px-2" variant="secondary" onClick={() => setRueckfrage(false)}>
           Abbrechen
         </Button>
-        <Button type="button" className="flex-1 px-2" variant="danger" onClick={() => onSave(null)}>
+        <Button type="button" className="min-h-12 flex-1 touch-manipulation px-2" variant="danger" onClick={() => onSave(null)}>
           Entfernen
         </Button>
       </div>
     ) : (
-      <div className="space-y-1">
-        <Button type="button" full disabled={!!kgFehler || !!mengenFehler} onClick={speichern}>
+      <div className="flex gap-2">
+        <Button type="button" variant="ghost" className="min-h-12 shrink-0 touch-manipulation px-2 text-sm" onClick={onClose}>
+          Abbrechen
+        </Button>
+        <Button type="button" className="min-h-[52px] min-w-0 flex-1 touch-manipulation px-2 text-sm min-[375px]:text-base"
+          disabled={!!kgFehler || !!mengenFehler} onClick={speichern}>
           Korrektur speichern
         </Button>
-        <Button type="button" full variant="ghost" onClick={onClose}>Abbrechen</Button>
       </div>
     )}>
       {rueckfrage ? (
@@ -150,33 +159,53 @@ export function SatzKorrektur({
           <p className="text-sm text-muted">{fmtSatz(satz.weight, satz.reps, zeit)} · Alle anderen Sätze bleiben erhalten.</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {gewicht && (
             <Zahlenfeld name="Gewicht in kg" wert={last} aendern={setLast} jeHantel={hantelpaar}
-              schritt={stufe} fehler={kgFehler} weiter={() => feld.current?.focus()} />
+              schritt={stufe} fehler={kgFehler} feld={lastFeld} weiter={() => feld.current?.focus()} />
           )}
           <Zahlenfeld name={zeit ? "Sekunden" : "Wiederholungen"} wert={menge}
             aendern={setMenge} schritt={1} fehler={mengenFehler} feld={feld} />
           {!satz.warmup && (
             <div role="group" aria-label={bewertung}>
-              <p className="text-sm font-bold text-fg">{zeit ? "Intensität" : "Wiederholungen in Reserve (RIR)"}</p>
-              <p className="text-xs text-muted">
-                {zeit ? "1 heißt leicht, 5 heißt am Limit." : "Wie viele wären noch möglich gewesen?"}
-              </p>
-              <Scale label="" options={zeit ? INTENSITY_OPTIONS : RIR_OPTIONS} value={note} onPick={setNote} />
-              <Button type="button" full variant="ghost" className="text-sm text-accent-ink"
-                disabled={note == null} onClick={() => setNote(undefined)}>
-                Bewertung zurücksetzen
-              </Button>
+              <div className="flex items-center justify-between gap-1">
+                <div>
+                  <p className="text-sm font-bold text-fg">{zeit ? "Intensität" : "Wdh. in Reserve (RIR)"}</p>
+                  <p className="text-xs text-muted">
+                    {zeit ? "1 heißt leicht, 5 heißt am Limit." : "Wie viele wären noch möglich gewesen?"}
+                  </p>
+                </div>
+                <Button type="button" variant="ghost" aria-label="Bewertung zurücksetzen"
+                  className="min-h-12 w-12 shrink-0 touch-manipulation px-0 text-accent-ink"
+                  disabled={note == null} onClick={() => setNote(undefined)}>
+                  <RotateCcw size={20} aria-hidden />
+                </Button>
+              </div>
+              <Scale label="" className="[&_button]:h-12 [&_button]:touch-manipulation"
+                options={zeit ? INTENSITY_OPTIONS : RIR_OPTIONS} value={note} onPick={setNote} />
             </div>
           )}
-          <div className="border-t border-line pt-2">
-            <Button type="button" full variant="ghost" className="text-sm text-gefahr"
+          <div className="border-t border-line pt-1">
+            <Button type="button" full variant="ghost" className="min-h-12 touch-manipulation text-sm text-gefahr"
               onClick={() => setRueckfrage(true)}>
               <Trash2 size={16} aria-hidden /> Eintrag entfernen
             </Button>
           </div>
         </div>
+      )}
+      {pruefung && (
+        <EingabeFrage
+          hinweis={pruefung.hinweis}
+          onClose={() => {
+            setPruefung(null);
+            const eingabe = pruefung.hinweis.feld === "weight" ? lastFeld : feld;
+            requestAnimationFrame(() => eingabe.current?.focus());
+          }}
+          onConfirm={() => {
+            setPruefung(null);
+            onSave(pruefung.neu);
+          }}
+        />
       )}
     </Sheet>
   );

@@ -6,6 +6,10 @@ import {
 import { useId, useMemo, useState } from "react";
 import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
+import { useTraining } from "@/components/providers/TrainingProvider";
+import { effectiveProfile } from "@/lib/athlete";
+import { fmtGewicht } from "@/lib/format";
+import { MUSCLE_LABEL } from "@/lib/volume";
 import {
   monateMitTraining, monatscheck, type Monatsbericht, type Monatsvergleich,
 } from "@/lib/monatscheck";
@@ -64,6 +68,71 @@ function Auswertung({ v }: { v: Monatsvergleich }) {
   );
 }
 
+function Muskelbilanz({ bericht }: { bericht: Monatsbericht }) {
+  const { settings, geschont, backSafeActive } = useTraining();
+  const fokus = effectiveProfile(settings).fokusMuskeln ?? [];
+  const liste = bericht.muskeln.filter(b => b.saetze || b.vorher || fokus.includes(b.muskel))
+    .sort((a, b) => Number(fokus.includes(b.muskel)) - Number(fokus.includes(a.muskel))
+      || b.saetze - a.saetze);
+  if (!liste.length || !bericht.krafttage.length) return null;
+  const schwerpunkte = Math.max(2, fokus.length);
+  const zeilen = liste.map(b => {
+    const ruhe = bericht.laufend && (geschont.includes(b.muskel) || backSafeActive);
+    const v = b.leistung;
+    return (
+      <details className="group border-b border-line-card" key={b.muskel}>
+        <summary className="min-h-11 cursor-pointer list-none rounded-inner py-2 focus-visible:ring-2 focus-visible:ring-fokus">
+          <span className="flex items-center justify-between gap-1">
+            <span className="min-w-0">
+              <span className="block font-bold text-fg">{MUSCLE_LABEL[b.muskel]}</span>
+              <span className="block text-sm text-muted">{ruhe ? "Heute geschont" : b.status}</span>
+            </span>
+            <span className="ml-auto shrink-0 text-right text-sm tabular-nums">
+              <b className="block text-fg">{fmtGewicht(b.saetze)} {b.saetze === 1 ? "Satz" : "Sätze"}</b>
+              {b.proWoche != null && <span className="block text-muted">Ø {fmtGewicht(b.proWoche)}/Woche</span>}
+            </span>
+            <ChevronRight className="shrink-0 text-muted group-open:rotate-90" size={16} aria-hidden />
+          </span>
+        </summary>
+        <div className="mb-3 space-y-2 rounded-inner bg-surface-2 p-3 text-sm text-fg">
+          <p className="tabular-nums">{b.direkt} direkt · {b.indirekt} indirekt zur Hälfte</p>
+          {b.proWoche != null && (
+            <p className="tabular-nums">
+              {b.vorher != null
+                ? `Ø pro Woche von ${fmtGewicht(b.vorher)} im Vormonat auf ${fmtGewicht(b.proWoche)}.`
+                : "Kein Vergleich mit dem Vormonat möglich."}
+              {" "}Orientierung für diesen Monat · {b.ziel.min}–{b.ziel.max} Sätze pro Woche.
+            </p>
+          )}
+          {v && v.befund !== "offen" ? (
+            <p className="break-words font-semibold">
+              {v.name} · {v.tage} Tage<br />
+              {v.start} → {v.ende}
+            </p>
+          ) : <p className="text-muted">Noch kein eindeutiger Leistungstrend.</p>}
+          <p className="font-semibold leading-snug">{ruhe ? "Deine Schonung hat heute Vorrang." : b.rat}</p>
+        </div>
+      </details>
+    );
+  });
+  return (
+    <section aria-label="Muskelbilanz">
+      <h4 className="font-display text-lg font-extrabold text-fg">Training je Muskelgruppe</h4>
+      <p className="mt-1 text-sm leading-snug text-muted">
+        Tippe für den Vergleich auf einen Muskel. Der Check zeigt deine Trainingsleistung.
+        Ob Muskeln gewachsen sind, lässt sich daraus allein nicht ablesen.
+      </p>
+      {zeilen.slice(0, schwerpunkte)}
+      {liste.length > schwerpunkte && (
+        <details>
+          <summary className={aufklappen}>Weitere Muskelgruppen ({liste.length - schwerpunkte})</summary>
+          {zeilen.slice(schwerpunkte)}
+        </details>
+      )}
+    </section>
+  );
+}
+
 function Bilanz({ bericht }: { bericht: Monatsbericht }) {
   const { vergleiche, krafttage } = bericht;
   const offen = vergleiche.filter((v) => v.befund === "offen");
@@ -75,6 +144,7 @@ function Bilanz({ bericht }: { bericht: Monatsbericht }) {
         </p>
         <Trainingstage bericht={bericht} />
       </div>
+      <Muskelbilanz bericht={bericht} />
       {offen.length === vergleiche.length ? (
         <div className="rounded-inner bg-surface-2 p-3">
           <h4 className="font-bold text-fg">Noch kein klarer Trend</h4>
@@ -129,8 +199,13 @@ function Bilanz({ bericht }: { bericht: Monatsbericht }) {
           </p>
           <p>
             Für den Leistungsvergleich zählen pro Tag mindestens zwei vollständige Sätze mit
-            demselben Gewicht. Übung, Ort, Satzanzahl und Hilfsmittel müssen übereinstimmen.
+            demselben Gewicht. Übung, Ort, bekanntes Gerätemodell, Satzanzahl und Hilfsmittel müssen übereinstimmen.
             Sehr leichte Tage, niedrige Tagesform und Rückenbeschwerden bleiben dabei außen vor.
+          </p>
+          <p>
+            Ein Satz zählt für den Hauptmuskel ganz, für einen mitarbeitenden Muskel halb.
+            Nach sieben Tagen zeigen wir den Wochenschnitt. Für den laufenden Monat
+            vergleichen wir ihn mit dem gleichen Abschnitt des Vormonats, maximal bis zu dessen Ende.
           </p>
           <p>
             Fortschritt zeigt sich, wenn du an den letzten beiden Vergleichstagen mehr geschafft hast

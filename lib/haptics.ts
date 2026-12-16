@@ -1,9 +1,14 @@
-/**
- * Tiny haptic helpers (Vibration API, guarded). No-ops where unsupported
- * (e.g. iOS Safari ignores navigator.vibrate) — purely additive feedback.
- */
+// Die Web-API steuert die Dauer und Pausen, keine Intensität.
+// Ohne Unterstützung, etwa in iOS Safari, bleibt die Anzeige sichtbar.
+let aktiviert = true;
+
+export function setTrainingVibration(an: boolean): void {
+  if (aktiviert && !an) buzz(0); // auch ein laufendes Muster beenden
+  aktiviert = an;
+}
+
 function buzz(pattern: number | number[]): void {
-  if (typeof navigator !== "undefined" && navigator.vibrate) {
+  if (aktiviert && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
     try {
       navigator.vibrate(pattern);
     } catch {
@@ -17,12 +22,20 @@ export function tick(): void {
   buzz(10);
 }
 
-/** Light tap for primary actions (start, save, select). */
-export function tap(): void {
-  buzz(15);
+/** Ein bestätigter Satz ist durch zwei kurze Impulse von der Navigation zu unterscheiden. */
+export function tap(art?: "satz"): void {
+  buzz(art === "satz" ? [65, 55, 110] : 15);
 }
 
-/** Success pattern for milestones (PR, finished). */
+/** Drei länger werdende Impulse bei Rekord und Trainingsabschluss. */
 export function success(): void {
-  buzz([40, 40, 60]);
+  buzz([90, 75, 140, 75, 260]);
+}
+
+/** Kurze Impulse beim Runterzählen. Zwei längere Impulse am Ende sind
+ * auch ohne Blick auf die Uhr vom Beginn einer neuen Übung zu unterscheiden. */
+export function countdownVibration(signal: "tick" | "start" | "ende"): void {
+  if (signal === "tick") buzz(80);
+  else if (signal === "start") buzz(190);
+  else buzz([230, 110, 340]);
 }

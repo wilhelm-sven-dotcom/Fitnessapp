@@ -40,6 +40,7 @@ import {
 } from "@/lib/cardio-sport";
 import { fmtClock, fmtDate, fmtSatz, isoWeek } from "@/lib/format";
 import { sessionVolume } from "@/lib/stats";
+import { stabiText } from "@/lib/ruecken-stabi";
 import { plattenNummern } from "@/lib/platte";
 import { weekStartMon } from "@/lib/zeit";
 import { toast } from "@/lib/toast";
@@ -440,6 +441,12 @@ export function HistoryTab() {
                         </div>
                       );
                     })}
+                    {stabiText(s.rueckenStabi) && (
+                      <div className="rounded-inner bg-surface-0 p-3 text-sm text-fg">
+                        <p className="font-bold">Rücken-Stabi</p>
+                        <p>{stabiText(s.rueckenStabi)}</p>
+                      </div>
+                    )}
                     {s.debrief && s.debrief.length > 0 && (
                       <div className="rounded-inner bg-surface-0 px-3 py-2">
                         <p className="mb-1 flex items-center gap-1.5 text-3xs font-bold text-muted">

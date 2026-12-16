@@ -81,7 +81,7 @@ export function ToastItem({ t }: { t: ToastRecord }) {
             t.action?.onClick();
             setLeaving(true);
           }}
-          className="shrink-0 rounded-xs font-bold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+          className="-my-3 -mr-2 min-h-12 shrink-0 touch-manipulation rounded-xs px-2 font-bold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
         >
           {t.action.label}
         </button>

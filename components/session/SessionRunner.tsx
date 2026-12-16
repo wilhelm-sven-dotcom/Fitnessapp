@@ -6,6 +6,7 @@ import { useLeistenHoehe } from "@/components/layout/useLeistenHoehe";
 import { SatzKorrektur } from "@/components/workout/SatzKorrektur";
 import { ErgaenzungSheet } from "@/components/session/ErgaenzungSheet";
 import { folgeGewicht, satzFeedback } from "@/lib/atlas/satzfeedback";
+import { restVorschlag, ursprung } from "@/lib/atlas/weitertrainieren";
 import { kurzhantelAnzahl } from "@/lib/equipment";
 import { schontMuskeln } from "@/lib/erholung";
 import { AtlasPanel } from "@/components/session/AtlasPanel";
@@ -23,6 +24,7 @@ import { SpotifyNowPlaying } from "@/components/spotify/SpotifyNowPlaying";
 import { useSpotifyDuck } from "@/components/spotify/useSpotifyDuck";
 import { ExercisePicker } from "@/components/workout/ExercisePicker";
 import { GuideSheet } from "@/components/workout/GuideSheet";
+import type { Modell } from "@/lib/life-fitness";
 import { ReadinessGate } from "@/components/workout/ReadinessGate";
 import { SessionComplete, type SiegerTafel } from "@/components/workout/SessionComplete";
 import { WarmupPlayer } from "@/components/warmup/WarmupPlayer";
@@ -80,7 +82,7 @@ import {
 import { modellPlan } from "@/lib/lf-uebernahme";
 import { besetzt, station } from "@/lib/besetzt";
 import { ortSignatur } from "@/lib/orte";
-import { estimateRemainingMin } from "@/lib/session-time";
+import { estimateRemainingMin, restSecFor } from "@/lib/session-time";
 import { lernePause, ohnePausenmessung, pauseBestaetigt, starteSatzpause } from "@/lib/lernpausen";
 import { aktiverSupersatz, ordneSupersatz, supersatzErsparnisSek, supersatzVorschlag } from "@/lib/supersaetze";
 import { schoneMuskeln } from "@/lib/tagesplan";
@@ -209,16 +211,24 @@ export function SessionRunner() {
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [anleitung, setAnleitung] = useState<{ itemId: string; exId: string; modelle: Modell[] } | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
   const [besetztId, setBesetztId] = useState<string | null>(null);
   const [korrektur, setKorrektur] = useState<{ id: string; index: number } | null>(null);
   const [ergaenzen, setErgaenzen] = useState(false);
+  const [umfangOffen, setUmfangOffen] = useState(false);
   const [auswahl, setAuswahl] = useState<Exercise | null>(null);
   const [uhrAktiv, setUhrAktiv] = useState(false);
 
   // Refs für Handler, die frischen State brauchen, ohne pro Render neu zu binden.
   const activeRef = useRef<ActiveSessionState | null>(null);
+  const undoMeldung = useRef<number | null>(null);
+  const entferneUndo = () => {
+    if (undoMeldung.current !== null) toast.dismiss(undoMeldung.current);
+    undoMeldung.current = null;
+  };
+  useEffect(() => entferneUndo, []);
+  useEffect(() => { if (uhrAktiv) entferneUndo(); }, [uhrAktiv]);
   const committedRef = useRef<Set<string>>(new Set());
   const recordCelebratedRef = useRef<Set<string>>(new Set());
 
@@ -240,6 +250,7 @@ export function SessionRunner() {
 
   const commit = (st: ActiveSessionState | null) => {
     const alt = activeRef.current;
+    if (st !== alt) entferneUndo();
     if (st && alt && (st.phase !== alt.phase ||
       st.session.items[st.currentIndex]?.id !== alt.session.items[alt.currentIndex]?.id)) {
       st = ohnePausenmessung(st);
@@ -609,6 +620,10 @@ export function SessionRunner() {
       phase.returning || phase.due || st.session.variant === "reset" || !schontMuskeln(ex, geschont);
     return satzFeedback(ex, sets, index, stufeFuerUebung(ex, prescCtx), {
       schonen, pruefung: st.session.variant === "exam",
+      vergleich: !schonen && activeGym && (!st.session.variant || st.session.variant === "normal") &&
+        !st.session.supersatz?.includes(itemId) && (!st.session.ort ||
+          st.session.ort.sig === ortSignatur(activeGym, disabledExercises))
+        ? { log, ort: activeGym, hinweis: exerciseNotes[ex.id], jetzt: Date.now() } : undefined,
       wechsel: st.session.items[st.currentIndex]?.id !== itemId || partnerIndex(st, itemId, byId) != null,
       rekord: !!sets[index] && beatsRecord(ex, sets[index], recordMap.get(ex.id) ?? null),
     });
@@ -626,6 +641,7 @@ export function SessionRunner() {
     const set = st.entries[itemId]?.[setIdx];
     if (!item || !ex || !set || set.warmup || ex.pattern === "cardio") return;
     if (!isFilled(set) || !schontMuskeln(ex, geschont)) return;
+    if (feedbackFuer(st, itemId, setIdx)?.pausePlus) return;
     // Beim Wechsel gehört der nächste Satz zur anderen Übung. Die lokale
     // Rückmeldung bleibt beim gerade bewegten Gewicht der richtigen Station.
     if (partnerIndex(st, itemId, byId) != null || st.rest?.anpassung) return;
@@ -726,11 +742,13 @@ export function SessionRunner() {
   useEffect(() => {
     cancelCoachCall();
     setCoachCall(null);
-    // Beim Gerätewechsel muss der Übungsname samt Bild zu sehen sein,
-    // auch wenn vorher für eine Korrektur nach unten gescrollt wurde.
-    if (activeRef.current?.session.supersatz || activeRef.current?.zurueckgestellt?.length)
-      window.scrollTo(0, 0);
   }, [active?.currentIndex]);
+  // Nach folgenreichen Wechseln wieder mit dem aktuellen Satz beginnen.
+  // Eingaben, Korrekturen und die laufende Uhr verschieben die Ansicht nicht.
+  const pausenSatz = active?.rest && active.rest.itemId + "/" + active.rest.setIdx;
+  useEffect(() => {
+    if (active?.phase === "exercise" || active?.phase === "finish") window.scrollTo(0, 0);
+  }, [active?.phase, active?.currentIndex, pausenSatz]);
 
   const onReps = (itemId: string, i: number, oldVal: string, val: string) => {
     setFieldEffort(itemId, i, "reps", val);
@@ -754,7 +772,7 @@ export function SessionRunner() {
       success();
       if (settings.voiceCues) speak("Neuer Rekord. Den nimmt dir keiner.");
     } else {
-      tap();
+      tap("satz");
     }
     // Direkt vorm Pausenstart wecken — der Countdown tönt dann auch aus Timern.
     primeAudio();
@@ -836,6 +854,7 @@ export function SessionRunner() {
     commit({
       ...st,
       session: next,
+      vorZusatz: ursprung(st, next),
       currentIndex: movedTo >= 0 ? movedTo : Math.max(0, Math.min(next.items.length - 1, st.currentIndex)),
       rest: replaced.some((it) => it.id === st.rest?.itemId) ? undefined : pause,
       supersatzBereit: getrennt ? undefined : st.supersatzBereit,
@@ -1079,6 +1098,7 @@ export function SessionRunner() {
         state={st}
         allLib={allLib}
         saving={saving}
+        onDraft={aenderung => patch(s => ({ ...s, ...aenderung }))}
         onBack={() => patch((s) => ({ ...s, phase: "exercise" }))}
         onSave={(b, n) => void doSave(b, n)}
       />
@@ -1097,6 +1117,28 @@ export function SessionRunner() {
   const p = prescForItem(ex, prescCtx, curLp);
   const isExam = st.session.variant === "exam";
 
+  // Nur die allerletzte Änderung zurücknehmen. Eine weitere Eingabe, der
+  // Gerätewechsel oder der Abschluss entwerten die Aktion automatisch.
+  const ruecknahmeAnbieten = (text: string, vorher: ActiveSessionState, nachholen?: () => void,
+      label = "Rückgängig") => {
+    const nachher = activeRef.current;
+    if (!nachher || vorher === nachher) return;
+    entferneUndo();
+    undoMeldung.current = toast(text, {
+      duration: 5000,
+      action: { label, onClick: () => {
+        if (activeRef.current !== nachher || uhrOffen()) return;
+        cancelCoachCall();
+        setCoachCall(null);
+        commit(vorher);
+        nachholen?.();
+        if (vorher.session !== nachher.session) setTodaySession(vorher.session);
+        if (vorher.rest) scheduleCoachCall(vorher.rest.itemId, vorher.rest.setIdx);
+        tap();
+      } },
+    });
+  };
+
   // Ein selbst gewählter Satz ändert nur diese Einheit. Die Startdauer ist
   // ein Richtwert für die Planung. Die Restschätzung folgt den offenen Sätzen.
   const zusatzsatz = !uhrAktiv && kannSatzErgaenzen(st, item.id, ex) ? () => {
@@ -1108,7 +1150,7 @@ export function SessionRunner() {
     if (!applyEdit(setItemSets(vorher, item.id, anzahl))) return;
     committedRef.current.delete(`${item.id}:${index}`);
     tap();
-    toast(`Satz ${anzahl} hinzugefügt.`);
+    ruecknahmeAnbieten(`Satz ${anzahl} hinzugefügt.`, aktuell);
   } : undefined;
 
   // Die Wahl gilt nur für diese Einheit. Eine bereits gestartete Kombination
@@ -1179,6 +1221,7 @@ export function SessionRunner() {
     cancelCoachCall();
     setCoachCall(null);
     commit(neu);
+    ruecknahmeAnbieten("Gewicht angepasst.", st);
     tap();
   };
   const weniger = ziel && stufeRunter(ziel.kg, aktuelleStufe);
@@ -1240,8 +1283,10 @@ export function SessionRunner() {
     setCoachCall(null);
     if (r) scheduleCoachCall(r.itemId, r.setIdx);
     tap();
-    if (!neu) toast("Eintrag entfernt. Der Satz ist wieder offen.");
-    else if (!r) toast("Satz korrigiert.");
+    ruecknahmeAnbieten(neu ? "Satz korrigiert." : "Eintrag entfernt. Der Satz ist wieder offen.", aktuell, () => {
+      committedRef.current.add(`${id}:${index}`);
+      if (rekord && beatsRecord(korrekturEx, original, rekord)) recordCelebratedRef.current.add(id);
+    });
   };
 
   const pool = ergaenzen || auswahl
@@ -1256,10 +1301,35 @@ export function SessionRunner() {
     if (!applyEdit(setItemSets(erweitert, neu.id, anzahl))) return;
     setAuswahl(null);
     tap();
-    toast(`${auswahl.name} hinzugefügt.`);
+    ruecknahmeAnbieten(`${auswahl.name} hinzugefügt.`, st);
   };
 
   const restMark = "var(--accent)";
+  const umfang = restVorschlag(st, byId);
+  const umfangWahl = (reduzieren: boolean) => {
+    setUmfangOffen(false);
+    if (!umfang || activeRef.current !== st || uhrOffen()) return;
+    if (reduzieren && !applyEdit(setItemSets(st.session, umfang.ziel.id, umfang.ziel.sets - 1))) return;
+    patch(s => ({ ...s, belastungGeprueft: [...(s.belastungGeprueft ?? []), umfang.key] }));
+    if (reduzieren) ruecknahmeAnbieten("Einen Satz weniger eingeplant.", st);
+    tap();
+  };
+  const rueckgaengig = () => {
+    if (!rest || !restSet || activeRef.current !== st || uhrOffen()) return;
+    const { itemId: id, setIdx: idx } = rest;
+    const offen = korrigiereSatz(st, id, idx, null);
+    if (offen === st) return;
+    // Gewicht als editierbaren Entwurf stehen lassen, keine Wiederholung mitzählen.
+    offen.entries[id][idx] = { weight: restSet.weight, reps: "" };
+    committedRef.current.delete(`${id}:${idx}`);
+    recordCelebratedRef.current.delete(id);
+    cancelCoachCall();
+    setCoachCall(null);
+    commit(offen);
+    ruecknahmeAnbieten("Satz zurückgenommen.", st, () => {
+      committedRef.current.add(`${id}:${idx}`);
+    }, "Wiederherstellen");
+  };
   const verschiebung = besetztId ? besetzt(st, besetztId, byId, equip, geschont) : null;
   const vorziehen = () => {
     // Ein inzwischen eingetragener Satz (z.B. nach Blur) hat Vorrang.
@@ -1285,10 +1355,10 @@ export function SessionRunner() {
           in px-5), z-20 unter dem Dock (30) und Sheets (50). */}
       <div
         className={cn(
-          "sticky top-0 z-20 -mx-5 bg-surface-0 px-5 pb-2",
+          "sticky top-0 z-20 -mx-5 bg-surface-0 px-5 pb-1",
           condensed && "border-b border-line",
         )}
-        style={{ paddingTop: "calc(env(safe-area-inset-top) + 0.5rem)" }}
+        style={{ paddingTop: "calc(env(safe-area-inset-top) + 0.25rem)" }}
       >
         <ProgressHeader
           gruppen={headerGruppen}
@@ -1301,6 +1371,12 @@ export function SessionRunner() {
       </div>
 
       <SpotifyNowPlaying />
+      {umfang && !uhrAktiv && (
+        <Button type="button" variant="secondary" full aria-haspopup="dialog"
+          className="text-sm" onClick={() => setUmfangOffen(true)}>
+          ATLAS · {umfang.muskel} anpassen?
+        </Button>
+      )}
 
       {vorbereiten && paar ? (
         <SupersatzStart
@@ -1344,7 +1420,7 @@ export function SessionRunner() {
         aidNote={exerciseNotes[ex.id]}
         weightStep={aktuelleStufe}
         zoetropOn={settings.zoetrope !== false}
-        onOpenGuide={() => setGuideOpen(true)}
+        onOpenGuide={modelle => setAnleitung({ itemId: item.id, exId: ex.id, modelle })}
         onUhrAktiv={setUhrAktiv}
         uhrAktiv={uhrAktiv}
         onBesetzt={!isExam && !rest && openLeft > 1 && !uhrAktiv ? () => setBesetztId(item.id) : undefined}
@@ -1419,6 +1495,10 @@ export function SessionRunner() {
             total={rest.total}
             anpassung={rest.anpassung}
             atlas={rat ? atlas : null}
+            onUndo={rueckgaengig}
+            onMehrPause={rat?.pausePlus && restEx && !rest.anpassung && !rest.manuell &&
+              rest.total === restSecFor(restEx)
+              ? () => { if (activeRef.current === st) setRest(shiftRest(rest, 30)); } : undefined}
             onKorrektur={() => setKorrektur({ id: rest.itemId, index: rest.setIdx })}
             gewicht={ziel ? {
               weniger: weniger && weniger < ziel.kg ? () => uebernehmen(weniger) : undefined,
@@ -1448,6 +1528,23 @@ export function SessionRunner() {
         )}
       </div>
 
+      {umfang && umfangOffen && (
+        <Sheet open title="Restliches Training" onClose={() => setUmfangOffen(false)}>
+          <div className="space-y-3">
+            <p className="font-display text-lg font-extrabold text-accent-ink">ATLAS · {umfang.muskel}</p>
+            <p className="text-base text-fg">
+              Mit deiner Ergänzung sind {umfang.n} direkte Sätze geplant, {umfang.fertig} davon erledigt.
+              {umfang.hart ? " Du warst bereits am Limit." : ""}
+            </p>
+            <p className="text-sm text-muted">
+              Wenn du Kräfte sparen möchtest, kannst du bei „{umfang.name}“ von {umfang.ziel.sets} auf {umfang.ziel.sets - 1} reduzieren.
+              Deine Ergänzung bleibt im Plan.
+            </p>
+            <Button full onClick={() => umfangWahl(false)}>So lassen</Button>
+            <Button full variant="secondary" onClick={() => umfangWahl(true)}>Einen Satz weniger</Button>
+          </div>
+        </Sheet>
+      )}
       {korrektur && korrekturEx && original && (
         <SatzKorrektur
           satz={original}
@@ -1513,7 +1610,12 @@ export function SessionRunner() {
         onPick={quickSwap}
       />
 
-      <GuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} ex={ex} />
+      <GuideSheet
+        open={anleitung?.itemId === item.id && anleitung.exId === ex.id}
+        onClose={() => setAnleitung(null)}
+        ex={ex}
+        modelle={anleitung?.modelle}
+      />
 
       <Sheet open={exitOpen} onClose={() => setExitOpen(false)} title="Training beenden?">
         {doneCount > 0 ? (

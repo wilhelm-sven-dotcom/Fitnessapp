@@ -1,7 +1,7 @@
 "use client";
 
 import { BookOpen, ChevronRight, Pencil, RefreshCw } from "lucide-react";
-import { useImperativeHandle, useMemo, useState, type Ref } from "react";
+import { lazy, Suspense, useImperativeHandle, useMemo, useState, type Ref } from "react";
 import { BewegungsMini } from "@/components/bewegung/BewegungsMini";
 import { GeraetBild } from "@/components/geraete/GeraetBild";
 import { PhasenFigur } from "@/components/phasen/PhasenFigur";
@@ -9,7 +9,7 @@ import { Kicker } from "@/components/ui/Kicker";
 import { Pressable } from "@/components/ui/pressable";
 import { WishBar } from "@/components/home/WishBar";
 import { useTraining } from "@/components/providers/TrainingProvider";
-import { GuideSheet } from "@/components/workout/GuideSheet";
+import { Sheet } from "@/components/ui/sheet";
 import {
   itemExercise,
   prefillFor,
@@ -30,6 +30,10 @@ import { muscleOf, MUSCLE_LABEL } from "@/lib/volume";
 import type { DailySession } from "@/lib/session-model";
 import { ATLAS_MIN_UEBUNGEN, uebungsLage, type AtlasFehler } from "@/lib/today-session";
 import type { Exercise } from "@/lib/types";
+
+// Das ausführliche Übungsblatt mit Video, Muskelkarte und Verlauf kommt
+// erst beim Öffnen dazu. Der Service Worker hält den Code auch offline vor.
+const GuideSheet = lazy(() => import("@/components/workout/GuideSheet").then(m => ({ default: m.GuideSheet })));
 
 /** Warum nur der Basisplan steht — vorher hieß JEDER Ausgang „nicht
  *  erreichbar“, auch das Minuten-Limit, gegen das Weiterklicken nicht hilft. */
@@ -110,13 +114,11 @@ export function SessionCard({
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
 
   const zeilen = useMemo(() => {
-    const uebernommen = activeGym?.nurLifeFitness
-      ? studioVerlauf(log, activeGym).uebernommen.slice().reverse()
-      : [];
     const opts = {
       allLib,
       lastPerf,
       daysAgo,
+      pause: pauseStufe(daysAgo),
       weightStep,
       hantelStep,
       variant: session.variant,
@@ -128,49 +130,32 @@ export function SessionCard({
       if (!basis) return [];
       const ex = itemExercise(basis, it);
       const lp = lastPerf(ex.id);
-      const sets =
-        entries?.[it.id] ?? prefillFor(it, basis, { ...opts, lastPerf: () => lp }, false);
-      const arbeit = sets.filter((s) => !s.warmup);
+      // Für normale Pläne genügt ein einziger Vorschlag für Liste und
+      // Vergleich. Nur die Prüfungsrampe braucht einzelne Vorbelegungen.
+      const vorschlag = !entries?.[it.id] && ex.pattern !== "cardio" && session.variant !== "exam"
+        ? prescForItem(ex, opts, lp) : undefined;
+      const sets = entries?.[it.id] ?? (session.variant === "exam"
+        ? prefillFor(it, basis, { ...opts, lastPerf: () => lp }, false) : undefined);
+      const arbeit = sets?.filter((s) => !s.warmup);
       const weight = ex.weighted
-        ? Number((arbeit.find((s) => !s.reps) ?? arbeit[0])?.weight) || null
+        ? Number(arbeit ? (arbeit.find((s) => !s.reps) ?? arbeit[0])?.weight : vorschlag?.w) || null
         : null;
-      const lastTop = Math.max(
-        0,
-        ...(lp?.sets ?? [])
-          .filter((s) => !s.warmup && Number(s.reps) > 0)
-          .map((s) => Number(s.weight) || 0),
-      );
+      const vorher = lp?.sets.filter((s) => !s.warmup && Number(s.reps) > 0) ?? [];
+      const lastTop = Math.max(0, ...vorher.map(s => Number(s.weight) || 0));
       const plus = weight != null && lastTop > 0 && weight > lastTop ? weight - lastTop : null;
       const ziel =
         ex.pattern === "cardio"
           ? `${it.repLow}${it.repHigh > it.repLow ? `–${it.repHigh}` : ""} Min`
           : session.variant === "exam" && ex.weighted && lastTop > 0
             ? "5 · 4 · 3 Wdh"
-            : zielVon(arbeit.length || it.sets, it.repLow, it.repHigh, ex.unit === "Sek");
-      let vergleich;
-      if (lp && !entries && (session.variant ?? "normal") === "normal" && ex.pattern !== "cardio") {
-        const vorschlag = prescForItem(ex, { ...opts, pause: pauseStufe(daysAgo) }, lp);
-        const zeit = ex.unit === "Sek";
-        const vorher = lp.sets.filter((s) => !s.warmup && Number(s.reps) > 0);
-        if (vorher.length && vorschlag.r) {
-          const arbeitssaetze = vorher.map((s) => fmtSatz(s.weight, s.reps, zeit));
-          vergleich = {
-            zuletzt: new Set(arbeitssaetze).size === 1 && arbeitssaetze.length > 1
-              ? `${arbeitssaetze.length} Sätze mit je ${arbeitssaetze[0]}`
-              : arbeitssaetze.join(" · "),
-            heute: fmtSatz(vorschlag.w, vorschlag.r, zeit),
-          };
-        }
-      }
-      const alt = !lp && !entries ? uebernommen.find(e => e.ziel?.id === ex.id)?.von : undefined;
-      const vergleichAlt = alt && `${alt.name} · ${alt.sets.filter(s=> !s.warmup && Number(s.reps)>0).map(s=>fmtSatz(s.weight,s.reps,false)).join(" · ")}`;
-      return [{ it, ex, weight, plus, ziel, vergleich, vergleichAlt, geschaetzt: !lp && !entries && !!weight }];
+            : zielVon(arbeit?.length || it.sets, it.repLow, it.repHigh, ex.unit === "Sek");
+      const vergleichen = !entries && (session.variant ?? "normal") === "normal" && vorher.length > 0;
+      return [{ it, ex, weight, plus, ziel, vorher, vorschlag: vergleichen ? vorschlag : undefined,
+        sucheAlt: !lp && !entries, geschaetzt: !lp && !entries && !!weight }];
     });
   }, [
     session.items,
     session.variant,
-    activeGym,
-    log,
     byId,
     allLib,
     lastPerf,
@@ -191,6 +176,24 @@ export function SessionCard({
     planId: string;
   } | null>(null);
   const aktiv = vorschau?.liste[vorschau.index];
+  // Alte Stationen nur nachschlagen, wenn die geöffnete Übung selbst
+  // noch keinen Verlauf hat. Beim Start entfällt der gesamte Log-Scan.
+  const vergleich = useMemo(() => {
+    if (!aktiv?.vorschlag?.r) return;
+    const zeit = aktiv.ex.unit === "Sek";
+    const arbeitssaetze = aktiv.vorher.map((s) => fmtSatz(s.weight, s.reps, zeit));
+    return {
+      zuletzt: new Set(arbeitssaetze).size === 1 && arbeitssaetze.length > 1
+        ? `${arbeitssaetze.length} Sätze mit je ${arbeitssaetze[0]}`
+        : arbeitssaetze.join(" · "),
+      heute: fmtSatz(aktiv.vorschlag.w, aktiv.vorschlag.r, zeit),
+    };
+  }, [aktiv]);
+  const vergleichAlt = useMemo(() => {
+    if (!aktiv?.sucheAlt || !activeGym?.nurLifeFitness || !log.length) return;
+    const alt = studioVerlauf(log, activeGym).uebernommen.reverse().find(e => e.ziel?.id === aktiv.ex.id)?.von;
+    return alt && `${alt.name} · ${alt.sets.filter(s => !s.warmup && Number(s.reps) > 0).map(s => fmtSatz(s.weight, s.reps, false)).join(" · ")}`;
+  }, [aktiv, activeGym, log]);
   useImperativeHandle(
     ref,
     () => () => {
@@ -202,12 +205,13 @@ export function SessionCard({
   // ATLAS plant erst ab fünf wählbaren Übungen. Die Meldung sagt, woran es
   // liegt: im Katalog ausgeblendet oder zu wenige Geräte am Ort.
   const wenigText = useMemo(() => {
+    if (atlasFehler !== "wenig") return "";
     const { aktiv, ausgeblendet } = uebungsLage(allLib, has, disabledExercises);
     const n = aktiv === 1 ? "ist nur 1 Übung" : `sind nur ${aktiv} Übungen`;
     return ausgeblendet > 0
       ? `Plan: Basisplan. ATLAS braucht mindestens ${ATLAS_MIN_UEBUNGEN} Übungen, hier ${n} aktiv. ${ausgeblendet} sind im Katalog ausgeblendet`
       : `Plan: Basisplan. ATLAS braucht mindestens ${ATLAS_MIN_UEBUNGEN} Übungen, mit den Geräten hier ${n} möglich (Einstellungen → Orte & Geräte)`;
-  }, [allLib, has, disabledExercises]);
+  }, [allLib, has, disabledExercises, atlasFehler]);
 
   const quelle = regenerating
     ? "Basisplan steht · ATLAS stellt gerade um"
@@ -315,30 +319,34 @@ export function SessionCard({
         </Kicker>
       </section>
 
-      <GuideSheet
-        open={!!aktiv}
-        onClose={() => setVorschau(null)}
-        ex={aktiv?.ex ?? null}
-        plan={
-          aktiv && vorschau
-            ? {
-                itemId: aktiv.it.id,
-                index: vorschau.index,
-                anzahl: vorschau.liste.length,
-                ziel:
-                  aktiv.ziel +
-                  (aktiv.weight == null
-                    ? ""
-                    : ` · ${aktiv.geschaetzt ? "ca. " : ""}${fmtGewicht(aktiv.weight)} kg`),
-                why: aktiv.it.why,
-                vergleich: aktiv.vergleich,
-                vergleichAlt: aktiv.vergleichAlt,
-                aktualisiert: vorschau.planId !== session.id,
-                wechseln: (index) => setVorschau({ ...vorschau, index }),
-              }
-            : undefined
-        }
-      />
+      {aktiv && vorschau && (
+        <Suspense fallback={
+          <Sheet open title={aktiv.ex.name} onClose={() => setVorschau(null)}>
+            <p role="status" className="text-sm text-muted">Anleitung wird geladen …</p>
+          </Sheet>
+        }>
+          <GuideSheet
+            open
+            onClose={() => setVorschau(null)}
+            ex={aktiv.ex}
+            plan={{
+              itemId: aktiv.it.id,
+              index: vorschau.index,
+              anzahl: vorschau.liste.length,
+              ziel:
+                aktiv.ziel +
+                (aktiv.weight == null
+                  ? ""
+                  : ` · ${aktiv.geschaetzt ? "ca. " : ""}${fmtGewicht(aktiv.weight)} kg`),
+              why: aktiv.it.why,
+              vergleich,
+              vergleichAlt,
+              aktualisiert: vorschau.planId !== session.id,
+              wechseln: (index) => setVorschau({ ...vorschau, index }),
+            }}
+          />
+        </Suspense>
+      )}
 
       {locked && <p className="px-1 text-sm text-muted">Die Einheit läuft.</p>}
 

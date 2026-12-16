@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Pressable } from "@/components/ui/pressable";
 import { Segment } from "@/components/ui/Segment";
+import { RueckenStabi } from "@/components/session/RueckenStabi";
+import { erholungNachTraining } from "@/lib/atlas/weitertrainieren";
 import { itemDone, type ActiveSessionState } from "@/lib/active-session";
 import { fmtKg, fmtSatz } from "@/lib/format";
 import { REGION_VAR, regionOf } from "@/lib/phasen/band";
@@ -57,15 +59,17 @@ export function FinishFlow({
   allLib,
   saving,
   onBack,
+  onDraft,
   onSave,
 }: {
   state: ActiveSessionState;
   allLib: Exercise[];
   saving: boolean;
   onBack: () => void;
+  onDraft: (aenderung: Pick<ActiveSessionState, "backTraffic" | "note" | "rueckenStabi">) => void;
   onSave: (backTraffic: TrafficLight | null, note: string) => void;
 }) {
-  const [back, setBack] = useState<TrafficLight | null>(state.backTraffic ?? null);
+  const back = state.backTraffic ?? null;
   const [note, setNote] = useState(state.note ?? "");
 
   const { zeilen, saetze, kg, ausgelassen } = useMemo(() => {
@@ -105,6 +109,32 @@ export function FinishFlow({
 
   const minuten = sessionMinutes(state.startedAt, new Date().toISOString());
   const b = bewegt(kg);
+  const erholung = erholungNachTraining(state, allLib);
+  const liste = (
+    <ul className="mt-3 space-y-2">
+      {zeilen.map((z) => (
+        <li
+          key={z.key}
+          className="flex min-h-12 items-center gap-3 rounded-inner border-dick border-rand bg-surface-1 px-3 py-2"
+        >
+          <span
+            aria-hidden
+            className="h-4 w-4 shrink-0 rounded-xs border-dick border-rand"
+            style={{ backgroundColor: z.farbe }}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-base font-semibold text-fg">{z.name}</span>
+            {z.saetze > 0 && (
+              <span className="block text-sm tabular-nums text-muted">
+                {z.saetze} {z.saetze === 1 ? "Satz" : "Sätze"}
+              </span>
+            )}
+          </span>
+          <span className="shrink-0 text-base font-semibold tabular-nums text-fg">{z.rechts}</span>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="pb-6">
@@ -127,29 +157,14 @@ export function FinishFlow({
             <Kennzahl label={saetze === 1 ? "Satz" : "Sätze"} wert={String(saetze)} />
             <Kennzahl label="Bewegt" wert={b.wert} einheit={b.einheit} />
           </div>
-          <ul className="mt-3 space-y-2">
-            {zeilen.map((z) => (
-              <li
-                key={z.key}
-                className="flex min-h-12 items-center gap-3 rounded-inner border-dick border-rand bg-surface-1 px-3 py-2"
-              >
-                <span
-                  aria-hidden
-                  className="h-4 w-4 shrink-0 rounded-xs border-dick border-rand"
-                  style={{ backgroundColor: z.farbe }}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base font-semibold text-fg">{z.name}</span>
-                  {z.saetze > 0 && (
-                    <span className="block text-sm tabular-nums text-muted">
-                      {z.saetze} {z.saetze === 1 ? "Satz" : "Sätze"}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 text-base font-semibold tabular-nums text-fg">{z.rechts}</span>
-              </li>
-            ))}
-          </ul>
+          {zeilen.length > 2 ? (
+            <details className="mt-3">
+              <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-bold text-accent-ink">
+                {zeilen.length} Übungen und beste Sätze
+              </summary>
+              {liste}
+            </details>
+          ) : liste}
           {ausgelassen > 0 && (
             <p className="mt-2 text-sm text-muted">
               {ausgelassen} {ausgelassen === 1 ? "Übung" : "Übungen"} ausgelassen
@@ -160,15 +175,22 @@ export function FinishFlow({
 
       <div className="mt-5 rounded-card border-dick border-rand bg-surface-1 p-4">
         <p className="text-base font-semibold text-fg">Wie fühlt sich dein unterer Rücken an?</p>
-        <p className="mb-3 mt-0.5 text-sm text-muted">Steuert die nächste Einheit.</p>
+        <p className="mb-3 mt-0.5 text-sm text-muted">Deine Angabe hilft bei der Planung der nächsten Einheit.</p>
         <Segment
           label="Unterer Rücken"
           options={BACK_OPTIONS}
           value={back ?? undefined}
-          onChange={(v) => setBack(v)}
+          disabled={saving}
+          onChange={v => onDraft({ backTraffic: v, note })}
         />
+        {saetze > 0 && (
+          <RueckenStabi state={state} ampel={back} disabled={saving}
+            onChange={(rueckenStabi, stopp) => onDraft({ rueckenStabi, backTraffic: stopp ? "red" : back, note })}
+          />
+        )}
         <textarea
           value={note}
+          onBlur={() => { if (!saving && note !== (state.note ?? "")) onDraft({ note }); }}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Notiz: Wie war's?"
           rows={2}
@@ -176,6 +198,12 @@ export function FinishFlow({
         />
       </div>
 
+      {erholung.length > 0 && (
+        <div className="mt-3 rounded-inner bg-surface-1 p-3 text-sm text-muted">
+          <p className="font-bold text-fg">ATLAS · Nächste Einheit</p>
+          <p className="mt-1">Wenn du bald wieder trainierst, plane ich zunächst Erholung für {erholung.join(", ")} ein. Dabei zählen auch deine Zusatzsätze. Beim nächsten Start prüfe ich die Belastung erneut.</p>
+        </div>
+      )}
       <Button size="lg" full onClick={() => onSave(back, note)} disabled={saving} className="mt-4">
         <Save size={18} strokeWidth={2.5} aria-hidden />
         {saving ? "Speichert …" : saetze === 0 && zeilen.length === 0 ? "Training verlassen" : "Beenden & speichern"}

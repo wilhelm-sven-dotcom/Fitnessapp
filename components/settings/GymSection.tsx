@@ -4,6 +4,7 @@ import { Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { setCueVolume as setBeepCueVolume, TON_STUFEN } from "@/lib/beep";
 import { spieleProbe, type Probenstand } from "@/lib/tonprobe";
+import { countdownVibration, setTrainingVibration } from "@/lib/haptics";
 import { Button } from "@/components/ui/Button";
 import { Kicker } from "@/components/ui/Kicker";
 import { Segment } from "@/components/ui/Segment";
@@ -34,10 +35,12 @@ export function GymSection() {
     disabledExercises,
     setVoiceCues,
     setCueVolume,
+    setCountdownOption,
     setBikeWarmup,
     setKeepAwake,
   } = useTraining();
   const [stand, setStand] = useState<Probenstand | null>(null);
+  const [vibration, setVibration] = useState(false);
   const stoppen = useRef<(() => void) | null>(null);
   const stufe = settings.cueVolume ?? 1;
   const laeuft = stand !== null && stand !== "fehler" && stand !== "fertig";
@@ -57,6 +60,7 @@ export function GymSection() {
   }
 
   useEffect(() => {
+    setVibration(typeof navigator.vibrate === "function");
     const beiWechsel = () => {
       if (document.hidden) probe(0);
     };
@@ -135,6 +139,28 @@ export function GymSection() {
             {probenHinweis(stand, stufe, !!spotify.configured)}
           </p>
         </div>
+        <Toggle
+          label="Endton über Medienplayer"
+          checked={!!settings.medienSchluss}
+          onChange={an => setCountdownOption("medienSchluss", an)}
+          hint="Hilft, wenn nur die Hörprobe zu hören ist. Der Endton für Sätze und Pausen kann Spotify unterbrechen. Tippe nach dem Einschalten auf „Probehören“."
+        />
+        {vibration ? (
+          <Toggle
+            label="Vibration im Training"
+            checked={settings.countdownVibration !== false}
+            onChange={an => {
+              setCountdownOption("countdownVibration", an);
+              setTrainingVibration(an);
+              if (an) countdownVibration("ende");
+            }}
+            hint="Zwei kurze Impulse bestätigen den Satz. Drei Impulse zählen herunter, zwei lange melden das Ende der Pause. Bei Rekord oder Trainingsende spürst du drei länger werdende Impulse."
+          />
+        ) : (
+          <p className="text-sm text-muted">
+            In diesem Browser ist keine Vibration verfügbar. Das gilt auch für Safari auf dem iPhone. Die letzten drei Sekunden und das Ende sind farbig hervorgehoben.
+          </p>
+        )}
       </div>
     </section>
   );
