@@ -8,7 +8,7 @@ import { einheit, ex, satz, uebung, warm } from "./helfer";
 const brust = ex("chest_press_machine", { repLow: 8, repHigh: 12 });
 const ort: GymProfile = { id: "gym_studio", name: "Studio", equip: STUDIO_EQUIP };
 const offen = { weight: "50", reps: "" };
-const saetze = [warm(15), satz(50, 11, 2), satz(50, 8, 1), offen];
+const saetze: SetEntry[] = [warm(15), satz(50, 11, 2), satz(50, 8, 1), offen];
 const frei = { schonen: false, pruefung: false, wechsel: false, rekord: false };
 function vorher(tage: number, wdh = 10) {
   const u = uebung(brust.id, [satz(47.5, 11, 2), satz(47.5, wdh, 1)]);

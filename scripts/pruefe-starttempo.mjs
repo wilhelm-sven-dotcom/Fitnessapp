@@ -69,14 +69,14 @@ try {
   await seite.waitForLoadState("networkidle");
   assert.equal(await seite.evaluate(() => localStorage.getItem("wilhelm-training-active")), null);
   // Die Außenmessung enthält auch Playwrights Warten auf einen stabilen
-  // Button und dessen Polling. Zusätzlich direkt im Browser messen, vom
-  // Klick an bis zum ersten Frame mit der Schaltfläche für den Check-in.
+  // Button und dessen Polling. Zusätzlich direkt im Browser messen, von
+  // der Berührung an bis zum ersten Frame mit der Schaltfläche für den Check-in.
   const startHoehePx = await knopf.evaluate(el => {
-    el.addEventListener("click", () => {
-      performance.mark("start-klick");
+    el.addEventListener("pointerdown", () => {
+      const anfang = performance.now();
       const pruefeFrame = () => {
         const weiter = [...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Überspringen");
-        if (weiter?.checkVisibility()) performance.measure("start-check-in", "start-klick");
+        if (weiter?.checkVisibility()) window.__checkInMs = Math.round(performance.now() - anfang);
         else requestAnimationFrame(pruefeFrame);
       };
       requestAnimationFrame(pruefeFrame);
@@ -89,12 +89,9 @@ try {
   await seite.getByText("Überspringen").first().waitFor();
   const seitTipp = Math.round(performance.now()-start);
   assert.equal(new URL(seite.url()).pathname, "/workout");
-  const klickBisCheckInFrameMs = await seite.evaluate(() => new Promise(resolve => {
-    requestAnimationFrame(() => {
-      const messung = performance.getEntriesByName("start-check-in")[0];
-      resolve(messung ? Math.round(messung.duration) : null);
-    });
-  }));
+  await seite.waitForFunction(() => Number.isFinite(window.__checkInMs));
+  const beruehrungBisCheckInFrameMs = await seite.evaluate(() => window.__checkInMs);
+  assert.ok(startHoehePx >= 64);
   assert.deepEqual(fehler, []);
   const nachTipp = requests.filter(r => r.getippt);
   console.log(JSON.stringify({
@@ -103,7 +100,7 @@ try {
     workoutNachTipp: nachTipp.filter(r => r.pfad === "/workout").length,
     jsDateienNachTipp: nachTipp.filter(r => r.pfad.endsWith(".js")).length,
     startHoehePx,
-    klickBisCheckInFrameMs,
+    beruehrungBisCheckInFrameMs,
     bisCheckInMs: seitTipp,
   }));
 } finally {
