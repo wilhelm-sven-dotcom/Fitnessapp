@@ -2,12 +2,80 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { healthVorschlag, leseHealthDatei, type HealthAuszug } from "@/lib/apple-health";
+import {
+  healthVonHand, healthVorschlag, leseHealthDatei, type HealthAuszug, type HealthEingabe,
+} from "@/lib/apple-health";
 import { appleHealth, istIPhoneApp } from "@/lib/ios";
 import { todayKey } from "@/lib/session-model";
 
 function zeit(min: number) {
   return `${Math.floor(min / 60)} Std. ${min % 60} Min.`;
+}
+
+const ZEILEN = [
+  ["schlafStd", "Schlaf (Std.)"],
+  ["ruhepuls", "Ruhepuls"],
+  ["hrvMs", "HRV (ms)"],
+  ["aktivMinGestern", "Gestern aktiv (Min.)"],
+] as const;
+
+/** Kein HTML-Formular und keine Weiterleitung. Beim Verlassen der Eingabe
+ * werden auch die unfertigen Felder verworfen. */
+function WerteVonHand({ fertig, abbrechen }: {
+  fertig: (h: HealthAuszug) => void; abbrechen: () => void;
+}) {
+  const [werte, setWerte] = useState<HealthEingabe[]>([{}, {}]);
+  const [fehler, setFehler] = useState("");
+  function pruefe() {
+    try {
+      fertig(healthVonHand(werte[0], werte[1]));
+    } catch (e) {
+      setFehler(e instanceof Error ? e.message : "Prüfe deine Eingaben.");
+    }
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-xs leading-relaxed text-muted">
+        Gib nur bekannte Werte ein. Bei „Üblich“ nutze mindestens fünf vergleichbare Tage der
+        letzten zwei Wochen. 6,5 Stunden sind 6 Std. 30 Min.
+      </p>
+      <div className="grid grid-cols-[1.4fr_1fr_1fr] items-center gap-1">
+        <span />
+        <span className="text-center text-xs font-semibold">Aktuell</span>
+        <span className="text-center text-xs font-semibold">Üblich</span>
+        {ZEILEN.map(([key, text]) => (
+          <div className="contents" key={key}>
+            <span className="text-xs font-semibold">{text}</span>
+            {werte.map((gruppe, i) => (
+              <input
+                key={i}
+                aria-label={text + (i ? " üblich" : " aktuell")}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={7}
+                className="min-h-11 w-full min-w-0 rounded-inner border-2 border-rand bg-surface-1 px-1 text-center text-base tabular-nums"
+                value={gruppe[key] ?? ""}
+                onChange={(e) => {
+                  const wert = e.target.value;
+                  setFehler("");
+                  setWerte((alt) => alt.map((x, j) => i === j ? { ...x, [key]: wert } : x));
+                }}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-muted">
+        In Health findest du die Herzfrequenzvariabilität (HRV, SDNN) unter „Herz“.
+        Vergleiche möglichst zur gleichen Tageszeit.
+      </p>
+      {fehler && <p role="alert" className="text-warnung">{fehler}</p>}
+      <Button type="button" full onClick={pruefe}>Werte auswerten</Button>
+      <Button type="button" full variant="secondary" onClick={abbrechen}>Eingabe verwerfen</Button>
+    </div>
+  );
 }
 
 /** Datei und Puls-/Aktivitätsmesswerte dürfen den Check-in nicht verlassen.
@@ -23,6 +91,7 @@ export function HealthImport({
   const [daten, setDaten] = useState<HealthAuszug | null>(null);
   const [fehler, setFehler] = useState("");
   const [direkt, setDirekt] = useState(false);
+  const [manuell, setManuell] = useState(false);
   useEffect(() => {
     setDirekt(istIPhoneApp());
     return () => controller.current?.abort();
@@ -30,6 +99,7 @@ export function HealthImport({
 
   function zurueck() {
     controller.current?.abort();
+    setManuell(false);
     setStand(null);
     setDaten(null);
     setFehler("");
@@ -84,6 +154,7 @@ export function HealthImport({
     [
       vorschlag.kurz && "kurze Nacht",
       vorschlag.puls && "höherer Ruhepuls als üblich",
+      vorschlag.hrv && "niedrigere HRV als üblich",
       vorschlag.aktiv && "gestern viel aktiver als üblich",
     ]
       .filter(Boolean)
@@ -94,7 +165,7 @@ export function HealthImport({
       if (!e.currentTarget.open) zurueck();
     }}>
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-accent-ink">
-        Apple Health · optional
+        Apple Health · Erholung prüfen
       </summary>
       <div className="mb-3 space-y-3 rounded-inner bg-surface-2 p-3 text-sm">
         <p className="text-xs leading-relaxed text-muted">
@@ -117,6 +188,8 @@ export function HealthImport({
           <Button type="button" full variant="secondary" onClick={zurueck}>
             {stand === "health" ? "Health" : stand + " %"} · Abbrechen
           </Button>
+        ) : !h && manuell ? (
+          <WerteVonHand fertig={setDaten} abbrechen={zurueck} />
         ) : !h ? (
           <>
             {direkt && (
@@ -129,6 +202,12 @@ export function HealthImport({
                 <Button type="button" full onClick={abrufen}>Apple Health abrufen</Button>
               </>
             )}
+            <Button type="button" full variant={direkt ? "secondary" : "primary"} onClick={() => {
+              zurueck();
+              setManuell(true);
+            }}>
+              Werte eingeben
+            </Button>
             <Button type="button" full variant="secondary" onClick={() => feld.current?.click()}>
               Health-Datei wählen
             </Button>
@@ -154,6 +233,15 @@ export function HealthImport({
                   </dd>
                 </div>
               )}
+              {h.hrvMs != null && (
+                <div>
+                  <dt className="text-xs text-muted">Herzfrequenzvariabilität heute (SDNN)</dt>
+                  <dd className="font-semibold">
+                    {h.hrvMs} ms
+                    {h.ueblich.hrvMs != null ? ` · sonst ${h.ueblich.hrvMs} ms` : " · Vergleich fehlt"}
+                  </dd>
+                </div>
+              )}
               {h.aktivMinGestern != null && (
                 <div>
                   <dt className="text-xs text-muted">Trainingsminuten gestern</dt>
@@ -165,11 +253,23 @@ export function HealthImport({
                 </div>
               )}
             </dl>
-            <p className="text-xs leading-relaxed text-muted">
-              Vergleich ab fünf erfassten Tagen in den vorigen zwei Wochen. Bei Lücken zählt dein
-              Gefühl.
-            </p>
             {hinweis && <p className="font-semibold text-fg first-letter:uppercase">{hinweis}</p>}
+            <details className="text-xs leading-relaxed text-muted">
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-accent-ink">
+                So bewertet ATLAS deine Erholung
+              </summary>
+              <p>{manuell ? "ATLAS verwendet deine eingetragenen Vergleichswerte."
+                : "ATLAS vergleicht jeden Wert mit dem Median von mindestens fünf erfassten Tagen der letzten zwei Wochen."}</p>
+              <p className="mt-2">Für die Energie zählen mindestens zwei dieser Hinweise zusammen.</p>
+              <ul className="list-disc space-y-1 pl-4">
+                <li>Unter 6 Stunden Schlaf oder mindestens 90 Minuten weniger als üblich</li>
+                <li>Ruhepuls mindestens 8 Schläge/min höher als üblich</li>
+                <li>HRV mindestens 25 % und 5 ms unter deinem üblichen Wert</li>
+                <li>Gestern mindestens 60 Trainingsminuten und mindestens doppelt so viele wie üblich</li>
+              </ul>
+              <p className="mt-2">Eine kurze Nacht kann allein einen Hinweis zum Schlaf auslösen.
+                Die HRV schwankt mit der Tageszeit. Diese Trainingsregeln liefern keine Diagnose.</p>
+            </details>
             {vorschlag && (vorschlag.kurz || vorschlag.energieNiedrig) ? (
               <Button
                 type="button"
@@ -203,7 +303,7 @@ export function HealthImport({
             {fehler}
           </p>
         )}
-        <details className="text-xs leading-relaxed text-muted">
+        {!h && !manuell && stand == null && <details className="text-xs leading-relaxed text-muted">
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-accent-ink">
             So erhältst du die Datei
           </summary>
@@ -221,10 +321,16 @@ export function HealthImport({
               datum: todayKey(),
               schlafMin: 420,
               ruhepuls: 60,
+              hrvMs: 42,
               aktivMinGestern: 30,
             })}
           </code>
-        </details>
+          <p className="mt-2">
+            Für den Vergleich kannst du unter „verlauf“ eine Liste mit gleich aufgebauten
+            Tageswerten der letzten 14 Tage ergänzen. Verwende pro Tag einen Eintrag und für
+            „hrvMs“ die Herzfrequenzvariabilität (SDNN) in Millisekunden.
+          </p>
+        </details>}
       </div>
     </details>
   );

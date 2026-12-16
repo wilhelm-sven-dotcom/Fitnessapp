@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, X } from "lucide-react";
+import { HeartPulse, Plus, X } from "lucide-react";
 import { Odometer } from "@/components/ui/Odometer";
 import { Pressable } from "@/components/ui/pressable";
 import type { KaderGruppe } from "@/lib/phasen/band";
@@ -15,6 +15,8 @@ export function ProgressHeader({
   remainMin,
   onExit,
   onOverview,
+  onPuls,
+  puls,
   onAdd,
 }: {
   gruppen: KaderGruppe[];
@@ -22,6 +24,8 @@ export function ProgressHeader({
   remainMin: number;
   onExit: () => void;
   onOverview: () => void;
+  onPuls: () => void;
+  puls: number | null;
   onAdd?: () => void;
 }) {
   const offline = useOffline();
@@ -62,10 +66,15 @@ export function ProgressHeader({
           })}
         </span>
       </Pressable>
+      <Pressable type="button" aria-label="Puls und Erholung" aria-haspopup="dialog" onClick={onPuls}
+        className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-pill border-dick border-rand bg-surface-1 text-xs font-bold leading-tight tabular-nums text-accent-ink">
+        <HeartPulse size={18} aria-hidden />
+        {puls ?? "Puls"}
+      </Pressable>
       {onAdd && (
         <Pressable type="button" aria-label="Übung hinzufügen" aria-haspopup="dialog" onClick={onAdd}
-          className="flex min-h-12 shrink-0 items-center gap-1 rounded-pill border-dick border-rand bg-surface-1 px-3 font-display text-sm font-extrabold text-fg">
-          <Plus size={20} aria-hidden /> Übung
+          className="flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-1 rounded-pill border-dick border-rand bg-surface-1 px-2 font-display text-sm font-extrabold text-fg min-[390px]:px-3">
+          <Plus size={20} aria-hidden /> <span className="hidden min-[360px]:inline">Übung</span>
         </Pressable>
       )}
     </div>

@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { momentUrl } from "@/lib/momente";
 import { AtlasMark } from "@/components/trainer/AtlasMark";
+import { FitnessTransfer } from "@/components/session/FitnessTransfer";
 import { Button } from "@/components/ui/Button";
 import { Sprechblase } from "@/components/ui/Sprechblase";
 import { Sticker } from "@/components/ui/Sticker";
@@ -357,6 +358,9 @@ export function SessionComplete({
           </motion.div>
         )}
 
+        <div className="mt-4 w-full text-left">
+          <FitnessTransfer session={summary.gespeichert} />
+        </div>
         <motion.div
           initial={reduce ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}

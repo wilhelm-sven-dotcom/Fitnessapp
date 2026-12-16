@@ -190,6 +190,8 @@ export interface LoggedSession {
   /** Tatsächliche Dauer in Minuten (Speichern − Start, 1–360). Ältere
    *  Einheiten haben keine — Anzeigen lassen den Wert dann einfach weg. */
   durationMin?: number;
+  /** Tatsächliches Ende für die freiwillige Übergabe an Health. */
+  endedAt?: string;
   /** Marked as a deload session (reduced load/volume). */
   isDeload?: boolean;
   /** Session was the guided max-strength test day („Die Prüfung"). */

@@ -69,16 +69,66 @@ Erschöpfung, Schonung oder Wiedereinstieg gibt es keine zusätzlichen Sätze.
   optional. Unter dem offenen Satz kannst du pro Übung ein Bewegungstempo
   einstellen. Tonsignale sind optional. Wiederholungen trägst du selbst ein.
 
-**Apple Health** unterstützt im Browser die lokale Dateiübernahme im Check-in.
+**Erholung im Browser** – Gehe zu **Heute → Tagesform → Apple Health · Erholung prüfen**.
+Du kannst Schlaf, Ruhepuls, HRV (SDNN in Millisekunden) und gestrige
+Trainingsminuten von Hand eingeben oder als Datei auswählen.
 Wähle die entpackte Health-Datei `export.xml` oder einen datierten
 Kurzbefehle-Auszug wie
-`{"datum":"2026-03-19","schlafMin":320,"ruhepuls":58,"aktivMinGestern":20}`
-mit dem heutigen Datum. Die App liest die Datei auf dem Gerät. Erst
+`{"datum":"2026-03-19","schlafMin":320,"ruhepuls":58,"hrvMs":42,"aktivMinGestern":20}`
+mit dem heutigen Datum. Optional enthält `verlauf` eine Liste vergangener
+Tage mit denselben Feldern. Für den Vergleich je Wert zählt der Median aus
+mindestens fünf Tagen der letzten 14 Tage. Vergleiche möglichst zur selben
+Tageszeit. Eine einzelne niedrige HRV verändert den Plan nicht. ATLAS
+schlägt eine niedrigere Energie erst bei mindestens zwei Hinweisen vor.
+Die Trainingsregeln sind keine medizinische Bewertung.
+Die App liest die Datei auf dem Gerät. Erst
 nach deiner Bestätigung werden vorgeschlagene Check-in-Stufen übernommen.
 Nur diese Stufen behandelt die App wie eine manuelle Eingabe. Die
 Messwerte werden weder gespeichert noch versendet. In der
 [iPhone-App mit Watch-Begleitung](iOS/README.md) kannst du die Zusammenfassung
 für einen einzelnen Check-in mit deiner Zustimmung direkt über HealthKit abrufen.
+
+**Puls und Pause** – Über **Puls** am oberen Rand der Übung kannst du auf
+dem iPhone den Puls von der Uhr übernehmen. Gib frühestens 20 Sekunden später
+einen zweiten Wert in derselben Pause ein und schätze deine Atmung ein.
+Je nach Tagesform, Atmung und Pulsverlauf bietet sich eine längere Pause an.
+Du entscheidest über **+30 s Pause**. Bei Unterstützung von Web Bluetooth ist
+auch ein echter Herzfrequenzsensor möglich. Safari auf dem iPhone bietet
+keinen direkten Zugriff auf die Pulsmessung der Watch. Die Werte werden
+lokal für die aktuelle Pause ausgewertet und nicht ins Trainingslog geschrieben.
+
+**Sperrbildschirm** – Tippe auf die laufende Pausenuhr oder bei einer
+Zeitübung auf **Timer für Sperrbildschirm**. Richte auf dem iPhone einmal den
+Kurzbefehl **Spotter Timer** mit der Aktion „Timer starten“ ein. Die Dauer
+ist die Kurzbefehlseingabe in Sekunden. „Kurzbefehl öffnen“ übergibt die
+verbleibenden Sekunden. Prüfe den Timer in Apple „Uhr“. Diese Uhr läuft
+unabhängig weiter, auch wenn du die Spotter-Pause beendest oder änderst.
+Die Anzeige im Sperrbildschirm und in der Dynamic Island steuert iOS.
+
+**Satz von der Apple Watch** – Unter **Einstellungen → Training → Gym-Modus**
+kannst du den Empfang aktivieren. Vorher findet keine Kopplung statt.
+Der Kurzbefehl **Spotter Satz** nutzt „Text diktieren“ und „Inhalte von URL
+abrufen“ mit POST an `/api/watch-satz` auf der eigenen Installation. In den
+JSON-Anfragetext gehören genau die Textfelder `code` (geheimer Kopplungscode)
+und `satz` (diktierter Text). Verwende den kopierten Code nur hier und teile
+den Kurzbefehl nicht. Aktiviere „Auf Apple Watch anzeigen“. Das iPhone
+braucht Internet und eine sichtbare freie Satzkarte. Der Server prüft den
+Satz und überträgt Gewicht, Wiederholungen, Zeit und Nachrichtenkennung
+über Supabase Realtime an einen aus dem zufälligen Code abgeleiteten Kanal.
+Der Kanal ist öffentlich mit schwer erratbarem Namen. Eine erfolgreiche
+Sendung garantiert keinen Empfang. Es gibt keinen nachträglichen Abruf.
+Erst die Bestätigung am iPhone trägt den Satz ein. Empfang und Code kannst
+du im Gym-Modus löschen. Benötigt die vorhandene Supabase-Konfiguration
+mit öffentlichen Realtime-Broadcasts. Ohne diese bleibt das lokale Diktat.
+
+**Nach dem Training** – Über **Apple Health & Fitness** am Abschluss oder
+unter **Fortschritt → Verlauf** kannst du deine Zeiten prüfen und übergeben.
+Richte dazu bei Bedarf **Spotter Training** in Kurzbefehle ein. Der
+Kurzbefehl erhält JSON mit `start`, `ende`, `dauerSek` und `gerundet`.
+Die Anleitung im Dialog zeigt die Übernahme als Krafttraining. Alternativ
+gibt es eine Datei und die Zeiten zum manuellen Eintragen. Prüfe zuerst,
+ob die Watch schon aufgezeichnet hat. Eine Web-App kann den Eintrag in
+Health weder selbst schreiben noch kontrollieren.
 
 **Training (`/workout`)** — folgt der Einstellung Hell oder Dunkel: Check-in
 (Tagesform) → geführtes Aufwärmen → eine Übung nach der anderen (mit
@@ -360,6 +410,9 @@ npm run pruefe:muskelziel    # Prioritäten und Monatsvergleich
 npm run pruefe:starttempo    # Anzahl der Anfragen und Zeit bis zum Check-in
 npm run pruefe:geraete    # Modellfotos, Bewegung, Zeitgerät, Diktat und Web Audio
 npm run pruefe:tagesform  # Check-in, Health-Datei und Vorschau
+npm run pruefe:puls       # manuelle Pulswerte und simulierter Sensor
+npm run pruefe:systemtimer # Timer-Übergabe, Änderung und Ablauf
+npm run pruefe:fitnesstransfer # Trainingszeiten und Schutz vor Doppelaufruf
 npm run pruefe:besetzt    # Reihenfolge, Wiederaufnahme und Rückkehr
 npm run pruefe:zusatzsatz # freiwillige Sätze, laufende Pause, Neuladen und Abschluss
 npm run pruefe:satzfeedback # ATLAS, Gewichtsübernahme und Korrekturen bei laufender Pause

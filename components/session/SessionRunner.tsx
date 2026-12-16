@@ -15,6 +15,9 @@ import { ExerciseStage } from "@/components/session/ExerciseStage";
 import { FinishFlow } from "@/components/session/FinishFlow";
 import { OverviewSheet } from "@/components/session/OverviewSheet";
 import { ProgressHeader } from "@/components/session/ProgressHeader";
+import { PulsPanel } from "@/components/session/PulsPanel";
+import { Systemtimer } from "@/components/session/Systemtimer";
+import { WatchEmpfang } from "@/components/workout/WatchEmpfang";
 import { DockSlotContext } from "@/components/session/DockSlot";
 import { CountdownMusik, RestCues } from "@/components/session/RestCues";
 import { RestPanel } from "@/components/session/RestPanel";
@@ -221,6 +224,9 @@ export function SessionRunner() {
   const [umfangOffen, setUmfangOffen] = useState(false);
   const [auswahl, setAuswahl] = useState<Exercise | null>(null);
   const [uhrAktiv, setUhrAktiv] = useState(false);
+  const [pulsOffen, setPulsOffen] = useState(false);
+  const [timerOffen, setTimerOffen] = useState(false);
+  const [puls, setPuls] = useState<number | null>(null);
 
   // Refs für Handler, die frischen State brauchen, ohne pro Render neu zu binden.
   const activeRef = useRef<ActiveSessionState | null>(null);
@@ -1353,6 +1359,7 @@ export function SessionRunner() {
 
   return (
     <CountdownMusik.Provider value={duckFor}>
+    <WatchEmpfang>
     <DockSlotContext.Provider value={rest ? null : slotEl}>
     {/* Der Inhalt bekommt so viel Auslauf, wie das Dock GEMESSEN hoch ist —
         ein fester Abstand lag daneben, sobald das Dock wuchs (Bewertung,
@@ -1373,6 +1380,8 @@ export function SessionRunner() {
           currentIndex={st.currentIndex}
           remainMin={remainMin}
           onExit={() => setExitOpen(true)}
+          onPuls={() => setPulsOffen(true)}
+          puls={puls}
           onAdd={!isExam && !uhrAktiv ? () => setErgaenzen(true) : undefined}
           onOverview={() => { if (!uhrOffen()) setOverviewOpen(true); }}
         />
@@ -1415,7 +1424,7 @@ export function SessionRunner() {
         </p>
       )}
       <ExerciseStage
-        pausiert={!!rest || overviewOpen || editOpen || exitOpen || !!anleitung || swapOpen || !!besetztId || !!korrektur || ergaenzen || !!auswahl || umfangOffen}
+        pausiert={!!rest || pulsOffen || overviewOpen || editOpen || exitOpen || !!anleitung || swapOpen || !!besetztId || !!korrektur || ergaenzen || !!auswahl || umfangOffen}
         einheitId={st.startedAt}
         key={`${item.id}:${item.exerciseId}`}
         ex={ex}
@@ -1501,6 +1510,7 @@ export function SessionRunner() {
         )}
         {rest ? (
           <RestPanel
+            onTimer={() => setTimerOffen(true)}
             endsAt={rest.endsAt}
             total={rest.total}
             anpassung={rest.anpassung}
@@ -1538,6 +1548,23 @@ export function SessionRunner() {
         )}
       </div>
 
+      <PulsPanel open={pulsOffen} onClose={() => setPulsOffen(false)}
+        schonen={scale.cap}
+        onPuls={setPuls}
+        pauseId={rest ? `${rest.itemId}:${rest.setIdx}:${rest.beginn ?? ""}` : undefined}
+        endsAt={rest?.endsAt}
+        onVerlaengern={() => setRest(r => r && r === rest ? shiftRest(r, 30) : r)} />
+      {timerOffen && rest && (
+        <Sheet open title="Pausentimer" onClose={() => setTimerOffen(false)}>
+          <div className="space-y-3 pb-2">
+            <Systemtimer endsAt={rest.endsAt} />
+            <Button full variant="secondary" onClick={() => {
+              setTimerOffen(false);
+              setPulsOffen(true);
+            }}>Puls und Erholung prüfen</Button>
+          </div>
+        </Sheet>
+      )}
       {umfang && umfangOffen && (
         <Sheet open title="Restliches Training" onClose={() => setUmfangOffen(false)}>
           <div className="space-y-3">
@@ -1671,6 +1698,7 @@ export function SessionRunner() {
       </Sheet>
     </TrainingsRahmen>
     </DockSlotContext.Provider>
+    </WatchEmpfang>
     </CountdownMusik.Provider>
   );
 }

@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useMemo, useState } from "react";
 import { AtlasMark } from "@/components/trainer/AtlasMark";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FitnessTransfer } from "@/components/session/FitnessTransfer";
 import { Button } from "@/components/ui/Button";
 import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
@@ -458,6 +459,7 @@ export function HistoryTab() {
                     {s.note && (
                       <p className="rounded-inner bg-surface-0 px-3 py-2 text-sm text-muted">„{s.note}“</p>
                     )}
+                    <FitnessTransfer session={s} />
                     {loeschZeile(key, () => void deleteSession(realIdx))}
                   </div>
                 )}

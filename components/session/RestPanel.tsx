@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { Minus, Pencil, Plus, Undo2 } from "lucide-react";
+import { ChevronUp, Minus, Pencil, Plus, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { INTENSITY_OPTIONS, RIR_OPTIONS, Scale } from "@/components/workout/Scale";
 import { Pressable } from "@/components/ui/pressable";
@@ -61,7 +61,9 @@ export function RestPanel({
   onMehrPause,
   onSub,
   onSkip,
+  onTimer,
 }: {
+  onTimer: () => void;
   /** Ende der Pause, Epoch-Millisekunden. */
   endsAt: number;
   total: number;
@@ -112,12 +114,15 @@ export function RestPanel({
         </p>
         {atlas}
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <p className="order-2 text-sm font-bold text-muted">
-              {over ? "Pause vorbei" : "Pause"}
+          <button type="button" aria-label="Pausentimer und Sperrbildschirm" aria-haspopup="dialog"
+            className="flex min-h-11 min-w-0 items-center gap-2 text-left" onClick={onTimer}>
+            <span className="order-2 text-sm font-bold text-muted">
+              <span className="flex items-center gap-0.5 text-accent-ink">
+                {over ? "Pause vorbei" : "Pause"} <ChevronUp size={15} aria-hidden />
+              </span>
               <span className="block text-xs tabular-nums">von {fmtClock(total)}</span>
-            </p>
-            <motion.p
+            </span>
+            <motion.span
               animate={over && !reduce ? { scale: [1, 1.04, 1] } : undefined}
               transition={{ duration: 0.2, ease: "easeOut" }}
               className={cn("origin-left font-display text-4xl font-extrabold leading-none tabular-nums",
@@ -125,8 +130,8 @@ export function RestPanel({
               aria-hidden
             >
               {over ? "Los" : fmtClock(left)}
-            </motion.p>
-          </div>
+            </motion.span>
+          </button>
           <div className="flex flex-col items-end gap-1 pb-1">
             {onMehrPause && (
               <Button type="button" className="min-h-12 whitespace-nowrap px-3 text-sm" onClick={onMehrPause}>

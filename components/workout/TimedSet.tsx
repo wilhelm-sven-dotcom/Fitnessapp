@@ -4,6 +4,7 @@ import { Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { useCountdownSignal } from "@/components/session/RestCues";
+import { Systemtimer } from "@/components/session/Systemtimer";
 import { Pressable } from "@/components/ui/pressable";
 import { primeAudio } from "@/lib/beep";
 import { fmtClock } from "@/lib/format";
@@ -114,6 +115,11 @@ export function TimedSet({
       >
         <RotateCcw size={20} />
       </Pressable>
+      {start != null && ziel > 0 && !fertig && (
+        <div className="w-full">
+          <Systemtimer endsAt={start + ziel * 1000} kompakt />
+        </div>
+      )}
     </div>
   );
 }

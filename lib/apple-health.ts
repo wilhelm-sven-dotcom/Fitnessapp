@@ -3,6 +3,8 @@ import { todayKey } from "@/lib/session-model";
 type Werte = {
   schlafMin?: number;
   ruhepuls?: number;
+  /** Streuung der normalen Schlagabstände (SDNN), keine RMSSD-Messung. */
+  hrvMs?: number;
   aktivMinGestern?: number;
 };
 
@@ -23,13 +25,50 @@ function begrenze(wert: unknown, min: number, max: number) {
     : undefined;
 }
 
-function auszug(datum: string, werte: Werte, ueblich: Werte): HealthAuszug {
+function tageswerte(werte: Werte): Werte {
   const schlafMin = begrenze(werte.schlafMin, 1, 16 * 60);
   const ruhepuls = begrenze(werte.ruhepuls, 20, 200);
+  const hrvMs = begrenze(werte.hrvMs, 1, 300);
   const aktivMinGestern = begrenze(werte.aktivMinGestern, 0, 1440);
-  if (schlafMin == null && ruhepuls == null && aktivMinGestern == null)
-    throw new Error(KEINE_DATEN);
-  return { datum, schlafMin, ruhepuls, aktivMinGestern, ueblich };
+  return { schlafMin, ruhepuls, ...(hrvMs != null && { hrvMs }), aktivMinGestern };
+}
+
+function auszug(datum: string, werte: Werte, ueblich: Werte): HealthAuszug {
+  const aktuell = tageswerte(werte);
+  if (Object.values(aktuell).every((n) => n == null)) throw new Error(KEINE_DATEN);
+  return { datum, ...aktuell, ueblich };
+}
+
+export type HealthEingabe = Partial<Record<Exclude<keyof Werte, "schlafMin"> | "schlafStd", string>>;
+
+/** Die manuelle Eingabe bleibt ebenfalls nur bis zum Schließen im Check-in.
+ * Für den Schlaf nutzt die Tastatur hier Stunden statt Minuten. */
+export function healthVonHand(aktuell: HealthEingabe, ueblich: HealthEingabe, heute = new Date()) {
+  function lese(felder: HealthEingabe) {
+    const zahlen: Werte = {};
+    for (const key of Object.keys(felder) as (keyof HealthEingabe)[]) {
+      const eingabe = felder[key]?.trim();
+      if (!eingabe) continue;
+      if (!/^\d+(?:[.,]\d+)?$/.test(eingabe)) throw new Error("Bitte gib nur Zahlen ein.");
+      const wert = Number(eingabe.replace(",", "."));
+      if (key === "schlafStd") zahlen.schlafMin = wert * 60;
+      else zahlen[key] = wert;
+    }
+    const werte = tageswerte(zahlen);
+    if (zahlen.schlafMin != null && werte.schlafMin == null)
+      throw new Error("Prüfe die Schlafdauer in Stunden (höchstens 16).");
+    if (zahlen.ruhepuls != null && werte.ruhepuls == null)
+      throw new Error("Prüfe den Ruhepuls (20 bis 200 Schläge/min).");
+    if (zahlen.hrvMs != null && werte.hrvMs == null)
+      throw new Error("Prüfe die HRV (1 bis 300 ms).");
+    if (zahlen.aktivMinGestern != null && werte.aktivMinGestern == null)
+      throw new Error("Prüfe die Trainingsminuten (0 bis 1440).");
+    return werte;
+  }
+  const werte = lese(aktuell);
+  if (Object.values(werte).every((n) => n == null))
+    throw new Error("Gib mindestens einen aktuellen Wert ein.");
+  return auszug(todayKey(heute), werte, lese(ueblich));
 }
 
 function median(werte: (number | undefined)[], minimum = 5) {
@@ -37,6 +76,18 @@ function median(werte: (number | undefined)[], minimum = 5) {
   if (liste.length < minimum) return undefined;
   const i = liste.length >> 1;
   return liste.length % 2 ? liste[i] : Math.round((liste[i - 1] + liste[i]) / 2);
+}
+
+/** Jeder Tag zählt einmal. Wie viele Messungen die Uhr an einzelnen Tagen
+ * gemacht hat, verschiebt den Vergleich dadurch nicht. */
+function vergleich(vorher: Werte[]): Werte {
+  const hrvMs = median(vorher.map((x) => x.hrvMs));
+  return {
+    schlafMin: median(vorher.map((x) => x.schlafMin)),
+    ruhepuls: median(vorher.map((x) => x.ruhepuls)),
+    ...(hrvMs != null && { hrvMs }),
+    aktivMinGestern: median(vorher.map((x) => x.aktivMinGestern)),
+  };
 }
 
 function zeitpunkt(datum?: string) {
@@ -64,11 +115,25 @@ function dauer(zeiten: Zeitraum[]) {
 
 const SCHLAF = "HKCategoryTypeIdentifierSleepAnalysis";
 const PULS = "HKQuantityTypeIdentifierRestingHeartRate";
+const HRV = "HKQuantityTypeIdentifierHeartRateVariabilitySDNN";
 const AKTIV = "HKQuantityTypeIdentifierAppleExerciseTime";
 const schlaeft = /^HKCategoryValueSleepAnalysisAsleep(?:Core|Deep|REM|Unspecified)?$/;
 
 function lokalerTag(heute: Date, versatz: number, stunde = 0) {
   return new Date(heute.getFullYear(), heute.getMonth(), heute.getDate() + versatz, stunde);
+}
+
+/** Kurzbefehle dürfen zurückliegende Tageswerte mitliefern. Pauschale
+ * Referenzen aus einer Datei oder undatierte Angaben werden nicht verwendet. */
+function kurzbefehlVergleich(verlauf: unknown, heute: Date) {
+  if (!Array.isArray(verlauf)) return {};
+  const gueltig = new Set(Array.from({ length: tage }, (_, i) => todayKey(lokalerTag(heute, -i - 1))));
+  const vorher = new Map<string, Werte>();
+  for (const tag of verlauf) {
+    if (gueltig.has(tag?.datum) && !vorher.has(tag.datum))
+      vorher.set(tag.datum, tageswerte(tag));
+  }
+  return vergleich([...vorher.values()]);
 }
 
 function xmlLeser(heute: Date) {
@@ -79,6 +144,7 @@ function xmlLeser(heute: Date) {
     mittag: +lokalerTag(heute, -i, 12),
     schlaf: [] as Zeitraum[],
     puls: [] as number[],
+    hrv: new Map<number, number>(),
     aktiv: [] as Zeitraum[],
     ring: undefined as number | undefined,
   }));
@@ -88,6 +154,7 @@ function xmlLeser(heute: Date) {
       !tag.startsWith("<ActivitySummary") &&
       !tag.includes(SCHLAF) &&
       !tag.includes(PULS) &&
+      !tag.includes(HRV) &&
       !tag.includes(AKTIV)
     )
       return;
@@ -113,6 +180,11 @@ function xmlLeser(heute: Date) {
       const puls = begrenze(d.value, 20, 200);
       const t = tagebuch.find((x) => x.datum === todayKey(new Date(start)));
       if (t && puls != null && t.puls.length < 1000) t.puls.push(puls);
+    } else if (d.type === HRV && d.unit === "ms") {
+      const hrv = begrenze(d.value, 1, 300);
+      const tag = todayKey(new Date(start));
+      const t = tagebuch.find((x) => x.datum === tag);
+      if (t && hrv != null && t.hrv.size < 1000 && !t.hrv.has(start)) t.hrv.set(start, hrv);
     } else if (d.type === AKTIV && d.unit === "min") {
       const min = begrenze(d.value, 1, 1440);
       const tag = todayKey(new Date(start));
@@ -126,20 +198,17 @@ function xmlLeser(heute: Date) {
     const [jetzt, ...vorher] = tagebuch.map((t) => ({
       schlafMin: begrenze(dauer(t.schlaf), 1, 16 * 60),
       ruhepuls: median(t.puls, 1),
+      hrvMs: median([...t.hrv.values()], 1),
       aktivMinGestern: t.ring ?? dauer(t.aktiv),
     }));
-    return auszug(todayKey(heute), jetzt, {
-      schlafMin: median(vorher.map((x) => x.schlafMin)),
-      ruhepuls: median(vorher.map((x) => x.ruhepuls)),
-      aktivMinGestern: median(vorher.map((x) => x.aktivMinGestern)),
-    });
+    return auszug(todayKey(heute), jetzt, vergleich(vorher));
   }
   return { eintrag, ergebnis };
 }
 
 /** Apples entpackte export.xml kann sehr groß sein. Der Text wird abschnittsweise
  * gelesen, inklusive über Abschnittsgrenzen reichender Tags. Kleine Kurzbefehle
- * dürfen alternativ die drei Tageswerte als JSON-Wörterbuch bereitstellen. */
+ * dürfen alternativ Tageswerte als JSON-Wörterbuch bereitstellen. */
 export async function leseHealthDatei(
   datei: Blob,
   heute = new Date(),
@@ -168,7 +237,7 @@ export async function leseHealthDatei(
         }
         if (json.datum !== todayKey(heute))
           throw new Error("Die Datei muss das heutige Datum enthalten.");
-        return auszug(json.datum, json, {});
+        return auszug(json.datum, json, kurzbefehlVergleich(json.verlauf, heute));
       }
     }
     anfang ||= /<HealthData[\s>]/.test(text);
@@ -194,9 +263,17 @@ export function healthVorschlag(h: HealthAuszug) {
     (h.schlafMin < 360 || (h.ueblich.schlafMin != null && h.schlafMin <= h.ueblich.schlafMin - 90));
   const puls =
     h.ruhepuls != null && h.ueblich.ruhepuls != null && h.ruhepuls >= h.ueblich.ruhepuls + 8;
+  // Trainingsregel, kein klinischer Grenzwert. Eine einzelne HRV-Abweichung
+  // (z. B. andere Messzeit) rechtfertigt keine Änderung des Plans.
+  const hrv =
+    h.hrvMs != null && h.ueblich.hrvMs != null &&
+    h.hrvMs <= h.ueblich.hrvMs * 0.75 && h.ueblich.hrvMs - h.hrvMs >= 5;
   const aktiv =
     h.aktivMinGestern != null &&
     h.ueblich.aktivMinGestern != null &&
     h.aktivMinGestern >= Math.max(60, 2 * h.ueblich.aktivMinGestern);
-  return { kurz, puls, aktiv, energieNiedrig: Number(kurz) + Number(puls) + Number(aktiv) >= 2 };
+  return {
+    kurz, puls, aktiv, ...(h.hrvMs != null && { hrv }),
+    energieNiedrig: [kurz, puls, aktiv, hrv].filter(Boolean).length >= 2,
+  };
 }

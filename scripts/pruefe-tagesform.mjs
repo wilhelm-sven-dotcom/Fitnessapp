@@ -7,7 +7,9 @@ import { require } from "tsx/cjs/api";
 import { starteServer } from "./lib/testdaten.mjs";
 
 const { STUDIO_EQUIP: equip } = require("../lib/exercises.ts", import.meta.url);
-const { server, base } = await starteServer(spawn, 3297);
+const extern = process.env.PW_TAGESFORM_BASE;
+const { server, base } = extern ? { base: new URL(extern).origin } : await starteServer(spawn, 3297);
+assert.ok(/^https?:\/\//.test(base));
 const ort = { id: "gym_studio", name: "Teststudio", equip, nurGeraete: true, nurLifeFitness: true };
 const settings = {
   onboarded: true,
@@ -63,11 +65,11 @@ try {
   });
   await ctx.routeWebSocket("**/*", (ws) => ws.close());
   const fehler = [];
-  await ctx.route("**/*", (route) => {
+  await ctx.route("**/*", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     if (
-      /testgeheimnis|aktivMinGestern|ruhepuls|schlafMin/i.test(req.url() + (req.postData() ?? ""))
+      /testgeheimnis|aktivMinGestern|ruhepuls|schlafMin|hrvMs/i.test(req.url() + (req.postData() ?? ""))
     )
       fehler.push("Exportdaten im Netzwerk");
     if (
@@ -76,7 +78,10 @@ try {
       url.pathname.startsWith("/api/")
     )
       return route.abort();
-    return route.continue();
+    const headers = await req.allHeaders();
+    delete headers.cookie;
+    delete headers.authorization;
+    return route.continue({ headers });
   });
   await ctx.addInitScript(
     ({ origin, daten }) => {
@@ -98,7 +103,40 @@ try {
   const schlaf = button(gruppe("Schlaf"), "schlecht");
 
   await button(pg, "Tagesform prüfen").click();
-  await dialog.locator("summary").filter({ hasText: "Apple Health" }).click();
+  const health = dialog.locator("summary").filter({ hasText: "Apple Health" });
+  await health.click();
+  await button(dialog, "Werte eingeben").click();
+  const hrv = dialog.getByLabel("HRV (ms) aktuell");
+  await hrv.fill("301");
+  await button(dialog, "Werte auswerten").click();
+  await dialog.getByText(/Prüfe die HRV/).waitFor();
+  await health.click();
+  await hrv.waitFor({ state: "detached" });
+  await health.click();
+  await button(dialog, "Werte eingeben").click();
+  assert.equal(await hrv.inputValue(), "", "Schließen verwirft angefangene Messwerte");
+  await pg.setViewportSize({ width: 320, height: 568 });
+  await hrv.fill("38");
+  await dialog.getByLabel("HRV (ms) üblich").fill("60");
+  await dialog.getByLabel("Ruhepuls aktuell").fill("65");
+  await dialog.getByLabel("Ruhepuls üblich").fill("54");
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await button(dialog, "Werte auswerten").click();
+  await dialog.getByText("38 ms · sonst 60 ms").waitFor();
+  const hinweis = dialog.getByText(/niedrigere HRV als üblich/);
+  await hinweis.waitFor();
+  const energie = button(gruppe("Energie"), "schlecht");
+  assert.equal(await energie.getAttribute("aria-pressed"), "false");
+  await pg.setViewportSize({ width: 375, height: 760 });
+  if (process.env.PW_TAGESFORM_BILD) {
+    await hinweis.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await pg.screenshot({ path: process.env.PW_TAGESFORM_BILD });
+  }
+  await button(dialog, "Energie auf „schlecht“ setzen").click();
+  assert.equal(await energie.getAttribute("aria-pressed"), "true");
+  await button(gruppe("Energie"), "ok").click();
+  assert.equal(await energie.getAttribute("aria-pressed"), "false");
+  console.log("OK   HRV und Ruhepuls bei 320 px, Vorschlag erst nach Bestätigung und manuell änderbar");
   await dialog.getByLabel("Apple-Health-Datei").setInputFiles({
     name: "kurzbefehl.json",
     mimeType: "application/json",
@@ -107,12 +145,14 @@ try {
         datum: today.date,
         schlafMin: 320,
         ruhepuls: 58,
+        hrvMs: 43,
         aktivMinGestern: 20,
         notiz: "Testgeheimnis",
       }),
     ),
   });
   await dialog.getByText(/58 Schläge/).waitFor();
+  await dialog.getByText(/43 ms · Vergleich fehlt/).waitFor();
   assert.equal(await schlaf.getAttribute("aria-pressed"), "false");
   await button(dialog, "Schlaf auf „schlecht“ setzen").click();
   assert.equal(await schlaf.getAttribute("aria-pressed"), "true");
@@ -147,7 +187,7 @@ try {
   assert.ok(aktiv.readiness.score < 0.4);
   assert.doesNotMatch(
     await pg.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
-    /testgeheimnis|aktivMinGestern|ruhepuls|schlafMin/i,
+    /testgeheimnis|aktivMinGestern|ruhepuls|schlafMin|hrvMs/i,
   );
   assert.deepEqual(fehler, []);
   console.log(
@@ -155,5 +195,5 @@ try {
   );
 } finally {
   await browser?.close();
-  server.kill("SIGTERM");
+  server?.kill("SIGTERM");
 }

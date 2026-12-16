@@ -1,5 +1,7 @@
 "use client";
 
+import { Systemtimer } from "@/components/session/Systemtimer";
+import { WatchEinrichtung } from "@/components/workout/WatchEmpfang";
 import { Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { setCueVolume as setBeepCueVolume, TON_STUFEN } from "@/lib/beep";
@@ -118,8 +120,10 @@ export function GymSection() {
           checked={settings.keepAwake !== false}
           onChange={setKeepAwake}
           label="Display bleibt an"
-          hint="Der Bildschirm bleibt wach, solange die App offen ist — kein Sperrbildschirm im Gym, auch zwischen den Übungen."
+          hint="Spotter bittet das Gerät, den Bildschirm im Training wach zu halten. Der Energiesparmodus kann das verhindern."
         />
+        <Systemtimer />
+        <WatchEinrichtung />
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-fg">Signalton-Lautstärke</p>

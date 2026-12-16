@@ -1,6 +1,7 @@
 "use client";
 
-import { Mic } from "lucide-react";
+import { Mic, Watch } from "lucide-react";
+import { useWatchSatz, WatchEinrichtung } from "./WatchEmpfang";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
@@ -27,6 +28,16 @@ export function SatzDiktat({
   const [text, setText] = useState<string | null>(null);
   const [hoert, setHoert] = useState(false);
   const [fehler, setFehler] = useState(false);
+  const [vonUhr, setVonUhr] = useState(false);
+  const watch = useWatchSatz(vorschlag => {
+    // Keinen gerade bearbeiteten Satz oder offenen Dialog verdrängen.
+    if (text !== null || document.querySelector('[role="dialog"]') ||
+        document.activeElement?.matches("textarea, input, [contenteditable=true]")) return false;
+    setFehler(false);
+    setVonUhr(true);
+    setText(vorschlag);
+    return true;
+  });
   const mikro = useRef<(() => void) | null>(null);
   const unterstuetzt = text !== null && !!sprachErkennung();
   useEffect(() => () => mikro.current?.(), []);
@@ -74,24 +85,27 @@ export function SatzDiktat({
         aria-haspopup="dialog"
         onClick={(event) => {
           ausloeser.current = event.currentTarget;
+          setVonUhr(false);
           setFehler(false);
           setText("");
         }}
       >
-        <Mic size={20} aria-hidden />
+        {watch === "an" ? <Watch size={20} aria-hidden /> : <Mic size={20} aria-hidden />}
         Diktat
       </Button>
       {text != null &&
         createPortal(
-          <Sheet open title="Satz diktieren" onClose={abbrechen}>
+          <Sheet open title={vonUhr ? "Satz von der Uhr" : "Satz diktieren"} onClose={abbrechen}>
             <div className="space-y-3">
               <p className="font-bold">
                 {uebung} · {satz}
               </p>
               <p id={hinweis} className="text-sm leading-snug text-muted">
-                Sag zum Beispiel „{beispiel}“. Du kannst auch tippen oder das Mikrofon deiner Tastatur nutzen.
+                {vonUhr
+                  ? "Prüfe Übung und Werte. Erst nach deiner Bestätigung zählt der Satz."
+                  : <>Sag zum Beispiel „{beispiel}“. Du kannst auch tippen oder das Mikrofon deiner Tastatur nutzen.</>}
               </p>
-              {unterstuetzt && (
+              {unterstuetzt && !vonUhr && (
                 <div className="space-y-1.5">
                   <p className="text-xs leading-snug text-muted" id={hinweis + "-mikro"}>
                     Bei „Jetzt sprechen“ kann dein Browser die Aufnahme an seinen Sprachdienst senden.
@@ -103,7 +117,7 @@ export function SatzDiktat({
                 </div>
               )}
               <textarea
-                autoFocus={!unterstuetzt}
+                autoFocus={!unterstuetzt && !vonUhr}
                 readOnly={hoert}
                 lang="de"
                 rows={2}
@@ -163,6 +177,7 @@ export function SatzDiktat({
               <p className="text-xs text-muted">
                 Die App speichert nur die bestätigten Werte.
               </p>
+              {!vonUhr && <WatchEinrichtung />}
             </div>
           </Sheet>,
           document.body,

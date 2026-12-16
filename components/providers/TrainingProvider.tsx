@@ -151,6 +151,8 @@ export interface CustomExerciseInput {
 
 /** What a just-saved session achieved — feeds the "Sieger-Moment" takeover. */
 export interface SessionSummary {
+  /** Nur die wirklich gespeicherte Einheit für den lokalen Export. */
+  gespeichert?: LoggedSession;
   sets: number;
   tonnage: number; // kg moved this session
   prs: number; // records set today
@@ -1707,7 +1709,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       const stabi = stabiEintraege(state.rueckenStabi);
       if (stabi.length) newSession.rueckenStabi = stabi;
       const durationMin = liegengeblieben ? null : sessionMinutes(state.startedAt, jetzt);
-      if (durationMin != null) newSession.durationMin = durationMin;
+      if (durationMin != null) {
+        newSession.durationMin = durationMin;
+        newSession.endedAt = jetzt;
+      }
       const noteText = (state.note ?? "").trim();
       if (noteText) newSession.note = noteText;
       if (state.readiness) newSession.readiness = state.readiness;
@@ -1748,7 +1753,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         readiness: state.readiness ?? null,
       });
       newSession.debrief = debrief;
-      const summary: SessionSummary = { ...core, debrief };
+      const summary: SessionSummary = { ...core, debrief, gespeichert: newSession };
       if (durationMin != null) summary.durationMin = durationMin;
       setSaving(true);
       const gespeichert = await storage.setJSON(KEYS.log, newLog, { still: true });
