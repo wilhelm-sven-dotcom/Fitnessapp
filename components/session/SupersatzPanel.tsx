@@ -43,9 +43,9 @@ export function SupersatzStart({
               </span>
               <span className="min-w-0 flex-1 break-words">{ex.name}</span>
               {onBesetzt && (
-                <Button aria-label={`Gerät besetzt · ${ex.name}`} aria-haspopup="dialog"
-                  variant="secondary" className="px-2 text-sm" onClick={onBesetzt}>
-                  Besetzt
+                <Button type="button" aria-label={`Gerät belegt · ${ex.name}`} aria-haspopup="dialog"
+                  variant="secondary" className="shrink-0 bg-sonne px-2 text-sm text-sonne-auf min-[375px]:px-3" onClick={onBesetzt}>
+                  Belegt
                 </Button>
               )}
             </p>

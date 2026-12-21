@@ -33,7 +33,8 @@ export function Toaster() {
       className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-5"
       style={
         imTraining
-          ? { top: "calc(env(safe-area-inset-top) + 6.5rem)" }
+          // Auf kleinen Displays die Korrektur oberhalb des ATLAS-Tipps halten.
+          ? { top: "clamp(calc(env(safe-area-inset-top) + 0.25rem), 100dvh - var(--satz-h, 0px) - 5rem, calc(env(safe-area-inset-top) + 6.5rem))" }
           : { bottom: "calc(var(--nav-h, 5rem) + 0.75rem)" }
       }
     >

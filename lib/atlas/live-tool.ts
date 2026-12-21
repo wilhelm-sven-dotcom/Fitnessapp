@@ -1,8 +1,8 @@
 /**
  * ATLAS' Reaktion auf einen eben beendeten Satz: EINE kurze Ansage mit Blick
  * auf die ganze Einheit (Transkript), dazu höchstens EIN Eingriff. Die
- * Oberfläche zeigt sofort eine feste Zeile; die Antwort ersetzt sie, sobald
- * sie da ist. Ohne Schlüssel oder ohne Netz bleibt es bei der festen Zeile.
+ * Oberfläche zeigt den nächsten Schritt sofort. Die Antwort kann eine
+ * Erklärung ergänzen. Auch ohne Netzwerk bleibt die Empfehlung sichtbar.
  */
 
 export interface CoachReactAdjustment {
@@ -57,6 +57,7 @@ export const LIVE_RULES = [
   "Gib nur bei passenden Daten einen konkreten Technikhinweis aus dem Katalog. Du kannst die Ausführung nicht sehen. Gewichte müssen auf die Gewichtsstufe am Ort passen.",
   "RIR heißt „Reps in Reserve“: wie viele Wiederholungen nach dem Satz noch möglich gewesen wären. „12 Wdh, RIR 1“ ist ein harter, guter Satz.",
   "say ist deine Ansage. Sie steht in der Pause in einer kleinen Sprechblase und wird auf Wunsch vorgelesen, darum höchstens zwei kurze Sätze. Du kannst dich auf frühere Sätze oder Übungen der Einheit beziehen.",
+  "Die App zeigt Gewicht und Wiederholungsziel separat. Gib in say nur eine Erklärung oder einen Technikhinweis. Keine eigene Vorgabe zu Gewicht oder Wiederholungszahl.",
   "Die Einheit darf länger dauern. Respektiere freiwillige Zusatzsätze. Keine Zeitwarnungen, kein Drängen und keine Kürzungen aus Zeitgründen. Richte Pausen nach Anstrengung und Erholung.",
   "Maßgeblich sind die aktuellen Einträge inklusive aller Korrekturen und ergänzten Übungen. Beziehe deren Belastung ein. Halte die Rückmeldung unter 110 Zeichen.",
   "adjustment bleibt null, solange die Zahlen keinen Eingriff begründen. weight ändert nur den nächsten offenen Satz dieser Übung um eine Gewichtsstufe. Steigere nur bei erreichtem oberen Wiederholungsziel und RIR ab 3, maximal 10 Prozent. Bei Überlastung eher reduzieren. rest verlängert die laufende Pause um 15 bis 120 Sekunden.",

@@ -3,15 +3,18 @@ import { describe, it } from "node:test";
 import {
   doneWorkSets,
   firstOpenWorkSet,
+  korrigiereSatz,
   ladeTrainingsstand,
+  nachPause,
   nextOpenItemIndex,
   nextSetPreview,
   persistActiveState,
   type ActiveSessionState,
 } from "@/lib/active-session";
-import { besetzt } from "@/lib/besetzt";
+import { besetzt, besetztInPause, stationNachPause } from "@/lib/besetzt";
 import { LIB, STUDIO_EQUIP } from "@/lib/exercises";
 import { NEUTRAL_SCALE } from "@/lib/readiness";
+import { restSecFor } from "@/lib/session-time";
 import { satz, warm } from "./helfer";
 import { frischerSpeicher } from "./speicher-attrappe";
 
@@ -51,6 +54,92 @@ const start = (...ids: string[]): ActiveSessionState => {
 const vorschlag = (st: ActiveSessionState, id = st.session.items[st.currentIndex].id) =>
   besetzt(st, id, katalog, STUDIO_EQUIP);
 const reihe = (st: ActiveSessionState) => st.session.items.map((t) => t.id);
+
+describe("Gerät belegt während der Pause", () => {
+  const pausiert = (...ids: string[]) => {
+    const st = start(...ids);
+    st.entries.p0 = [warm(15), satz(42.5, 10, 2), leer()];
+    st.rest = { itemId: "p0", setIdx: 1, total: 120, endsAt: Date.now() + 85_000 };
+    return st;
+  };
+  const ziel = (st: ActiveSessionState) => stationNachPause(st, katalog);
+  const melden = (st: ActiveSessionState, id: string) => besetztInPause(st, id, katalog, STUDIO_EQUIP);
+
+  it("erhält Uhr und Satz beim Vorziehen, Korrigieren, Neuladen und Zurücknehmen", async () => {
+    frischerSpeicher();
+    const st = pausiert("chest_press_machine", "leg_press");
+    assert.equal(ziel(st), "p0");
+    assert.equal(melden(st, "p1"), null);
+    const neu = melden(st, "p0")!.stand;
+    assert.equal(neu.rest, st.rest);
+    assert.equal(neu.entries, st.entries);
+    assert.equal(ziel(neu), "p1");
+    assert.deepEqual(reihe(st), ["p0", "p1"]);
+    assert.deepEqual(reihe(neu), ["p1", "p0"]);
+    const korrigiert = korrigiereSatz(neu, "p0", 1, satz(45, 9, 1));
+    assert.ok(await persistActiveState(korrigiert));
+    const { laufend } = await ladeTrainingsstand();
+    assert.ok(laufend);
+    assert.deepEqual(laufend.rest, st.rest);
+    assert.deepEqual(laufend.zurueckgestellt, ["p0"]);
+    assert.equal(ziel(laufend), "p1");
+    const weiter = nachPause(laufend, katalog);
+    assert.equal(weiter.session.items[weiter.currentIndex].id, "p1");
+    assert.equal(weiter.entries.p0[1].rir, 1);
+    const undo = korrigiereSatz(laufend, "p0", 1, null);
+    assert.equal(undo.rest, undefined);
+    assert.equal(firstOpenWorkSet(undo.entries.p0), 1);
+    assert.deepEqual(undo.entries.p1, st.entries.p1);
+  });
+
+  it("meldet nach dem letzten Satz die kommende Station und respektiert einen manuellen Wechsel", () => {
+    const st = pausiert("chest_press_machine", "leg_press", "curl_machine");
+    st.entries.p0.pop();
+    assert.equal(ziel(st), "p1");
+    assert.equal(melden(st, "p0"), null);
+    const neu = melden(st, "p1")!.stand;
+    assert.deepEqual(reihe(neu), ["p0", "p2", "p1"]);
+    assert.equal(ziel(neu), "p2");
+    assert.equal(neu.currentIndex, 1);
+    assert.equal(neu.rest, st.rest);
+    st.currentIndex = 2;
+    assert.equal(ziel(st), "p2");
+    assert.equal(melden(st, "p1"), null);
+    assert.equal(ziel(melden(st, "p2")!.stand), "p1");
+  });
+
+  it("löst den betroffenen Supersatz auf und rechnet die Wechselzeit an", () => {
+    const st = pausiert("chest_press_machine", "cable_row");
+    st.session.supersatz = ["p0", "p1"];
+    st.supersatzBereit = true;
+    const beginn = Date.now() - 12_000;
+    st.rest = { itemId: "p0", setIdx: 1, total: 30, endsAt: beginn + 30_000 };
+    assert.equal(ziel(st), "p1");
+    const v = melden(st, "p1")!;
+    const sek = restSecFor(katalog.get("chest_press_machine")!);
+    assert.equal(v.getrennt, true);
+    assert.equal(v.stand.session.supersatz, undefined);
+    assert.deepEqual(v.stand.rest, { ...st.rest, total: sek, endsAt: beginn + sek * 1000 });
+    assert.equal(ziel(v.stand), "p0");
+    assert.equal(nachPause(v.stand, katalog).currentIndex, 0);
+    assert.equal(st.rest.total, 30);
+  });
+
+  it("schützt geschonte Bereiche, Prüfungen, unpassende Pausen und die letzte offene Übung", () => {
+    const st = pausiert("chest_press_machine", "leg_press");
+    assert.equal(besetztInPause(st, "p0", katalog, STUDIO_EQUIP, ["quads"]), null);
+    assert.equal(melden({ ...st, phase: "finish" }, "p0"), null);
+    assert.equal(melden({ ...st, session: { ...st.session, variant: "exam" } }, "p0"), null);
+    assert.equal(melden({ ...st, rest: undefined }, "p0"), null);
+    for (const setIdx of [0, 2, 3]) {
+      assert.equal(ziel({ ...st, rest: { ...st.rest!, setIdx } }), undefined);
+    }
+    st.entries.p1 = [satz(60, 9), satz(60, 8)];
+    assert.equal(melden(st, "p0"), null);
+    st.entries.p0.pop();
+    assert.equal(ziel(st), undefined);
+  });
+});
 
 describe("Station besetzt", () => {
   it("zieht eine vorhandene Kraftübung anderer Muskeln vor und führt zum ersten offenen Satz zurück", () => {

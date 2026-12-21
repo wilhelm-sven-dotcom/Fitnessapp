@@ -141,11 +141,18 @@ Einschätzung direkt über der Pausenuhr. Die erste Einschätzung entsteht
 auch offline. Bei aktivierter Live-Begleitung kann der Server die Ansage
 ergänzen. Antworten auf überholte Eingaben oder Pläne werden verworfen.
 
-- **Gewicht anpassen** gilt für den nächsten offenen Satz derselben Übung.
-  Tippe auf die vorgeschlagene Last oder stelle sie mit Minus und Plus ein.
-  Für eine Steigerung müssen das obere Wiederholungsziel und mindestens drei
-  Wiederholungen in Reserve erreicht sein. ATLAS beachtet die Stufen der
-  Maschine bzw. der Hantel und empfiehlt höchstens zehn Prozent mehr.
+- **Erhöhen, Halten oder Senken** steht bei Übungen mit Gewicht direkt über
+  der Pausenuhr und danach über der Eingabe. ATLAS nennt Gewicht und
+  Wiederholungsziel. Über **Übernehmen** änderst du genau den nächsten offenen
+  Satz dieser Übung. Die Vorschau und der Eintragsknopf zeigen die tatsächlich
+  eingestellte Last. Mit Minus und Plus kannst du sie selbst wählen.
+- **Reserve** gibt an, wie viele Wiederholungen noch möglich gewesen wären.
+  Für eine Steigerung im nächsten Satz müssen das obere Wiederholungsziel
+  und mindestens drei Wiederholungen in Reserve erreicht sein. ATLAS beachtet
+  die Stufen der Maschine bzw. der Hantel und empfiehlt höchstens zehn Prozent
+  mehr. Bei null Reserve schlägt ATLAS nach Möglichkeit eine leichtere Stufe
+  vor. Nach dem letzten Satz zeigt **Nächstes Mal** eine Einschätzung aus
+  der ganzen Übung. Die Tagesform beim nächsten Start kann sie ändern.
 - **Korrigieren** öffnet den eben eingetragenen Satz. Den Stift gibt es
   auch an früheren Einträgen und unter **Fortschritt → Verlauf**. Erst beim
   Speichern übernimmt ATLAS die neuen Werte. Nach dem Entfernen eines
@@ -156,9 +163,12 @@ ergänzen. Antworten auf überholte Eingaben oder Pläne werden verworfen.
   Leistung einen Umfang vor. Nach der Bestätigung kommt die Übung ans Ende.
   Die aktuelle Station und die laufende Pause bleiben erhalten.
 
-- **Gerät besetzt** zieht eine geeignete andere Übung aus dem aktuellen
-  Plan vor und merkt sich die offene Station. Auch nach dem Neuladen
-  bleiben Satzdaten und Markierung erhalten.
+- **Belegt** steht am Übungsnamen und während der Pause neben der Uhr.
+  In der Pause gilt der Knopf für die nächste angezeigte Station. Prüfe
+  den Vorschlag und tippe auf **Reihenfolge ändern**. Die Pause läuft weiter,
+  die offene Station bleibt vorgemerkt und deine Sätze bleiben auch nach
+  dem Neuladen erhalten. Gibt es keine passende offene Station, kann eine
+  noch nicht begonnene Übung bei verfügbarer Alternative getauscht werden.
 - **Noch ein Satz** ergänzt nach dem letzten Arbeitssatz einen offenen
   Satz mit dem zuletzt verwendeten Gewicht. Tippe während der Pause auf
   **+ 1 Satz** oder danach auf **Noch ein Satz**. Die Pause läuft weiter.

@@ -17,7 +17,7 @@ const ZAHLWORT = ["keine", "eine", "zwei", "drei", "vier"];
 function skalaHinweis(timed: boolean, set: SetEntry): string {
   if (timed) return "1 heißt leicht, 5 heißt am Limit.";
   const v = set.rir;
-  if (v == null) return "Wie viele Wiederholungen wären noch gegangen?";
+  if (v == null) return "Wie viele Wiederholungen hättest du noch geschafft?";
   if (v === 0) return "0 heißt: keine Wiederholung mehr möglich.";
   return `${v} heißt: ${ZAHLWORT[v] ?? v} ${v === 1 ? "Wiederholung wäre" : "Wiederholungen wären"} noch gegangen.`;
 }
@@ -62,14 +62,16 @@ export function RestPanel({
   onSub,
   onSkip,
   onTimer,
+  onBesetzt,
 }: {
+  onBesetzt?: () => void;
   onTimer: () => void;
   /** Ende der Pause, Epoch-Millisekunden. */
   endsAt: number;
   total: number;
   anpassung?: RestState["anpassung"];
   atlas?: React.ReactNode;
-  gewicht?: { weniger?: () => void; mehr: () => void; paar: boolean };
+  gewicht?: { weniger?: () => void; mehr: () => void; paar: boolean; vorschlagOffen: boolean };
   onKorrektur: () => void;
   onUndo: () => void;
   set: SetEntry | undefined;
@@ -132,7 +134,14 @@ export function RestPanel({
               {over ? "Los" : fmtClock(left)}
             </motion.span>
           </button>
-          <div className="flex flex-col items-end gap-1 pb-1">
+          <div className="flex flex-wrap items-center justify-end gap-1 pb-1">
+            {onBesetzt && (
+              <Pressable type="button" aria-label="Gerät belegt" aria-haspopup="dialog"
+                aria-describedby="pause-ziel" onClick={onBesetzt}
+                className="flex min-h-12 shrink-0 touch-manipulation items-center rounded-pill border-dick border-rand bg-sonne px-2.5 font-display text-sm font-extrabold text-sonne-auf">
+                Belegt
+              </Pressable>
+            )}
             {onMehrPause && (
               <Button type="button" className="min-h-12 whitespace-nowrap px-3 text-sm" onClick={onMehrPause}>
                 +30 s Pause
@@ -171,11 +180,12 @@ export function RestPanel({
         )}
 
         {teile && (
-          <div className="mt-1.5 flex min-h-11 items-center gap-1.5 rounded-inner border-dick border-dashed border-rand px-2 py-1">
-            {!wechsel && !gewicht && <span className="shrink-0 text-sm text-muted">Als Nächstes</span>}
+          <div id="pause-ziel" className="mt-1.5 flex min-h-11 items-center gap-1.5 rounded-inner border-dick border-dashed border-rand px-2 py-1">
+
             <span className={cn("min-w-0 flex-1 text-base font-semibold text-fg",
-              wechsel ? "hyphens-auto leading-snug" : gewicht ? "truncate" : "truncate text-right")}>
-              {wechsel && <span className="block text-3xs font-bold text-muted">Supersatz · Als Nächstes</span>}
+              gewicht ? "truncate" : "hyphens-auto leading-snug")}>
+              {!gewicht && <span className="block text-3xs font-bold text-muted">{wechsel && "Supersatz · "}Als Nächstes</span>}
+              {gewicht?.vorschlagOffen && <span className="block text-3xs font-bold text-muted">Geplant</span>}
               {teile.was}
             </span>
             {gewicht && (

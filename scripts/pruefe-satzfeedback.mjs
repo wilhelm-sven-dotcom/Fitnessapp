@@ -133,7 +133,8 @@ async function pruefe(browser, width, height) {
   const ende = button(pause, "Pause beenden");
   const senken = button(feedback, /Auf 47,5\s*kg/i);
   const erhoehen = button(feedback, /Auf 42,5\s*kg/i);
-  const vorschau = pause.getByText(/^47,5\s*kg\s*×\s*\d+/);
+  const vorschau = pause.locator("#pause-ziel").getByText(/^47,5\s*kg\s*×\s*8$/);
+  const empfehlung = feedback.getByTestId("atlas-ziel");
   const korrektur = button(pause, "Satz 1 korrigieren");
 
   // Vor dem Tippen messen. Playwright würde sonst selbst zur Schaltfläche scrollen.
@@ -193,6 +194,7 @@ async function pruefe(browser, width, height) {
   await stage.getByRole("heading", { name: /Brustpresse/ }).waitFor();
   await pg.evaluate(() => document.fonts.ready.then(() => undefined));
   await sichtbar();
+  await imBild(stage.getByTestId("atlas-start"));
   await foto("satzeingabe");
   const eins = await eintragen("6", 0, senken);
   assert.equal(eins.rest.setIdx, 1);
@@ -202,6 +204,7 @@ async function pruefe(browser, width, height) {
     ...active.entries.m0.slice(2),
   ], "Kein automatischer Gewichtswechsel");
   await dock(senken, korrektur);
+  assert.match(await empfehlung.innerText(), /Senken\s*47,5 kg × 8/i);
   await foto("senken");
 
   // Eine angehaltene oder neu gestartete Uhr fällt beim Zeitsprung im Dialog auf.
@@ -217,12 +220,22 @@ async function pruefe(browser, width, height) {
   };
   await korrigiere("40", "12", 4, 7);
   await dock(erhoehen, korrektur);
+  assert.match(await empfehlung.innerText(), /Erhöhen\s*42,5 kg × 8/i);
   assert.match(await feedback.innerText(), /Satz 1\s+40 kg × 12/);
   assert.deepEqual(await pruefePause(7), [
     eins.entries.m0[0],
     { weight: "40", reps: "12", rir: 4 },
     ...eins.entries.m0.slice(2),
   ], "Korrektur darf keine Folgesätze überschreiben");
+  // Auch eine kurz eingeblendete Rückmeldung zur Korrektur verdeckt
+  // die neue Empfehlung und den Übernahmeknopf nicht.
+  await pg.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  for (const element of [empfehlung, erhoehen]) {
+    assert.ok(await element.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }), format + " · ATLAS überlagert");
+  }
   await foto("erhoehen");
   await korrigiere("50", "6", 0, 14);
   await dock(senken);
@@ -247,6 +260,7 @@ async function pruefe(browser, width, height) {
   await pause.waitFor({ state: "hidden" });
   assert.equal(await offen.getByLabel("Gewicht in kg", { exact: true }).inputValue(), "47.5");
   await sichtbar();
+  assert.match(await pg.getByTestId("satz-protokollieren").innerText(), /47,5 kg × 8$/);
   await foto("weiter");
   console.log("OK  ", format, "Vorschau, Gewicht und laufende Pause auch nach Neuladen korrekt");
 
@@ -259,12 +273,43 @@ async function pruefe(browser, width, height) {
   assert.equal(zwei.entries.m0[2].reps, "10");
   assert.equal(zwei.entries.m0[2].rir, 2);
   assert.deepEqual(zwei.entries.m0[3], soll[3]);
-  assert.match(await feedback.innerText(), /Satz 2\s+47,5 kg × 10\s+Bleib zunächst bei 47,5 kg/i);
+  assert.match(await feedback.innerText(), /Satz 2\s+47,5 kg × 10/i);
+  assert.match(await empfehlung.innerText(), /Halten\s*47,5 kg × 10/i);
   for (const text of await feedback.getByRole("button").allTextContents()) {
     const last = text.match(/Auf\s*(\d+(?:[,.]\d+)?)\s*kg/i);
     if (last) assert.ok(Number(last[1].replace(",", ".")) <= 47.5, "Keine Erhöhung bei 10 Wdh und RIR 2");
   }
   await foto("im-ziel");
+  await button(feedback, /Auf 47,5\s*kg/i).tap();
+  await ende.tap();
+  await pause.waitFor({ state: "hidden" });
+  assert.match(await pg.getByTestId("satz-protokollieren").innerText(), /47,5 kg × 10$/);
+  await zeit(130);
+  await eintragen("12", 3);
+  await dock(empfehlung);
+  assert.match(await empfehlung.innerText(), /Nächstes Mal/);
+  assert.equal(await feedback.getByRole("button").count(), 0, "Beim Abschluss kein Gewicht ändern");
+  await foto("fertig");
+  // Ein freiwilliger Zusatzsatz wird sofort wieder als aktuelles Ziel
+  // behandelt. Auch bei einer Erhöhung erst nach einem Tap übernehmen.
+  const drittePause = (await stand()).rest;
+  await button(pause, "Einen Satz hinzufügen").tap();
+  const auf50 = button(feedback, /Auf 50\s*kg/i);
+  await dock(auf50);
+  assert.match(await empfehlung.innerText(), /Erhöhen\s*50 kg × 8/i);
+  assert.equal((await stand()).entries.m0[4].weight, "47.5");
+  await pg.reload();
+  await dock(auf50);
+  await foto("mehr");
+  await auf50.tap();
+  assert.match(await empfehlung.innerText(), /Erhöht\s*50 kg × 8/i);
+  const neu = await stand();
+  assert.equal(neu.entries.m0[4].weight, "50");
+  assert.equal(neu.rest.endsAt, drittePause.endsAt);
+  await ende.tap();
+  await pause.waitFor({ state: "hidden" });
+  assert.match(await pg.getByTestId("satz-protokollieren").innerText(), /50 kg × 8$/);
+  console.log("OK  ", format, "Zusatzsatz wechselt vom Ausblick zum konkreten nächsten Satz, Erhöhung nur auf Wunsch");
   assert.deepEqual(fehler, []);
   console.log("OK  ", format, "Auch Satz 2 mit Rückmeldung, keine Steigerung bei 47,5 kg × 10 und RIR 2");
   await ctx.close();

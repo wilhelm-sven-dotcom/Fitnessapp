@@ -152,6 +152,8 @@ async function kurzplan(pg) {
   await pg.getByTestId("start").click();
   await button(pg, "Überspringen").click();
   await pg.getByLabel("Aufwärmen beenden").click();
+  await pg.getByRole("button", { name: /^Gerät belegt · Brustpresse/ }).waitFor();
+  await pg.getByRole("button", { name: /^Gerät belegt · Rudermaschine/ }).waitFor();
   await button(pg, "Beide Übungen bereit").click();
   const status = pg.getByTestId("supersatz-aktiv");
   const stage = pg.getByTestId("stage-order");
@@ -165,6 +167,8 @@ async function kurzplan(pg) {
     await feld.press("Enter");
     await pause.getByText("von " + zeit, { exact: true }).waitFor();
     await button(pause, reserve).click();
+    await button(pause, "Gerät belegt").waitFor();
+    assert.equal(await pause.getByRole("button", { name: "Nächster Satz schwerer" }).count(), 0);
     await button(pause, "Wechseln").click();
   };
   await satz(/Brustpresse/, "35", "10", "2", "0:30");

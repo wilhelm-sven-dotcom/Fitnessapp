@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import { ArrowDown, ArrowRight, ArrowUp } from "lucide-react";
+import type { GewichtsSchritt } from "@/lib/atlas/satzfeedback";
+import { fmtGewicht, fmtSatz } from "@/lib/format";
 import { AtlasMark } from "@/components/trainer/AtlasMark";
 import { Pressable } from "@/components/ui/pressable";
 import { liveLine, motivationLine } from "@/lib/trainer";
@@ -45,8 +48,12 @@ export function AtlasPanel({
     werte: string;
     live: boolean;
     text: string;
+    schritt?: GewichtsSchritt;
+    paar: boolean;
+    herkunft?: string;
     ansagen: boolean;
     aktion?: string;
+    gewichtAendern: boolean;
     uebernehmen: () => void;
   };
 }) {
@@ -74,13 +81,22 @@ export function AtlasPanel({
   useEffect(() => {
     if (!voiceOn) return;
     if (satz) {
-      // Nur während der Pause und erst nach der Bewertung. Eine Online-
-      // Antwort spricht der Runner bereits beim Eintreffen.
-      if (satz.live || !satz.ansagen) return;
-      const key = `${item.id}:${satz.nr}:${satz.werte}`;
+      // Online-Kommentare dürfen die konkrete Last weder verdecken noch
+      // ein zweites Mal ansagen. Erst nach der Bewertung sprechen.
+      const z = satz.schritt;
+      if (!satz.ansagen || (satz.live && !z)) return;
+      const key = `${item.id}:${satz.nr}:${satz.werte}:${z?.kg}:${z?.wdh}:${z?.wann}`;
       if (spokenRef.current.has(key)) return;
       spokenRef.current.add(key);
-      speak(satz.text);
+      const wann = z?.wann === "training" ? "Nächstes Mal" :
+        z?.wann === "rueckkehr" ? "Zurück an diesem Gerät" : "Nächster Satz";
+      if (!z) speak(satz.text);
+      else {
+        const last = `${fmtGewicht(z.kg)} Kilo${satz.paar ? " je Hantel" : ""}`;
+        const tipp = z.richtung === "Halten" ? `${last} beibehalten` :
+          `Auf ${last} ${z.richtung === "Erhöhen" ? "erhöhen" : "senken"}`;
+        speak(`${wann}. ${tipp}. ${z.wdh} Wiederholungen.`);
+      }
       return;
     }
     if (!line) return;
@@ -97,25 +113,42 @@ export function AtlasPanel({
   }, [line, voiceOn, item.id, done, satz]);
 
   if (satz) {
+    const z = satz.schritt;
+    const Pfeil = z?.richtung === "Erhöhen" ? ArrowUp : z?.richtung === "Senken" ? ArrowDown : ArrowRight;
     return (
       <section data-testid="satzfeedback" aria-label="ATLAS zum letzten Satz"
-        className="flex items-center gap-1.5 rounded-kachel border-dick border-rand bg-sonne px-2 py-2 text-sonne-auf min-[375px]:px-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-1.5 font-display text-xs font-extrabold tabular-nums">
-            <span className="inline-flex items-center gap-1">
-              <AtlasMark size={14} live={satz.live} /> ATLAS · Satz {satz.nr}
-            </span>
-            <span>{satz.werte}</span>
-          </div>
-          <p aria-live="polite" aria-atomic="true"
-            className="mt-0.5 break-words text-sm font-semibold leading-snug">{satz.text}</p>
+        className="rounded-kachel border-dick border-rand bg-sonne px-2 py-2 text-sonne-auf min-[375px]:px-3">
+        <div className="flex flex-wrap items-center gap-x-2 font-display text-xs font-extrabold tabular-nums">
+          <span className="inline-flex items-center gap-1">
+            <AtlasMark size={14} live={satz.live} /> ATLAS · Satz {satz.nr}
+          </span>
+          <span>{satz.werte}{satz.paar && " je Hantel"}</span>
+          {satz.herkunft && <span>{satz.herkunft}</span>}
         </div>
-        {satz.aktion && (
-          <Pressable type="button" onClick={satz.uebernehmen}
-            className="inline-flex min-h-12 touch-manipulation shrink-0 items-center rounded-pill border-dick border-rand bg-strong px-3 font-display text-sm font-extrabold tabular-nums text-on-strong">
-            {satz.aktion}
-          </Pressable>
-        )}
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
+            {z && (
+              <p data-testid="atlas-ziel"
+                className="flex flex-wrap items-center gap-x-1.5 font-display text-base font-extrabold leading-tight tabular-nums">
+                {z.wann !== "satz" && <span className="text-sm">{z.wann === "training" ? "Nächstes Mal" : "Zurück am Gerät"} ·</span>}
+                <span className="inline-flex items-center gap-0.5">
+                  <Pfeil size={18} strokeWidth={3} aria-hidden />
+                  {z.wann === "satz" && !satz.gewichtAendern && z.richtung !== "Halten"
+                    ? (z.richtung === "Erhöhen" ? "Erhöht" : "Gesenkt") : z.richtung}
+                </span>
+                <span className="whitespace-nowrap">{fmtSatz(z.kg, z.wdh, false)}</span>
+              </p>
+            )}
+            <p className="mt-0.5 break-words text-sm font-semibold leading-snug">{satz.text}</p>
+          </div>
+          {satz.aktion && (
+            <Pressable type="button" onClick={satz.uebernehmen}
+              aria-label={satz.gewichtAendern ? `${satz.aktion} übernehmen` : satz.aktion}
+              className="inline-flex min-h-12 touch-manipulation shrink-0 items-center rounded-pill border-dick border-rand bg-strong px-2.5 font-display text-sm font-extrabold tabular-nums text-on-strong">
+              {satz.gewichtAendern ? "Übernehmen" : satz.aktion}
+            </Pressable>
+          )}
+        </div>
       </section>
     );
   }

@@ -30,6 +30,57 @@ describe("ATLAS in der Satzpause", () => {
     assert.equal(rat(20, 12, 4)?.vorschlag, undefined);
     assert.equal(rat(2.5, 6, 0)?.vorschlag, undefined);
   });
+  it("gibt ohne Reserve ein konkretes Ziel und passt es nach der Bewertung an", () => {
+    const rat = (wdh: number, rir?: number, folge = offen) =>
+      satzFeedback(brust, [satz(50, wdh, rir), folge], 0, 2.5, frei)!;
+    assert.deepEqual(rat(12).schritt, { richtung: "Halten", kg: 50, wdh: 12, wann: "satz" });
+    assert.match(rat(12).text, /Reserve/);
+    assert.deepEqual(rat(12, 3).schritt, { richtung: "Erhöhen", kg: 52.5, wdh: 8, wann: "satz" });
+    assert.deepEqual(rat(10, 0).schritt, { richtung: "Senken", kg: 47.5, wdh: 8, wann: "satz" });
+    assert.equal(rat(10, 3).schritt?.wdh, 11);
+    assert.equal(rat(10, 2).schritt?.wdh, 10);
+    assert.equal(rat(11, 0, { ...offen, weight: "45" }).vorschlag, undefined);
+    assert.equal(rat(11, 0, { ...offen, weight: "45" }).schritt?.kg, 45);
+    assert.equal(rat(12, 3).ziel?.wdh, 12, "vor der Übernahme weiter die eingestellte Last");
+    const uebernommen = rat(12, 3, { ...offen, weight: "52.5" });
+    assert.equal(uebernommen.vorschlag, undefined);
+    assert.deepEqual(uebernommen.ziel, { index: 1, kg: 52.5, wdh: 8 });
+    assert.deepEqual(uebernommen.schritt, rat(12, 3).schritt);
+  });
+  it("bietet nach erfolgreicher Erhöhung die neue Last für genau einen weiteren Satz an", () => {
+    const st = { ...stand, entries: { a: [warm(15), satz(50, 12, 3), offen, offen] } };
+    const neu = folgeGewicht(st, "a", 2, 52.5, true);
+    const opts = { ...frei, tipps: neu.gewichtTipps?.a };
+    const daten = [...neu.entries.a];
+    daten[2] = satz(52.5, 10, 2);
+    assert.deepEqual(satzFeedback(brust, daten, 2, 2.5, opts)?.schritt,
+      { richtung: "Halten", kg: 52.5, wdh: 10, wann: "satz" });
+    assert.equal(satzFeedback(brust, daten, 2, 2.5, opts)?.vorschlag, 52.5);
+    assert.equal(satzFeedback(brust, daten, 2, 2.5, { ...opts, schonen: true })?.vorschlag, undefined);
+    daten[3] = { ...offen, weight: "45" };
+    assert.equal(satzFeedback(brust, daten, 2, 2.5, opts)?.schritt?.kg, 45);
+  });
+  it("erklärt die nächste Einheit aus der ganzen Übung und achtet auf die Schonung", () => {
+    const rat = (sets: typeof stand.entries.a, schonen = false) =>
+      satzFeedback(brust, sets, sets.length - 1, 2.5, { ...frei, schonen })!;
+    const oben = [warm(20), satz(50, 12, 2), satz(50, 12, 2), satz(50, 12, 1)];
+    assert.deepEqual(rat(oben).schritt, { richtung: "Erhöhen", kg: 52.5, wdh: 8, wann: "training" });
+    assert.equal(rat(oben).vorschlag, undefined);
+    assert.equal(rat(oben, true).schritt?.richtung, "Halten");
+    assert.equal(rat([satz(50, 9, 1), satz(50, 12, 4)]).schritt?.kg, 50);
+    assert.equal(rat([satz(50, 7, 1), satz(50, 6, 0)]).schritt?.kg, 47.5);
+    assert.equal(rat([satz(50, 12, 4), satz(50, 6, 0)]).schritt?.richtung, "Senken");
+    assert.equal(rat([satz("", 10)]).schritt, undefined);
+  });
+  it("ändert beim Wechsel nur die Information und nie das Partnergewicht", () => {
+    const rat = satzFeedback(brust, [satz(50, 12, 4), offen], 0, 2.5, { ...frei, wechsel: true })!;
+    assert.equal(rat.schritt?.wann, "rueckkehr");
+    assert.equal(rat.ziel, undefined);
+    assert.equal(rat.vorschlag, undefined);
+    const grob = satzFeedback(brust, [satz(20, 12, 4), { ...offen, weight: "20" }], 0, 2.5, frei)!;
+    assert.match(grob.text, /Sprung/);
+    assert.equal(grob.schritt?.richtung, "Halten");
+  });
   it("schützt Schonung, Tests, Supersatzpartner und den letzten Satz", () => {
     const geschafft = satz(50, 12, 4);
     for (const opts of [{ schonen: true }, { pruefung: true }, { wechsel: true }]) {

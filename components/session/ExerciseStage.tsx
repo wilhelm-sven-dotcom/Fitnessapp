@@ -13,12 +13,14 @@ import { SetRow } from "@/components/workout/SetRow";
 import { TechnikTempo } from "@/components/session/TechnikTempo";
 import { TimedSet } from "@/components/workout/TimedSet";
 import { Button } from "@/components/ui/Button";
+import { AtlasMark } from "@/components/trainer/AtlasMark";
 import { Sticker } from "@/components/ui/Sticker";
 import { Pressable } from "@/components/ui/pressable";
 import { beatsRecord, setMetric } from "@/lib/records";
 import type { ExRecord } from "@/lib/records";
 import { fmtSatz } from "@/lib/format";
 import { SPRING } from "@/lib/motion";
+import { station } from "@/lib/besetzt";
 import { hatBewegung } from "@/lib/bewegung";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { istHantelUebung } from "@/lib/exercises";
@@ -80,6 +82,7 @@ export function ExerciseStage({
   onZusatzsatz,
   onKorrektur,
   feedback,
+  folgeziel,
   onWeight,
   onReps,
   onRir,
@@ -116,6 +119,7 @@ export function ExerciseStage({
   onZusatzsatz?: () => void;
   onKorrektur: (idx: number) => void;
   feedback?: React.ReactNode;
+  folgeziel?: { index: number; kg: number; wdh: number };
   onWeight: (i: number, val: string) => void;
   onReps: (i: number, oldVal: string, val: string) => void;
   onRir: (i: number, val: number) => void;
@@ -169,11 +173,12 @@ export function ExerciseStage({
   // Bei Kraftübungen kann schon der Aufwärmsatz an Position 0 stehen.
   // Ein ausgefülltes erstes Feld beendet nur einen Ausdauerblock.
   const cardioDone = cardio && !!sets[0] && sets[0].reps !== "" && sets[0].reps != null;
-  const verschiebbar = !alleErledigt && !cardioDone && onBesetzt &&
-    (modell || geraet || ex.req.some(k => ["bench", "pullup", "rings", "box", "machine"].includes(k)));
-  const aktion = cn(
-    "flex min-h-12 touch-manipulation items-center justify-center rounded-pill border-dick border-rand bg-surface-1 font-display text-sm font-extrabold text-fg",
-    verschiebbar ? "flex-auto gap-1 px-1.5" : "flex-1 gap-1.5 px-2",
+  const amGeraet = !!station(ex, equip);
+  const verschiebbar = amGeraet && !alleErledigt && !cardioDone && onBesetzt;
+  const aktion = "flex min-h-12 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-pill border-dick border-rand bg-surface-1 px-2 font-display text-sm font-extrabold text-fg";
+  const kachel = cn(
+    "relative aspect-bild shrink-0 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1",
+    amGeraet ? "order-first w-[4.75rem] min-[375px]:w-20 min-[414px]:w-24" : "w-20 min-[375px]:w-24 min-[414px]:w-28",
   );
   const [minuten, setMinuten] = useState(() => String(sets[0]?.reps || item.repLow));
   const figur = figurFor(ex);
@@ -211,18 +216,29 @@ export function ExerciseStage({
       ? "Alle Sätze erledigt"
       : `Satz ${Math.min(done + 1, work.length)} von ${work.length}`;
 
+  // Am Anfang ist die Einstiegsentscheidung direkt in der ersten
+  // Bildschirmhöhe. Ein manuell abweichender Wert ist keine ATLAS-Steigerung.
+  const erster = done === 0 && !isExam && ex.weighted && ex.unit === "Wdh" && !cardio && activeSetIdx >= 0;
+  const einstellung = sets[activeSetIdx]?.weight || presc.w;
+  const werte = fmtSatz(einstellung, ghostReps, false);
+  const anfang = !Number(einstellung) ? "Gewicht mit 2–3 Wdh. Reserve wählen" :
+    Number(einstellung) !== Number(presc.w) || presc.reason === "start" ? <>Start mit {werte}<span className="block text-xs font-medium">Lass 2–3 Wdh. in Reserve.</span></> :
+    presc.reason === "up" ? `Erhöhen auf ${werte}` :
+    presc.reason === "down" ? `Senken auf ${werte}` :
+    presc.reason === "lighter" ? `Ruhig starten mit ${werte}` :
+    `Gewicht halten · ${werte}`;
+  const merker = modell && activeGym && (
+    <div className="mt-2">
+      <GeraeteMerker key={geraeteschluessel(activeGym.id, modell.key, ex.id)}
+        ort={activeGym} modell={modell} ex={ex}
+        weiter={modelle.length > 1
+          ? () => waehleModell(modelle[(modelle.indexOf(modell) + 1) % modelle.length].key)
+          : undefined}
+      />
+    </div>
+  );
   const werkzeuge = (
     <>
-      {modell && activeGym && (
-        <div className="mt-2">
-          <GeraeteMerker key={geraeteschluessel(activeGym.id, modell.key, ex.id)}
-            ort={activeGym} modell={modell} ex={ex}
-            weiter={modelle.length > 1
-              ? () => waehleModell(modelle[(modelle.indexOf(modell) + 1) % modelle.length].key)
-              : undefined}
-          />
-        </div>
-      )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Pressable
           onClick={anleitung}
@@ -230,7 +246,7 @@ export function ExerciseStage({
         >
           {modell ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className={cn("h-9 w-9 rounded-inner bg-white object-contain p-0.5", verschiebbar && "max-[359px]:hidden")} alt="" src={modellBild(modell)} />
+            <img className="h-9 w-9 rounded-inner bg-white object-contain p-0.5" alt="" src={modellBild(modell)} />
           ) : <BookOpen size={18} aria-hidden />}
           Anleitung
         </Pressable>
@@ -240,12 +256,7 @@ export function ExerciseStage({
             aria-label={`${ex.name} tauschen`}
             className={aktion}
           >
-            <ArrowLeftRight size={18} aria-hidden className={verschiebbar ? "hidden min-[380px]:block" : undefined} /> Tauschen
-          </Pressable>
-        )}
-        {verschiebbar && (
-          <Pressable className={aktion} aria-label="Gerät besetzt" aria-haspopup="dialog" onClick={onBesetzt}>
-            Besetzt
+            <ArrowLeftRight size={18} aria-hidden /> Tauschen
           </Pressable>
         )}
       </div>
@@ -266,7 +277,10 @@ export function ExerciseStage({
       {/* Übungskopf = Wischfläche: horizontal blättern; Satzliste darunter
           bleibt reine Tipp-Zone. */}
       <motion.div
-        className="relative mt-2 flex items-center gap-2 rounded-card border-dick border-rand bg-accent px-3 py-2.5 text-on-accent shadow-hart min-[390px]:p-3"
+        className={cn(
+          "relative mt-2 flex items-center rounded-card border-dick border-rand bg-accent text-on-accent shadow-hart",
+          amGeraet ? "gap-1.5 px-2 py-1.5 min-[375px]:gap-2 min-[375px]:px-2.5" : "gap-2 px-3 py-2.5 min-[390px]:p-3",
+        )}
         drag={reduce ? false : "x"}
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.18}
@@ -298,40 +312,50 @@ export function ExerciseStage({
           </div>
         )}
         <div className="relative min-w-0 flex-1">
-          <h2
-            aria-label={ex.name}
-            className={cn(
-              "hyphens-auto break-words font-display font-extrabold leading-tight",
-              langesWort ? "text-lg min-[390px]:text-xl" : "text-xl min-[390px]:text-2xl",
+          <div className="flex items-center justify-between gap-1.5">
+            <h2
+              aria-label={ex.name}
+              className={cn(
+                "min-w-0 hyphens-auto break-words font-display font-extrabold leading-tight",
+                langesWort || verschiebbar ? "text-lg min-[390px]:text-xl" : "text-xl min-[390px]:text-2xl",
+              )}
+            >
+              {modell ? ex.name.replace(/ \(Maschine\)$/, "") : ex.name}
+            </h2>
+            {/* Neben dem Namen erreichbar, auch wenn ATLAS die übrigen
+                Werkzeuge unter die Eingabekarte verschiebt. */}
+            {verschiebbar && (
+              <Pressable type="button" aria-label="Gerät belegt" aria-haspopup="dialog"
+                onPointerDownCapture={e => e.stopPropagation()} onClick={onBesetzt}
+                className="flex min-h-11 shrink-0 touch-manipulation items-center rounded-pill border-dick border-rand bg-sonne px-2 font-display text-sm font-extrabold text-sonne-auf min-[375px]:px-3">
+                Belegt
+              </Pressable>
             )}
-          >
-            {modell ? ex.name.replace(/ \(Maschine\)$/, "") : ex.name}
-          </h2>
+          </div>
           {modell && <p className="mt-0.5 text-xs">{modell.label}</p>}
           <p className="mt-0.5 text-xs font-semibold tabular-nums min-[375px]:text-sm">
             {stand}
             {zielLabel && !alleErledigt ? ` · ${zielLabel.replace(/^Ziel /, "")}` : ""}
           </p>
         </div>
-        {/* Bewegungsbild als Kachel rechts; erledigt oder mit Figuren aus
-            steht es still. */}
+        {/* Die Kachel bei Geräten steht links. Rechts ist Platz für „Belegt“. */}
         {bewegt && (
           <Pressable
             type="button"
             aria-haspopup="dialog"
             aria-label={modell ? `Originalfoto und Bewegung für ${ex.name}` : `Bewegung für ${ex.name}`}
             onClick={anleitung}
-            className="relative aspect-bild w-20 shrink-0 min-[375px]:w-24 min-[414px]:w-28 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
+            className={kachel}
           >
             <BewegungsBild id={ex.id} klein steht={alleErledigt || cardioDone || zoetropOn === false} />
           </Pressable>
         )}
-        {/* Gerät ohne eigenes Foto: das mitgelieferte Bild als Kachel
-            rechts, sonst die Zeichnung in Weiß auf Blau. */}
+        {/* Gerät ohne eigenes Foto: das mitgelieferte Bild als Kachel,
+            sonst die Zeichnung in Weiß auf Blau. */}
         {!bewegt && geraet && !foto && bild && (
           <div
             aria-hidden
-            className="pointer-events-none relative aspect-bild w-20 shrink-0 min-[375px]:w-24 min-[414px]:w-28 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1"
+            className={cn(kachel, "pointer-events-none")}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -344,17 +368,26 @@ export function ExerciseStage({
           </div>
         )}
         {!bewegt && geraet && !foto && !bild && (
-          <div aria-hidden className="relative w-28 shrink-0 self-end">
+          <div aria-hidden className="relative order-first w-16 shrink-0 self-end min-[375px]:w-20">
             <GeraetZeichnung geraet={geraet} variante="auf-blau" />
           </div>
         )}
         {/* Die Region als Sticker an der Kartenkante (Wort, nicht Farbe). */}
-        <Sticker drehung={4} className="absolute -top-3.5 right-3 hidden max-w-48 overflow-hidden min-[375px]:flex">
+        <Sticker drehung={amGeraet ? -3 : 4} ton={amGeraet ? "weiss" : "sonne"}
+          className={cn("pointer-events-none absolute -top-3.5 hidden max-w-48 overflow-hidden min-[375px]:flex",
+            amGeraet ? "left-2 text-xs" : "right-3")}>
           {ex.tag}
         </Sticker>
       </motion.div>
 
-      {(!feedback || cardio) && werkzeuge}
+      {(!feedback || cardio) && merker}
+      {erster && (
+        <p data-testid="atlas-start" className="mt-2 flex items-center gap-1.5 rounded-kachel border-dick border-rand bg-sonne px-2 py-1.5 text-sm font-bold leading-tight tabular-nums text-sonne-auf">
+          <span className="inline-flex items-center gap-1 font-display text-xs font-extrabold"><AtlasMark size={14} /> ATLAS</span>
+          <span>{anfang}</span>
+        </p>
+      )}
+      {!erster && (!feedback || cardio) && werkzeuge}
       {cardio && item.why && !cardioDone && <p className="mt-2 text-sm leading-snug text-muted">{item.why}</p>}
       {feedback && <div className="mt-2">{feedback}</div>}
 
@@ -429,6 +462,7 @@ export function ExerciseStage({
               const filled = s.reps !== "" && s.reps != null;
               const state: "active" | "done" | "upcoming" =
                 filled ? "done" : i === effActive ? "active" : "upcoming";
+              const ziel = state === "active" && folgeziel?.index === i ? folgeziel : undefined;
               return (
                 // Die Position nur beim Satzwechsel messen und animieren.
                 // Einzelne Ziffern im Eingabefeld ändern die Reihenfolge nicht.
@@ -442,14 +476,14 @@ export function ExerciseStage({
                     set={s}
                     dumbbellCount={kurzhantelAnzahl(ex)}
                     state={state}
-                    ghostWeight={s.warmup ? undefined : ghostWeight}
-                    ghostReps={s.warmup && !timed ? undefined : ghostReps}
+                    ghostWeight={s.warmup ? undefined : ziel ? String(ziel.kg) : ghostWeight}
+                    ghostReps={s.warmup && !timed ? undefined : ziel ? String(ziel.wdh) : ghostReps}
                     weightStep={weightStep}
                     alignWeightToStep={activeGym?.nurLifeFitness && !istHantelUebung(ex)}
                     zielLabel={zielLabel}
                     lastLabel={lastInline}
                     vergleich={lastPerf?.sets}
-                    vorschlag={state === "active" && !s.warmup && (isExam || !s.weight ||
+                    vorschlag={state === "active" && !s.warmup && !erster && !(ziel && feedback) && (isExam || !s.weight ||
                       (presc.w && Number(s.weight) === Number(presc.w))) ? vorschlag : undefined}
                     onUhrAktiv={onUhrAktiv}
                     onWeight={(val) => onWeight(i, val)}
@@ -469,12 +503,13 @@ export function ExerciseStage({
             return (
               <>
                 {zeilen.filter((_, i) => aktiv(i))}
+                {erster && werkzeuge}
                 {!pausiert && !uhrAktiv && !alleErledigt && !sets[effActive]?.warmup && (
                   <TechnikTempo key={`${item.id}:${ex.id}:${effActive}:${done}`}
                     ex={ex} einheitId={einheitId} erster={done === 0} />
                 )}
                 {item.why && done === 0 && <p className="text-sm leading-snug text-muted">{item.why}</p>}
-                {feedback && werkzeuge}
+                {feedback && <>{merker}{werkzeuge}</>}
                 {zeilen.filter((_, i) => !aktiv(i))}
               </>
             );

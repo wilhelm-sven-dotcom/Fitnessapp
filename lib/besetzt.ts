@@ -1,7 +1,14 @@
-import { firstOpenWorkSet, type ActiveSessionState } from "@/lib/active-session";
+import {
+  firstOpenWorkSet,
+  nextOpenItemIndex,
+  partnerIndex,
+  vollePause,
+  type ActiveSessionState,
+} from "@/lib/active-session";
 import { schontMuskeln } from "@/lib/erholung";
 import { geraetVon } from "@/lib/geraete";
 import { modelleFuer } from "@/lib/life-fitness";
+import { isFilled } from "@/lib/stats";
 import { aktiverSupersatz } from "@/lib/supersaetze";
 import type { EquipKey, Exercise, Muscle } from "@/lib/types";
 import { muscleOf } from "@/lib/volume";
@@ -23,6 +30,42 @@ export interface Verschiebung {
   getrennt: boolean;
   erneut: boolean;
   aufwaermen: boolean;
+}
+
+/** Die Pausenuhr gehört weiter zum letzten Satz. „Belegt“ bezieht sich
+ * dagegen auf die nächste Station, auch nach einem manuellen Wechsel. */
+export function stationNachPause(st: ActiveSessionState, byId: Map<string, Exercise>): string | undefined {
+  const { rest, session, entries } = st;
+  const aktuell = session.items[st.currentIndex];
+  if (!rest || !aktuell || st.phase !== "exercise" || session.completedAt || session.variant === "exam")
+    return;
+  const von = session.items.findIndex(it => it.id === rest.itemId);
+  const satz = entries[rest.itemId]?.[rest.setIdx];
+  if (von < 0 || !satz || satz.warmup || !isFilled(satz)) return;
+  if (aktuell.id !== rest.itemId && firstOpenWorkSet(entries[aktuell.id]) >= 0) return aktuell.id;
+  const partner = partnerIndex(st, rest.itemId, byId);
+  if (partner != null) return session.items[partner].id;
+  if (firstOpenWorkSet(entries[rest.itemId]) >= 0) return rest.itemId;
+  const danach = nextOpenItemIndex(st, von, byId);
+  return danach == null ? undefined : session.items[danach].id;
+}
+
+/** Erst die unmittelbar bevorstehende Station verschieben, dann dieselbe
+ * Pause wieder zuordnen. Beim Auflösen eines Paars zählt die seit dem Satz
+ * verstrichene Zeit zur vollen Pause. */
+export function besetztInPause(
+  st: ActiveSessionState,
+  platz: string,
+  byId: Map<string, Exercise>,
+  equip: readonly EquipKey[],
+  schonen: readonly Muscle[] = [],
+): Verschiebung | null {
+  if (!st.rest || stationNachPause(st, byId) !== platz) return null;
+  const currentIndex = st.session.items.findIndex(it => it.id === platz);
+  const v = besetzt({ ...st, currentIndex, rest: undefined }, platz, byId, equip, schonen);
+  if (!v) return null;
+  const rest = v.getrennt ? vollePause(st, byId).rest : st.rest;
+  return { ...v, stand: { ...v.stand, rest } };
 }
 
 /** Nur vorhandene Plätze vorziehen. Die Satzlisten mitsamt Gewichten,

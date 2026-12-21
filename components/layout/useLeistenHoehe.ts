@@ -12,9 +12,8 @@ export function useLeistenHoehe(name: "--nav-h" | "--satz-h") {
     aufraeumen.current?.();
     aufraeumen.current = null;
     if (!el) return;
-    // Auch der Toaster außerhalb der AppShell braucht die Navigationshöhe.
-    const ziel = name === "--nav-h" ? document.documentElement : el.parentElement;
-    if (!ziel) return;
+    // Der Toaster außerhalb der AppShell braucht auch die Höhe der Satzpause.
+    const ziel = document.documentElement;
     const ro = new ResizeObserver(([eintrag]) => {
       const hoehe = eintrag.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
       ziel.style.setProperty(name, Math.ceil(hoehe) + "px");

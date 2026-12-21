@@ -83,7 +83,7 @@ import {
   type DailySession,
 } from "@/lib/session-model";
 import { modellPlan } from "@/lib/lf-uebernahme";
-import { besetzt, station } from "@/lib/besetzt";
+import { besetzt, besetztInPause, station, stationNachPause } from "@/lib/besetzt";
 import { ortSignatur } from "@/lib/orte";
 import { ohneGewichtsTipp } from "@/lib/active-session";
 import { estimateRemainingMin, restSecFor } from "@/lib/session-time";
@@ -107,7 +107,7 @@ import type { Exercise, Readiness, SetEntry, TrafficLight } from "@/lib/types";
 
 type Boot = "loading" | "gate" | "none" | "running";
 
-/** ATLAS' Live-Reaktion (KI) — ersetzt die deterministische Zeile im Panel. */
+/** Ein optionaler Zusatz zum lokal berechneten nächsten Schritt. */
 interface LiveCoachCall {
   itemId: string;
   setIdx: number;
@@ -240,8 +240,8 @@ export function SessionRunner() {
   const committedRef = useRef<Set<string>>(new Set());
   const recordCelebratedRef = useRef<Set<string>>(new Set());
 
-  // ── ATLAS live: KI-Reaktion pro Satz (deterministische Zeile sofort, die
-  //    KI ersetzt sie). Debounce lässt RIR/Gewichts-Nachträge einfließen; die
+  // ── ATLAS live: Der nächste Schritt ist sofort sichtbar.
+  //    Debounce lässt RIR/Gewichts-Nachträge einfließen. Die
   //    Generation invalidiert wartende UND laufende Anfragen. ──
   const [coachCall, setCoachCall] = useState<LiveCoachCall | null>(null);
   const coachGenRef = useRef(0);
@@ -295,6 +295,10 @@ export function SessionRunner() {
     () => startScale(settings, active?.readiness ?? null),
     [settings, active?.readiness],
   );
+  // Im Schonmodus gilt die Grenze schon bei der ersten Vorbelegung,
+  // nicht erst für die Empfehlungen nach dem ersten Arbeitssatz.
+  const ruhig = !!active?.backSafe || phase.returning || phase.due || active?.session.variant === "reset";
+  const gewichtsSkala = useMemo(() => ruhig ? { ...scale, cap: true } : scale, [ruhig, scale]);
   // EINE Profil-Quelle für Startgewichts-Schätzung + Coach-Persona.
   const profile = useMemo(() => effectiveProfile(settings, body), [settings, body]);
   const prefillOpts = (variant: DailySession["variant"]): PrefillOpts => ({
@@ -303,7 +307,7 @@ export function SessionRunner() {
     daysAgo,
     weightStep,
     hantelStep,
-    scale,
+    scale: gewichtsSkala,
     variant,
     profile,
   });
@@ -335,21 +339,24 @@ export function SessionRunner() {
 
   // Eine Rechenvorschrift für Vorschläge: Bühne und Pausen-Vorschau.
   const prescCtx = useMemo<PrescCtx>(
-    () => ({ lastPerf, profile, pause, scale, weightStep, hantelStep }),
-    [lastPerf, profile, pause, scale, weightStep, hantelStep],
+    () => ({ lastPerf, profile, pause, scale: gewichtsSkala, weightStep, hantelStep }),
+    [lastPerf, profile, pause, gewichtsSkala, weightStep, hantelStep],
   );
   // Was nach der Pause kommt — neu nur bei neuem Satz oder geändertem
   // Protokoll, nicht jede Sekunde des Countdowns.
-  const restItemId = rest?.itemId;
-  const restSetIdx = rest?.setIdx;
-  const restNext = useMemo(
-    () =>
-      active && restItemId != null
-        ? nextSetPreview(active, restItemId, byId, prescCtx)
-        : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [restItemId, restSetIdx, active?.entries, active?.session, byId, prescCtx],
-  );
+  const danachId = active && rest ? stationNachPause(active, byId) : undefined;
+  const restNext = useMemo(() => {
+    if (!active || !rest) return null;
+    // Bei „Belegt“ oder manuellem Wechsel bleibt die Uhr am eingetragenen
+    // Satz. Die Vorschau zeigt schon die neu ausgewählte Station.
+    if (danachId && danachId !== rest.itemId && active.session.items[active.currentIndex]?.id === danachId) {
+      const gewaehlt = nextSetPreview({
+        entries: active.entries, session: { ...active.session, supersatz: undefined },
+      }, danachId, byId, prescCtx);
+      return gewaehlt.kind === "satz" ? { ...gewaehlt, gleich: false } : gewaehlt;
+    }
+    return nextSetPreview(active, rest.itemId, byId, prescCtx);
+  }, [active, rest, danachId, byId, prescCtx]);
 
   // Schnell-Tausch: Pool für das aktuelle Item (geteilte Politik mit dem
   // Edit-Sheet — same-pattern zuerst, deaktivierte Übungen raus).
@@ -425,7 +432,7 @@ export function SessionRunner() {
       daysAgo,
       weightStep,
       hantelStep,
-      scale: sc,
+      scale: backSafe || !supersatzErlaubt ? { ...sc, cap: true } : sc,
       profile,
     });
     const st: ActiveSessionState = {
@@ -446,10 +453,8 @@ export function SessionRunner() {
 
   // Boot: gespeicherte Einheit (<6 h) nahtlos fortsetzen, sonst frisch starten
   // (mit Check-in, wenn Autoregulation an und heute noch keiner passiert ist).
-  const bootedRef = useRef(false);
   useEffect(() => {
-    if (bootedRef.current) return;
-    bootedRef.current = true;
+    // Auch nach erneutem Mount im Strict Mode muss eine aktive Ladeanfrage bleiben.
     let alive = true;
     void ladeTrainingsstand(nurStudio ? activeGym : null, disabledExercises).then(({ laufend: saved, offen: liegt }) => {
       if (!alive) return;
@@ -630,12 +635,12 @@ export function SessionRunner() {
     const schonen = st.backSafe || !!pause || !!scale.cap || scale.loadMult < 1 ||
       phase.returning || phase.due || st.session.variant === "reset" || !schontMuskeln(ex, geschont);
     return satzFeedback(ex, sets, index, stufeFuerUebung(ex, prescCtx), {
-      schonen, pruefung: st.session.variant === "exam",
+      schonen, pruefung: st.session.variant === "exam", tipps: st.gewichtTipps?.[itemId],
       vergleich: !schonen && activeGym && (!st.session.variant || st.session.variant === "normal") &&
         !st.session.supersatz?.includes(itemId) && (!st.session.ort ||
           st.session.ort.sig === ortSignatur(activeGym, disabledExercises))
         ? { log, ort: activeGym, hinweis: exerciseNotes[ex.id], jetzt: Date.now() } : undefined,
-      wechsel: st.session.items[st.currentIndex]?.id !== itemId || partnerIndex(st, itemId, byId) != null,
+      wechsel: st.session.items[st.currentIndex]?.id !== itemId || (!!st.rest && partnerIndex(st, itemId, byId) != null),
       rekord: !!sets[index] && beatsRecord(ex, sets[index], recordMap.get(ex.id) ?? null),
     });
   };
@@ -699,6 +704,9 @@ export function SessionRunner() {
       if (!data?.ok || !data.call?.say) return;
       const feedback = feedbackFuer(jetzt, itemId, setIdx);
       const adjustment = data.call.adjustment;
+      // Die Zahlen und die Richtung stammen nur aus der lokalen Berechnung.
+      // Ein ergänzender Technikhinweis darf keine zweite Last vorgeben.
+      if (feedback?.schritt && /\b(?:kg|kilo(?:gramm)?|steigere?\w*|erhöh\w*|senk\w*|reduzier\w*|schwerer|leichter|mehr gewicht|weniger gewicht|drauflegen|auflegen)\b/i.test(data.call.say)) return;
       // Eine späte Antwort darf den sofort angebotenen Knopf weder entfernen
       // noch dessen Last ändern. Die lokale Prüfung gilt auch für Online-Tipps.
       if (!feedback || (adjustment?.kind === "weight"
@@ -708,7 +716,7 @@ export function SessionRunner() {
           (jetzt.rest?.itemId !== itemId || jetzt.rest.setIdx !== setIdx)) return;
       const call: LiveCoachCall = { itemId, setIdx, say: data.call.say, adjustment };
       setCoachCall(call);
-      if (settings.voiceCues) speak(call.say);
+      if (settings.voiceCues && !feedback.schritt) speak(call.say);
     } catch {
       /* Panel bleibt bei der deterministischen Zeile */
     }
@@ -1247,7 +1255,7 @@ export function SessionRunner() {
       sets={sets}
       presc={p}
       record={recordMap.get(ex.id) ?? null}
-      readiness={scale}
+      readiness={gewichtsSkala}
       weightStep={aktuelleStufe}
       lastPerf={curLp}
       isExam={isExam}
@@ -1257,10 +1265,14 @@ export function SessionRunner() {
         nr: workSetNo(reihe, satzIdx),
         werte: fmtSatz(reihe[satzIdx].weight, reihe[satzIdx].reps, (restEx ?? ex).unit === "Sek"),
         ansagen: !!restSet && (restSet.rir != null || restSet.intensity != null) &&
-          (rat.vorschlag != null || restSet.rir === 0 || restSet.intensity === 5),
+          (!!rat.schritt || rat.vorschlag != null || restSet.rir === 0 || restSet.intensity === 5),
+        schritt: rat.schritt,
+        paar: kurzhantelAnzahl(restEx ?? ex) === 2,
+        herkunft: bezug.id !== item.id ? restEx?.name : undefined,
         text: antwort?.say ?? rat.text,
         live: !!antwort,
         aktion,
+        gewichtAendern: rat.vorschlag != null,
         uebernehmen: () => {
           if (rat.vorschlag != null) uebernehmen(rat.vorschlag, true);
           else if (zusatzPause && activeRef.current === st) {
@@ -1344,7 +1356,11 @@ export function SessionRunner() {
       committedRef.current.add(`${id}:${idx}`);
     }, "Wiederherstellen");
   };
-  const verschiebung = besetztId ? besetzt(st, besetztId, byId, equip, geschont) : null;
+  const danach = danachId && items.find(it => it.id === danachId);
+  const danachEx = danach ? byId.get(danach.exerciseId) : undefined;
+  const verschiebung = besetztId
+    ? (rest ? besetztInPause : besetzt)(st, besetztId, byId, equip, geschont) : null;
+  const tauschbar = !isExam && !uhrAktiv && ex.pattern !== "cardio" && stagePool.some(e => e.id !== ex.id);
   const vorziehen = () => {
     // Ein inzwischen eingetragener Satz (z.B. nach Blur) hat Vorrang.
     if (!verschiebung || activeRef.current !== st || uhrOffen()) return;
@@ -1354,7 +1370,7 @@ export function SessionRunner() {
     setBesetztId(null);
     commit(verschiebung.stand);
     window.scrollTo(0, 0);
-    toast(`Danach zurück zu ${verschiebung.spaeter.name}.`);
+    ruecknahmeAnbieten(`Danach zurück zu ${verschiebung.spaeter.name}.`, st);
   };
 
   return (
@@ -1442,17 +1458,14 @@ export function SessionRunner() {
         onOpenGuide={modelle => setAnleitung({ itemId: item.id, exId: ex.id, modelle })}
         onUhrAktiv={setUhrAktiv}
         uhrAktiv={uhrAktiv}
-        onBesetzt={!isExam && !rest && openLeft > 1 && !uhrAktiv ? () => setBesetztId(item.id) : undefined}
-        onSwap={
-          !isExam && !uhrAktiv && ex.pattern !== "cardio" && stagePool.some((e) => e.id !== ex.id)
-            ? () => setSwapOpen(true)
-            : undefined
-        }
+        onBesetzt={!isExam && !rest && !uhrAktiv ? () => setBesetztId(item.id) : undefined}
+        onSwap={tauschbar ? () => setSwapOpen(true) : undefined}
         onPrev={goPrev}
         onNext={goNext}
         onZusatzsatz={!rest ? zusatzsatz : undefined}
         onKorrektur={index => { if (!uhrOffen()) setKorrektur({ id: item.id, index }); }}
         feedback={!rest && rat ? atlas : undefined}
+        folgeziel={ziel}
         onWeight={(i, val) => setFieldEffort(item.id, i, "weight", val)}
         onReps={(i, oldVal, val) => onReps(item.id, i, oldVal, val)}
         onRir={(i, val) => setFieldEffort(item.id, i, "rir", val)}
@@ -1524,11 +1537,15 @@ export function SessionRunner() {
               weniger: weniger && weniger < ziel.kg ? () => uebernehmen(weniger) : undefined,
               mehr: () => uebernehmen(stufeHoch(ziel.kg, aktuelleStufe)),
               paar: kurzhantelAnzahl(ex) === 2,
+              vorschlagOffen: rat?.vorschlag != null,
             } : undefined}
             set={restSet}
             timed={restEx?.unit === "Sek"}
             setNo={restSet ? workSetNo(st.entries[rest.itemId] ?? [], rest.setIdx) : 0}
-            next={restNext}
+            next={ziel && restNext?.kind === "satz" && restNext.gleich
+              ? { ...restNext, weight: String(ziel.kg), reps: String(ziel.wdh) } : restNext}
+            onBesetzt={danachId && danachEx && !uhrAktiv && station(danachEx, equip)
+              ? () => setBesetztId(danachId) : undefined}
             markVar={restMark}
             onRir={(v) => rest && setFieldEffort(rest.itemId, rest.setIdx, "rir", v)}
             onIntensity={(v) =>
@@ -1612,6 +1629,10 @@ export function SessionRunner() {
         vorschlag={verschiebung}
         onClose={() => setBesetztId(null)}
         onWeiter={vorziehen}
+        onSwap={tauschbar && !rest && !vorbereiten && besetztId === item.id ? () => {
+          setBesetztId(null);
+          setSwapOpen(true);
+        } : undefined}
       />
 
       <OverviewSheet

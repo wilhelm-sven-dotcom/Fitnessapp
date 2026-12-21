@@ -12,14 +12,16 @@ export function BesetztSheet({
   vorschlag,
   onClose,
   onWeiter,
+  onSwap,
 }: {
   open: boolean;
   vorschlag: Verschiebung | null;
   onClose: () => void;
   onWeiter: () => void;
+  onSwap?: () => void;
 }) {
   return (
-    <Sheet title="Gerät besetzt" open={open} onClose={onClose}>
+    <Sheet title="Gerät belegt" open={open} onClose={onClose}>
       {vorschlag ? (
         <div className="space-y-3">
           <div className="rounded-inner bg-surface-2 p-3">
@@ -61,10 +63,19 @@ export function BesetztSheet({
           </Button>
         </div>
       ) : (
-        <p className="text-sm leading-relaxed text-fg">
-          Im Plan gibt es gerade keine offene Übung an einer anderen passenden Station. Deine
-          Übungen bleiben in der bisherigen Reihenfolge.
-        </p>
+        <div className="space-y-3">
+          <p className="text-sm leading-relaxed text-fg">
+            Im Plan ist keine passende Übung an einer anderen Station offen.{" "}
+            {onSwap
+              ? "Du kannst für heute eine andere Übung wählen."
+              : "Warte, bis das Gerät frei ist. Deine bisherigen Sätze bleiben erhalten."}
+          </p>
+          {onSwap && (
+            <Button full aria-haspopup="dialog" onClick={onSwap}>
+              Übung tauschen
+            </Button>
+          )}
+        </div>
       )}
       <Button full className="mt-2" variant="ghost" onClick={onClose}>
         Hier bleiben

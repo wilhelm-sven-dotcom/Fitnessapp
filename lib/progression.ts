@@ -270,7 +270,7 @@ export function rirAdjust(ex: Exercise, sets: SetEntry[], step = 2.5): RirResult
  */
 export function presc(
   ex: Exercise,
-  lp: LastPerf | null,
+  lp: LastPerf | Pick<LastPerf, "sets"> | null,
   opts: {
     /** Einstieg nach einer Trainingslücke — siehe `pauseStufe`. */
     pause?: PauseStufe;
