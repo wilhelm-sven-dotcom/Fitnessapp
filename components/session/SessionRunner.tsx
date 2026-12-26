@@ -12,6 +12,7 @@ import { schontMuskeln } from "@/lib/erholung";
 import { AtlasPanel } from "@/components/session/AtlasPanel";
 import { BesetztSheet } from "@/components/session/BesetztSheet";
 import { ExerciseStage } from "@/components/session/ExerciseStage";
+import { abschlussLauf, LAUFBAND, laufText } from "@/lib/laufband";
 import { FinishFlow } from "@/components/session/FinishFlow";
 import { OverviewSheet } from "@/components/session/OverviewSheet";
 import { ProgressHeader } from "@/components/session/ProgressHeader";
@@ -40,6 +41,8 @@ import {
 } from "@/components/providers/TrainingProvider";
 import {
   planZumStart,
+  bereinigeSatzfolge,
+  satzWeniger,
   cascadeWeight,
   clearActiveState,
   doneWorkSets,
@@ -596,6 +599,7 @@ export function SessionRunner() {
         st = ohneGewichtsTipp(st, itemId, i);
       if (field === "reps" && !val) {
         delete next[i].erfasstAm;
+        delete next[i].streckeM;
         st = ohnePausenmessung(st);
         for (const j of [i, i + 1]) {
           if (next[j]?.pauseDavorSek != null) {
@@ -637,7 +641,7 @@ export function SessionRunner() {
     if (!it || !base) return null;
     const ex = itemExercise(base, it);
     const sets = st.entries[itemId] ?? [];
-    const schonen = !!vorermuedung(st, itemId, byId)?.deutlich || st.backSafe || !!pause || !!scale.cap || scale.loadMult < 1 ||
+    const schonen = !!it.trotzSchonung || !!vorermuedung(st, itemId, byId)?.deutlich || st.backSafe || !!pause || !!scale.cap || scale.loadMult < 1 ||
       phase.returning || phase.due || st.session.variant === "reset" || !schontMuskeln(ex, geschont);
     return satzFeedback(ex, sets, index, stufeFuerUebung(ex, prescCtx), {
       schonen, pruefung: st.session.variant === "exam", tipps: st.gewichtTipps?.[itemId],
@@ -661,7 +665,7 @@ export function SessionRunner() {
     const ex = item ? byId.get(item.exerciseId) : undefined;
     const set = st.entries[itemId]?.[setIdx];
     if (!item || !ex || !set || set.warmup || ex.pattern === "cardio") return;
-    if (!isFilled(set) || !schontMuskeln(ex, geschont)) return;
+    if (!isFilled(set) || item.trotzSchonung || !schontMuskeln(ex, geschont)) return;
     if (feedbackFuer(st, itemId, setIdx)?.pausePlus || vorermuedung(st, itemId, byId) ||
         eigenerAbfall(st, itemId, byId)) return;
     // Beim Wechsel gehört der nächste Satz zur anderen Übung. Die lokale
@@ -880,7 +884,7 @@ export function SessionRunner() {
     const movedTo = next.items.findIndex((it) => it.id === currentId);
     const pause = getrennt ? vollePause(st, byId).rest : st.rest;
     commit({
-      ...st,
+      ...bereinigeSatzfolge(st, next),
       session: next,
       vorZusatz: ursprung(st, next),
       currentIndex: movedTo >= 0 ? movedTo : Math.max(0, Math.min(next.items.length - 1, st.currentIndex)),
@@ -900,13 +904,13 @@ export function SessionRunner() {
   };
 
   /** Schnell-Tausch vor dem ersten Arbeitssatz mit frischer Vorbelegung. */
-  const quickSwap = (id: string, modell?: ModellKey) => {
+  const quickSwap = (id: string, modell?: ModellKey, bestaetigt = false) => {
     const st = activeRef.current;
     const it = st?.session.items[st.currentIndex];
     const nx = byId.get(id);
     setSwapOpen(false);
     if (!st || !it || !nx || !wahl || st.session !== tauschPlan || it.id !== tauschId) return;
-    const plan = wahl.waehlen(id, modell);
+    const plan = wahl.waehlen(id, modell, bestaetigt);
     if (plan === st.session || !applyEdit(plan)) return;
     tap();
     ruecknahmeAnbieten(`Getauscht: ${nx.name}`, st);
@@ -1001,7 +1005,7 @@ export function SessionRunner() {
         wert,
         einheit: recordUnit(best.kind),
         kind: best.kind,
-        satz: satz ? fmtSatz(satz.weight, satz.reps, ex.unit === "Sek") : undefined,
+        satz: satz ? ex.unit === "Min" ? laufText(satz) : fmtSatz(satz.weight, satz.reps, ex.unit === "Sek") : undefined,
         delta: wert - best.best,
         prevPlattenNr: prevSession ? nummern.get(prevSession) : undefined,
       };
@@ -1122,36 +1126,6 @@ export function SessionRunner() {
     );
   }
 
-  if (st.phase === "finish") {
-    return (
-      <FinishFlow
-        state={st}
-        allLib={allLib}
-        saving={saving}
-        onDraft={aenderung => patch(s => ({ ...s, ...aenderung }))}
-        onBack={() => patch((s) => ({ ...s, phase: "exercise" }))}
-        onSave={(b, n) => void doSave(b, n)}
-      />
-    );
-  }
-
-  const items = st.session.items;
-  const item = items[st.currentIndex];
-  const baseEx = item ? byId.get(item.exerciseId) : undefined;
-  if (!item || !baseEx) return null;
-  const ex = itemExercise(baseEx, item);
-  const aktuelleStufe = stufeFuerUebung(ex, prescCtx);
-  const sets = st.entries[item.id] ?? [];
-  // Ohne Historie liefert die Startgewichts-Engine den Anker — presc macht
-  // daraus Vorschlag, Platzhalter und Ein-Tap-Eintrag.
-  const vorlast = vorermuedung(st, item.id, byId);
-  const start = vorlast && !doneSetsFor(st, item.id) && !rest ? vorlast : undefined;
-  const leichter = start?.deutlich && !pause && !phase.due && !phase.returning && !scale.cap &&
-    scale.loadMult >= 1 ? leichtererStart(st, ex, aktuelleStufe) : undefined;
-  const basis = prescForItem(ex, prescCtx, curLp);
-  const p = vorlast?.deutlich ? { ...basis, r: String(ex.repLow) } : basis;
-  const isExam = st.session.variant === "exam";
-
   // Nur die allerletzte Änderung zurücknehmen. Eine weitere Eingabe, der
   // Gerätewechsel oder der Abschluss entwerten die Aktion automatisch.
   const ruecknahmeAnbieten = (text: string, vorher: ActiveSessionState, nachholen?: () => void,
@@ -1174,6 +1148,52 @@ export function SessionRunner() {
     });
   };
 
+  if (st.phase === "finish") {
+    return (
+      <CountdownMusik.Provider value={duckFor}>
+        <FinishFlow
+          state={st}
+          allLib={allLib}
+          saving={saving}
+          onDraft={aenderung => patch(s => ({ ...s, ...aenderung }))}
+          onLauf={(lauf, note) => {
+            const stand = activeRef.current;
+            const band = byId.get(LAUFBAND);
+            if (!stand || !band || saving || stand !== st) return;
+            const neu = abschlussLauf(stand, band, lauf, activeGym?.id, geschont);
+            if (neu === stand) return;
+            const vorher = { ...stand, note };
+            delete vorher.laufbandEntwurf;
+            commit({ ...neu, note });
+            setTodaySession(neu.session);
+            tap();
+            ruecknahmeAnbieten(lauf ? "Lauf übernommen." : "Lauf entfernt.", vorher);
+          }}
+          onBack={() => patch((s) => ({ ...s, phase: "exercise" }))}
+          onSave={(b, n) => void doSave(b, n)}
+        />
+      </CountdownMusik.Provider>
+    );
+  }
+
+  const items = st.session.items;
+  const item = items[st.currentIndex];
+  const baseEx = item ? byId.get(item.exerciseId) : undefined;
+  if (!item || !baseEx) return null;
+  const ex = itemExercise(baseEx, item);
+  const aktuelleStufe = stufeFuerUebung(ex, prescCtx);
+  const sets = st.entries[item.id] ?? [];
+  // Ohne Historie liefert die Startgewichts-Engine den Anker — presc macht
+  // daraus Vorschlag, Platzhalter und Ein-Tap-Eintrag.
+  const vorlast = vorermuedung(st, item.id, byId);
+  const start = vorlast && !doneSetsFor(st, item.id) && !rest ? vorlast : undefined;
+  const leichter = start?.deutlich && !pause && !phase.due && !phase.returning && !scale.cap &&
+    scale.loadMult >= 1 ? leichtererStart(st, ex, aktuelleStufe) : undefined;
+  const basis = prescForItem(ex, item.trotzSchonung
+    ? { ...prescCtx, scale: { ...prescCtx.scale, cap: true } } : prescCtx, curLp);
+  const p = vorlast?.deutlich ? { ...basis, r: String(ex.repLow) } : basis;
+  const isExam = st.session.variant === "exam";
+
   // Ein selbst gewählter Satz ändert nur diese Einheit. Die Startdauer ist
   // ein Richtwert für die Planung. Die Restschätzung folgt den offenen Sätzen.
   const zusatzsatz = !uhrAktiv && kannSatzErgaenzen(st, item.id, ex) ? () => {
@@ -1186,6 +1206,13 @@ export function SessionRunner() {
     committedRef.current.delete(`${item.id}:${index}`);
     tap();
     ruecknahmeAnbieten(`Satz ${anzahl} hinzugefügt.`, aktuell);
+  } : undefined;
+
+  const gekuerzt = !uhrAktiv && satzWeniger(st, item.id, ex);
+  const satzEntfernen = gekuerzt ? () => {
+    if (activeRef.current !== st || uhrOffen() || !applyEdit(gekuerzt)) return;
+    tap();
+    ruecknahmeAnbieten("Letzten offenen Satz entfernt.", st);
   } : undefined;
 
   // Die Wahl gilt nur für diese Einheit. Eine bereits gestartete Kombination
@@ -1484,6 +1511,7 @@ export function SessionRunner() {
         onPrev={goPrev}
         onNext={goNext}
         onZusatzsatz={!rest ? zusatzsatz : undefined}
+        onSatzEntfernen={!rest ? satzEntfernen : undefined}
         onKorrektur={index => { if (!uhrOffen()) setKorrektur({ id: item.id, index }); }}
         vorbelastung={start ? (
           <Vorbelastung hinweis={start}
@@ -1589,6 +1617,7 @@ export function SessionRunner() {
             }
             onAdd={() => setRest((r) => (r ? shiftRest(r, 15) : r))}
             onZusatzsatz={zusatzsatz}
+            onSatzEntfernen={satzEntfernen}
             onSub={() => setRest((r) => (r ? shiftRest(r, -15) : r))}
             onSkip={() => patch(s => nachPause(pauseBestaetigt(s), byId))}
           />

@@ -1,4 +1,5 @@
 import type { ActiveSessionState } from "@/lib/active-session";
+import { laufText } from "@/lib/laufband";
 import { stabiText } from "@/lib/ruecken-stabi";
 import { PATTERN_LABEL } from "@/lib/exercises";
 import type { ExRecord } from "@/lib/records";
@@ -32,6 +33,7 @@ export const TRANSKRIPT_MAX = 5200;
  * noch zwischen Kilo und Wiederholungen.
  */
 function setLine(ex: Exercise, s: SetEntry): string {
+  if (ex.unit === "Min") return laufText(s);
   if (ex.unit === "Sek")
     return `${s.reps} s${s.intensity != null ? ` (Intensität ${s.intensity})` : ""}`;
   const rir = s.rir != null ? `, RIR ${s.rir}` : "";
@@ -78,7 +80,7 @@ export function buildSessionTranscript(opts: {
     const aktuell = it.id === itemId;
     const marker = aktuell ? " ← AKTUELLE ÜBUNG" : "";
     if (ex.pattern === "cardio") {
-      const zeit = `${i + 1}. ${ex.name} · ${it.repLow}–${it.repHigh} Min geplant · ${done.length ? "erledigt" : "offen"}${marker}`;
+      const zeit = `${i + 1}. ${ex.name} · ${it.repLow}–${it.repHigh} Min geplant · ${done.length ? doneStr + " erledigt" : "offen"}${marker}`;
       items.push({ voll: zeit, kurz: zeit, aktuell });
       return;
     }

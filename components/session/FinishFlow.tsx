@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Pressable } from "@/components/ui/pressable";
 import { Segment } from "@/components/ui/Segment";
+import { AbschlussLauf } from "@/components/session/AbschlussLauf";
+import { LAUFBAND, type LaufEntwurf } from "@/lib/laufband";
 import { RueckenStabi } from "@/components/session/RueckenStabi";
 import { erholungNachTraining } from "@/lib/atlas/weitertrainieren";
 import { itemDone, type ActiveSessionState } from "@/lib/active-session";
@@ -60,13 +62,15 @@ export function FinishFlow({
   saving,
   onBack,
   onDraft,
+  onLauf,
   onSave,
 }: {
   state: ActiveSessionState;
   allLib: Exercise[];
   saving: boolean;
   onBack: () => void;
-  onDraft: (aenderung: Pick<ActiveSessionState, "backTraffic" | "note" | "rueckenStabi">) => void;
+  onDraft: (aenderung: Pick<ActiveSessionState, "backTraffic" | "note" | "rueckenStabi" | "laufbandEntwurf">) => void;
+  onLauf: (lauf: LaufEntwurf | null, note: string) => void;
   onSave: (backTraffic: TrafficLight | null, note: string) => void;
 }) {
   const back = state.backTraffic ?? null;
@@ -110,9 +114,11 @@ export function FinishFlow({
   const minuten = sessionMinutes(state.startedAt, new Date().toISOString());
   const b = bewegt(kg);
   const erholung = erholungNachTraining(state, allLib);
-  const liste = (
+  const laufId = state.session.items.find(it => it.exerciseId === LAUFBAND)?.id;
+  const sichtbar = zeilen.filter(z => z.key !== laufId);
+  const liste = sichtbar.length > 0 && (
     <ul className="mt-3 space-y-2">
-      {zeilen.map((z) => (
+      {sichtbar.map((z) => (
         <li
           key={z.key}
           className="flex min-h-12 items-center gap-3 rounded-inner border-dick border-rand bg-surface-1 px-3 py-2"
@@ -157,10 +163,10 @@ export function FinishFlow({
             <Kennzahl label={saetze === 1 ? "Satz" : "Sätze"} wert={String(saetze)} />
             <Kennzahl label="Bewegt" wert={b.wert} einheit={b.einheit} />
           </div>
-          {zeilen.length > 2 ? (
+          {sichtbar.length > 2 ? (
             <details className="mt-3">
               <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-bold text-accent-ink">
-                {zeilen.length} Übungen und beste Sätze
+                {sichtbar.length} Übungen und beste Sätze
               </summary>
               {liste}
             </details>
@@ -172,6 +178,10 @@ export function FinishFlow({
           )}
         </>
       )}
+
+      <AbschlussLauf state={state} disabled={saving}
+        onEntwurf={laufbandEntwurf => onDraft({ laufbandEntwurf, note })}
+        onLauf={lauf => onLauf(lauf, note)} />
 
       <div className="mt-5 rounded-card border-dick border-rand bg-surface-1 p-4">
         <p className="text-base font-semibold text-fg">Wie fühlt sich dein unterer Rücken an?</p>

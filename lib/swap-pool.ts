@@ -1,6 +1,6 @@
 import { bewegungKey } from "@/lib/varianten";
 import { modelleFuer } from "@/lib/life-fitness";
-import { schontMuskeln } from "@/lib/erholung";
+import { geschonteMuskeln } from "@/lib/tagesplan";
 import { passtZurSchonung, reqOk } from "@/lib/progression";
 import { addItem, swapItem, type DailySession } from "@/lib/session-model";
 import type { EquipKey, Exercise, InjuryArea, ModellKey, Muscle } from "@/lib/types";
@@ -58,8 +58,8 @@ export function addPoolFor(
   return allLib.filter((e) => !usedIds.has(bewegungKey(e.id)) && !disabled.includes(e.id) && reqOk(e, has));
 }
 
-/** Eine Auswahl für alle Einstiege. „Alle“ erweitert die Ausstattung, lässt
- * aber Schonung und bereits verplante Bewegungen auch beim Übernehmen gesperrt. */
+/** „Alle“ lässt beim Tausch nach Bestätigung eine Muskel-Ausnahme zu.
+ * Profilverletzungen, Rückenschutz und bereits verplante Bewegungen bleiben gesperrt. */
 export function manuelleWahl(
   session: DailySession,
   itemId: string | null,
@@ -72,22 +72,27 @@ export function manuelleWahl(
   const alt = session.items.find(it => it.id === itemId);
   const benutzt = new Set(session.items.filter(it => it !== alt).map(it => bewegungKey(it.exerciseId)));
   const katalog = allLib.map(ex => {
+    const betroffen = geschonteMuskeln(ex, schutz.geschont);
     const gesperrt = benutzt.has(bewegungKey(ex.id)) ? "Schon im Plan"
-      : !schontMuskeln(ex, schutz.geschont) ? "Muskel wird heute geschont"
-      : !passtZurSchonung(ex, schutz) ? "Wegen Schonung gesperrt"
+      : !passtZurSchonung(ex, { backSafe: schutz.backSafe }) ? "Rückenschutz aktiv"
+      : !passtZurSchonung(ex, { injuries: schutz.injuries }) ? "Verletzung im Profil"
       : session.variant === "exam" && ex.pattern === "cardio" ? "Im Krafttest gesperrt"
+      : !alt && betroffen.length ? "Muskel wird heute geschont"
       : undefined;
-    return { ex, gesperrt };
+    const trotzSchonung = !gesperrt && betroffen.length ? betroffen : undefined;
+    return { ex, gesperrt, trotzSchonung };
   });
-  const frei = new Map(katalog.filter(k => !k.gesperrt).map(k => [k.ex.id, k.ex]));
+  const frei = new Map(katalog.filter(k => !k.gesperrt).map(k => [k.ex.id, k]));
   const pool = (itemId
     ? swapPoolFor(session, itemId, allLib, has, disabled)
     : addPoolFor(session, allLib, has, disabled)
-  ).filter(e => frei.has(e.id));
+  ).filter(e => frei.has(e.id) && !frei.get(e.id)?.trotzSchonung);
 
-  function waehlen(id: string, modell?: ModellKey): DailySession {
-    const ex = frei.get(id);
-    if (!ex || (itemId && !alt) || (modell && !modelleFuer(ex, [modell]).length)) return session;
+  function waehlen(id: string, modell?: ModellKey, bestaetigt = false): DailySession {
+    const wahl = frei.get(id);
+    if (!wahl || (itemId && !alt) || (wahl.trotzSchonung && !bestaetigt)) return session;
+    const { ex, trotzSchonung } = wahl;
+    if (modell && !modelleFuer(ex, [modell]).length) return session;
     if (alt?.exerciseId === id && alt.modell === modell) return session;
     const plan = itemId ? swapItem(session, itemId, ex) : addItem(session, ex);
     if (plan === session) return session;
@@ -100,6 +105,7 @@ export function manuelleWahl(
         ...it,
         ...(modell && { modell }),
         ...(ausnahme && { einmalig: ausnahme }),
+        ...(trotzSchonung && { trotzSchonung: { id, muskeln: trotzSchonung }, why: "Von dir trotz Muskelschonung gewählt." }),
         ...(alt && allLib.some(e => e.id === alt.exerciseId && e.pattern === "cardio") && { sets: ex.sets }),
       }),
     };

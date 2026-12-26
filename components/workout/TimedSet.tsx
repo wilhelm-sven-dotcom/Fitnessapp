@@ -18,15 +18,19 @@ export function TimedSet({
   onChange,
   onUhrAktiv,
   zielSek,
+  messung,
 }: {
+  /** Optionaler, wiederaufnehmbarer Timer für den Abschlusslauf. */
+  messung?: { start: number | null; sek: number; onZeit: (start: number | null, sek: number) => void };
   value?: string;
   onChange?: (v: string) => void;
   onUhrAktiv?: (aktiv: boolean) => void;
   zielSek: number;
 }) {
   const { settings } = useTraining();
-  const [start, setStart] = useState<number | null>(null);
-  const [el, setEl] = useState(Number(value) || 0);
+  const [start, setStart] = useState<number | null>(messung?.start ?? null);
+  const [el, setEl] = useState(() => messung?.start != null
+    ? Math.max(0, Math.floor((Date.now() - messung.start) / 1000)) : messung?.sek ?? (Number(value) || 0));
   const run = start != null;
   const ziel = Number.isFinite(zielSek) ? Math.max(0, Math.round(zielSek)) : 0;
   const rest = Math.max(0, ziel - el);
@@ -62,15 +66,19 @@ export function TimedSet({
       const sek = Math.max(0, Math.floor((Date.now() - start) / 1000));
       setEl(sek);
       setStart(null);
+      messung?.onZeit(null, sek);
       if (sek > 0) onChange?.(String(sek));
     } else {
       primeAudio();
-      setStart(Date.now() - el * 1000);
+      const beginn = Date.now() - el * 1000;
+      setStart(beginn);
+      messung?.onZeit(beginn, el);
     }
   };
   const reset = () => {
     setStart(null);
     setEl(0);
+    messung?.onZeit(null, 0);
     onChange?.("");
   };
   const vorStart = !run && ziel > 0 && el === 0;

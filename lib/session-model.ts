@@ -19,6 +19,8 @@ export interface PlannedExercise {
   /** Explizite Gerätewahl und ggf. Ausnahme vom Studio für genau diesen Platz. */
   modell?: ModellKey;
   einmalig?: { id: string; ortId: string };
+  /** Bestätigte Muskelausnahme nur für diese Übung und die genannten Muskeln. */
+  trotzSchonung?: { id: string; muskeln: Muscle[] };
   sets: number;
   repLow: number;
   repHigh: number;

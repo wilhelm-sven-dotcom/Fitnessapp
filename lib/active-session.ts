@@ -7,7 +7,7 @@ import { ENTLASTUNG_LAST, deloadAktiv } from "@/lib/periodization";
 import { pauseStufe, presc, warmupSets, type PauseStufe } from "@/lib/progression";
 import { NEUTRAL_SCALE, band, saetzeNachTagesform, scaleFor, type ReadinessScale } from "@/lib/readiness";
 import { startWeight } from "@/lib/start-weight";
-import { MAX_ARBEITSSAETZE, passeZeitAn, resolveDailySession, type DailySession, type PlannedExercise } from "@/lib/session-model";
+import { MAX_ARBEITSSAETZE, passeZeitAn, resolveDailySession, setItemSets, type DailySession, type PlannedExercise } from "@/lib/session-model";
 import { estimateSessionMin, restSecFor } from "@/lib/session-time";
 import { aktiverSupersatz, ordneSupersatz, SUPERSATZ_BUDGET_MIN, WECHSEL_SEK } from "@/lib/supersaetze";
 import { KEYS, storage } from "@/lib/storage";
@@ -48,6 +48,7 @@ export interface ActiveSessionState {
   zurueckgestellt?: string[];
   backTraffic?: TrafficLight | null;
   rueckenStabi?: StabiEintrag[];
+  laufbandEntwurf?: { minuten: string; zielMin?: string; km: string; start: number | null; sek: number };
   vorZusatz?: Record<string, number>;
   belastungGeprueft?: string[];
   note?: string;
@@ -363,6 +364,7 @@ export function prefillFor(
 ): SetEntry[] {
   if (ex.pattern === "cardio") return [{ weight: "", reps: "" }];
   const geplant = itemExercise(ex, item);
+  if (item.trotzSchonung) o = { ...o, scale: { ...o.scale, cap: true } };
   if (item.modell) {
     const { lastPerf } = o;
     o = { ...o, lastPerf: id => lastPerf(id, item.modell) };
@@ -523,6 +525,42 @@ export function kannSatzErgaenzen(st: ActiveSessionState, itemId: string, ex: Ex
     sets.filter((s) => !s.warmup).length === item.sets;
 }
 
+/** Die Direktaktion kürzt nur am Ende der aktuellen Übung. Eine Lücke vor
+ * bereits protokollierten Sätzen darf deren Nummer und Pausenzuordnung nicht verschieben. */
+export function satzWeniger(st: ActiveSessionState, itemId: string, ex: Exercise): DailySession | undefined {
+  const item = st.session.items[st.currentIndex];
+  if (st.phase !== "exercise" || st.session.completedAt || st.session.variant === "exam" ||
+      ex.pattern === "cardio" || item?.id !== itemId || item.exerciseId !== ex.id ||
+      (st.rest && st.rest.itemId !== itemId) || item.sets <= 1 || item.sets > MAX_ARBEITSSAETZE) return;
+  const arbeit = st.entries[itemId]?.filter(s => !s.warmup);
+  if (arbeit?.length !== item.sets || filledSet(arbeit[arbeit.length - 1])) return;
+  return setItemSets(st.session, itemId, item.sets - 1);
+}
+
+/** Ein später neu angelegter Satz darf weder einen alten Gewichtstipp
+ * noch die Pausenmessung des entfernten Platzes erben. Die Uhr läuft weiter. */
+export function bereinigeSatzfolge(st: ActiveSessionState, next: DailySession): ActiveSessionState {
+  if (!st.gewichtTipps && !st.pauseGemessen) return st;
+  const neu = { ...st };
+  const tipps = { ...st.gewichtTipps };
+  const plaetze = new Map(next.items.map(it => [it.id, it]));
+  for (const alt of st.session.items) {
+    const it = plaetze.get(alt.id);
+    const grenze = it && it.exerciseId === alt.exerciseId && it.modell === alt.modell ? it.sets : 0;
+    if (grenze >= alt.sets) continue;
+    const altTipps = tipps[alt.id];
+    const behalten = Array.isArray(altTipps) ? altTipps.filter(t => t && t.satz <= grenze) : [];
+    if (behalten?.length) tipps[alt.id] = behalten;
+    else delete tipps[alt.id];
+    if (neu.pauseGemessen?.itemId === alt.id &&
+        workSetNo(st.entries[alt.id] ?? [], neu.pauseGemessen.setIdx) > grenze)
+      delete neu.pauseGemessen;
+  }
+  if (Object.keys(tipps).length) neu.gewichtTipps = tipps;
+  else delete neu.gewichtTipps;
+  return neu;
+}
+
 /** Index des ersten offenen Arbeitssatzes (−1: alle eingetragen) — dieselbe
  *  Regel, nach der die Bühne den aktiven Satz wählt. */
 export function firstOpenWorkSet(sets: SetEntry[] | undefined): number {
@@ -675,7 +713,8 @@ export function nextSetPreview(
     const sets = st.entries[it.id] ?? [];
     const k = firstOpenWorkSet(sets);
     if (k < 0) return null;
-    const p = prescForItem(ex, ctx, ctx.lastPerf(ex.id, it.modell));
+    const p = prescForItem(ex, it.trotzSchonung ? { ...ctx, scale: { ...ctx.scale, cap: true } } : ctx,
+      ctx.lastPerf(ex.id, it.modell));
     return {
       kind: "satz",
       gleich,

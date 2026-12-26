@@ -74,6 +74,7 @@ function alleModelle(ex: Exercise) {
 export interface KatalogWahl {
   ex: Exercise;
   gesperrt?: string;
+  trotzSchonung?: Muscle[];
 }
 export interface AuswahlTreffer extends KatalogWahl {
   modell?: Modell;
@@ -102,7 +103,7 @@ export function auswahlTreffer(opts: {
   const keys = new Set(equip);
   const daten: readonly KatalogWahl[] = alle && katalog ? katalog : pool.map(ex => ({ ex }));
   const ergebnis: AuswahlTreffer[] = [];
-  for (const { ex, gesperrt } of daten) {
+  for (const { ex, gesperrt, trotzSchonung } of daten) {
     if (!alle && ex.id === aktuell && !aktuellesModell && !suche.trim()) continue;
     const art = typVon(ex);
     const { primary, secondary } = muscleOf(ex);
@@ -123,7 +124,7 @@ export function auswahlTreffer(opts: {
       const aktiv = ex.id === aktuell && aktuellKey === modell?.key;
       if (!alle && aktiv) continue;
       ergebnis.push({
-        ex, modell, gesperrt, typ: art, muskel: primary, neben: secondary, aktuell: aktiv,
+        ex, modell, gesperrt, trotzSchonung, typ: art, muskel: primary, neben: secondary, aktuell: aktiv,
         lokal: vorOrt.has(ex.id) && (!modell || keys.has(modell.key)),
       });
       if (!alle) break;
@@ -141,7 +142,7 @@ export function tauschAlternativen(
 ): AuswahlTreffer[] {
   if (!aktuell || (aktuell.pattern === "cardio" && !aktuell.muscle)) return [];
   const { primary } = muscleOf(aktuell);
-  const passende = treffer.filter(t => t.lokal && !t.gesperrt && !t.aktuell &&
+  const passende = treffer.filter(t => t.lokal && !t.gesperrt && !t.trotzSchonung && !t.aktuell &&
     (!aktuellesModell || t.modell?.key !== aktuellesModell) &&
     (aktuell.pattern === "cardio" ? t.typ === "ausdauer" && !!t.ex.muscle : t.typ !== "ausdauer") &&
     // Die Sammelgruppe Rücken enthält auch Rückenstrecker. Eine

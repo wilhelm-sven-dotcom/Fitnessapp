@@ -535,7 +535,7 @@ export default function HomePage() {
     : deloadActive ? phase.focus
     : running ? "Setze dein Training beim nächsten offenen Satz fort."
     : backSafeActive ? "Die Vorschläge berücksichtigen heute deinen Rücken."
-    : geschont.length ? "Heute bleiben die von dir geschonten Muskeln außen vor."
+    : geschont.length ? "ATLAS spart die geschonten Muskeln bei seinen Vorschlägen aus."
     : todayReadiness && readinessScale.cap ? "Wegen deiner Tagesform ist die Belastung heute geringer."
     : hinweis || plan?.briefing || plan?.items.find(it => it.why)?.why;
 

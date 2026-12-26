@@ -63,7 +63,7 @@ export function aktualisiereAuswertungen(
     const debrief = sessionDebrief({
       session, log, allLib, readiness: session.readiness,
       summary: {
-        sets: session.exercises.reduce((n, ex) => n + workSets(ex.sets).filter(isFilled).length, 0),
+        sets: session.exercises.reduce((n, ex) => ex.unit === "Min" ? n : n + workSets(ex.sets).filter(isFilled).length, 0),
         tonnage: sessionVolume(session), prs,
         weekSets: week.collected, weekTarget: week.target,
       },

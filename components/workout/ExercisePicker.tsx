@@ -25,6 +25,10 @@ function modellText({ modell }: AuswahlTreffer) {
   return modell && `${katalogNr(modell)} · ${modell.label}`;
 }
 
+function muskelText(muskeln: readonly Muscle[]) {
+  return muskeln.map(m => MUSCLE_LABEL[m]).join(", ");
+}
+
 export function ExercisePicker({
   open,
   onClose,
@@ -40,7 +44,7 @@ export function ExercisePicker({
   katalog?: readonly KatalogWahl[];
   currentId: string;
   currentModell?: ModellKey;
-  onPick: (id: string, modellKey?: ModellKey) => void;
+  onPick: (id: string, modellKey?: ModellKey, bestaetigt?: boolean) => void;
 }) {
   const { equip, log, activeGym, allLib } = useTraining();
   const [varianten, setVarianten] = useState(false);
@@ -100,8 +104,8 @@ export function ExercisePicker({
   }
   function waehlen(t: AuswahlTreffer, bestaetigt = false) {
     if (t.aktuell || t.gesperrt) return;
-    if (!t.lokal && !bestaetigt) return setWahl(t);
-    onPick(t.ex.id, t.modell?.key);
+    if ((!t.lokal || t.trotzSchonung) && !bestaetigt) return setWahl(t);
+    onPick(t.ex.id, t.modell?.key, bestaetigt && !!t.trotzSchonung);
     schliessen();
   }
   function zeile(t: AuswahlTreffer) {
@@ -113,7 +117,7 @@ export function ExercisePicker({
         <button
           type="button"
           disabled={!!sperre}
-          aria-haspopup={!t.lokal && !sperre ? "dialog" : undefined}
+          aria-haspopup={(!t.lokal || t.trotzSchonung) && !sperre ? "dialog" : undefined}
           className={cn(
             "flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded-card bg-surface-2 p-2.5 text-left focus-visible:ring-2 focus-visible:ring-fokus",
             t.aktuell && "ring-2 ring-inset ring-accent",
@@ -137,6 +141,8 @@ export function ExercisePicker({
             )}
             {sperre ? (
               <span className="block font-bold">{sperre}</span>
+            ) : t.trotzSchonung ? (
+              <span className="block font-bold text-warnung">Heute geschont · {muskelText(t.trotzSchonung)}</span>
             ) : !t.lokal && (
               <span className="block font-bold text-accent-ink">Außerhalb deiner Auswahl</span>
             )}
@@ -188,6 +194,11 @@ export function ExercisePicker({
             {Object.entries(UEBUNGSTYP).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </div>
+        {!alle && katalog?.some(t => t.trotzSchonung) && (
+          <p className="mt-2 text-sm leading-snug text-muted">
+            Unter „Alle“ kannst du auch heute geschonte Muskeln einmalig einbeziehen.
+          </p>
+        )}
         {ziel && tipps.length > 0 && (
           <section className="mt-3 space-y-1.5" data-testid="atlas-alternativen">
             <h3 className="flex items-center gap-1.5 font-display text-sm font-extrabold text-accent-ink">
@@ -243,17 +254,29 @@ export function ExercisePicker({
         ort={vorschau?.lokal ? undefined : null}
         onClose={() => setVorschau(null)}
       />
-      <Sheet open={open && !!wahl} title="Nur für diese Einheit?" onClose={() => setWahl(null)}>
+      <Sheet open={open && !!wahl} title={wahl?.trotzSchonung ? "Trotz Schonung tauschen?" : "Nur für diese Einheit?"}
+        onClose={() => setWahl(null)}>
         {wahl && (
           <div className="space-y-3">
             <p className="break-words font-bold text-fg">{wahl.ex.name}
               {wahl.modell && <span className="block text-sm text-muted">{modellText(wahl)}</span>}
             </p>
-            <p className="text-sm text-muted">
-              Diese Wahl liegt außerhalb deiner aktuellen Auswahl. Prüfe, ob du das nötige Gerät hast.
-              Dein Profil bleibt unverändert.
-            </p>
-            <Button full onClick={() => waehlen(wahl, true)}>Nur für diese Einheit</Button>
+            {wahl.trotzSchonung ? (
+              <p className="text-sm text-muted">
+                <strong className="mb-1 block text-warnung">Heute geschont · {muskelText(wahl.trotzSchonung)}</strong>
+                Diese Übung belastet den geschonten Bereich. Die Ausnahme gilt nur für diese Übung.
+                Für weitere Vorschläge bleibt die Schonung aktiv.
+                {wahl.modell && !equip.includes(wahl.modell.key) && " Prüfe, ob das Gerät vor Ort ist."}
+              </p>
+            ) : (
+              <p className="text-sm text-muted">
+                Diese Wahl liegt außerhalb deiner aktuellen Auswahl. Prüfe, ob du das nötige Gerät hast.
+                Dein Profil bleibt unverändert.
+              </p>
+            )}
+            <Button full onClick={() => waehlen(wahl, true)}>
+              {wahl.trotzSchonung ? "Trotzdem tauschen" : "Nur für diese Einheit"}
+            </Button>
             <Button full variant="ghost" onClick={() => setWahl(null)}>Abbrechen</Button>
           </div>
         )}

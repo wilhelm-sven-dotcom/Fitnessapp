@@ -1663,6 +1663,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         const sets = (state.entries[it.id] || [])
           .map((x) => {
             const out: SetEntry = { weight: x.weight, reps: x.reps };
+            if (ex.id === "block_c_lauf" && x.streckeM && Number.isSafeInteger(x.streckeM) && x.streckeM > 0)
+              out.streckeM = x.streckeM;
             if (x.rir != null) out.rir = x.rir;
             if (x.intensity != null) out.intensity = x.intensity;
             if (!x.warmup && Number.isInteger(x.pauseDavorSek) && (x.pauseDavorSek ?? 0) > 0)
@@ -1740,7 +1742,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       const lvlAfter = trainingLevel({ log: newLog, allLib, settings });
       const week = weeklySetStats(newLog);
       const core = {
-        sets: exercises.reduce((a, ex) => a + ex.sets.filter((x) => !x.warmup).length, 0),
+        sets: exercises.reduce((a, ex) => ex.unit === "Min" ? a : a + ex.sets.filter((x) => !x.warmup).length, 0),
         tonnage: sessionVolume(newSession),
         prs: prTimeline(newLog).filter((e) => e.date === newSession.date).length,
         levelBefore: lvlBefore.level,

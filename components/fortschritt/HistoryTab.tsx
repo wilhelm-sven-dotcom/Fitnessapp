@@ -25,6 +25,7 @@ import { Phasenband } from "@/components/ui/Phasenband";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { SatzKorrektur } from "@/components/workout/SatzKorrektur";
 import { stufeFuerUebung } from "@/lib/active-session";
+import { laufText } from "@/lib/laufband";
 import { weeklyCardio } from "@/lib/cardio";
 import { kurzhantelAnzahl } from "@/lib/equipment";
 import { gewichtsstufe } from "@/lib/orte";
@@ -404,7 +405,7 @@ export function HistoryTab() {
                           </p>
                           {ausdauer ? (
                             <p className="text-sm tabular-nums text-muted">
-                              {ex.sets.filter(st => !st.warmup).map(st => `${st.reps} Min`).join(" · ") || "–"}
+                              {ex.sets.filter(st => !st.warmup).map(laufText).join(" · ") || "–"}
                             </p>
                           ) : (
                             <div className="divide-y divide-line-card rounded-inner bg-surface-0">

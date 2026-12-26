@@ -136,6 +136,8 @@ export interface EquipItem {
 export interface SetEntry {
   /** Reihenfolge der Arbeitssätze im laufenden Training, auch nach Umstellen. */
   erfasstAm?: number;
+  /** Optionale Strecke eines Laufbandblocks, in Metern. */
+  streckeM?: number;
   weight: string;
   reps: string;
   /** Reps in reserve, 0..4 — weighted / rep-based exercises. */

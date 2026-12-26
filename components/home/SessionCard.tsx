@@ -133,7 +133,7 @@ export function SessionCard({
       // Für normale Pläne genügt ein einziger Vorschlag für Liste und
       // Vergleich. Nur die Prüfungsrampe braucht einzelne Vorbelegungen.
       const vorschlag = !entries?.[it.id] && ex.pattern !== "cardio" && session.variant !== "exam"
-        ? prescForItem(ex, opts, lp) : undefined;
+        ? prescForItem(ex, it.trotzSchonung ? { ...opts, scale: { ...opts.scale, cap: true } } : opts, lp) : undefined;
       const sets = entries?.[it.id] ?? (session.variant === "exam"
         ? prefillFor(it, basis, { ...opts, lastPerf: () => lp }, false) : undefined);
       const arbeit = sets?.filter((s) => !s.warmup);

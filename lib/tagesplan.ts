@@ -9,6 +9,11 @@ export function trainingsbereich(muskeln: ReadonlySet<Muscle>) {
   return beine && oben ? "Ganzkörper" : oben ? "Oberkörper" : beine ? "Unterkörper" : "Rumpf";
 }
 
+/** Einschließlich Hilfsmuskeln und der Beinbelastung beim Ausdauertraining. */
+export function geschonteMuskeln(ex: Exercise, geschont: readonly Muscle[]) {
+  return geschont.filter(m => !schontMuskeln(ex, [m]));
+}
+
 /** Filter für bestehende und selbst bearbeitete Pläne vor dem Start.
  * Gespeicherte Einheiten sowie das Original bleiben unverändert. */
 export function schoneMuskeln(
@@ -22,7 +27,12 @@ export function schoneMuskeln(
   const items = s.items.filter(it => {
     const ex = byId.get(it.exerciseId);
     if (!ex) return true;
-    if (!schontMuskeln(ex, geschont)) return false;
+    // Nach einer manuellen Wahl nur die ausdrücklich bestätigten Muskeln
+    // zulassen. Eine später neu eingestellte Schonung bleibt wirksam.
+    const ausnahme = it.trotzSchonung;
+    if (!schontMuskeln(ex, geschont) && (!s.edited || ausnahme?.id !== ex.id ||
+        !Array.isArray(ausnahme.muskeln) ||
+        !geschonteMuskeln(ex, geschont).every(m => ausnahme.muskeln.includes(m)))) return false;
     if (ex.pattern !== "cardio") muskeln.add(muscleOf(ex).primary);
     return true;
   });
@@ -34,7 +44,7 @@ export function schoneMuskeln(
     items,
     name: muskeln.size ? trainingsbereich(muskeln) + " · " + focus : focus,
     focus,
-    briefing: "Die Übungen für die heute geschonten Muskeln sind ausgeblendet.",
+    briefing: "ATLAS spart die geschonten Muskeln bei seinen Vorschlägen aus.",
     supersatz: s.supersatz?.every(id => items.some(it => it.id === id)) ? s.supersatz : undefined,
   };
 }

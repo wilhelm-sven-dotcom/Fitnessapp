@@ -188,8 +188,8 @@ export function SessionEditSheet({
         katalog={wahl.katalog}
         currentId={aktuell?.exerciseId ?? ""}
         currentModell={aktuell?.modell}
-        onPick={(id, modell) => {
-          const neu = wahl.waehlen(id, modell);
+        onPick={(id, modell, bestaetigt) => {
+          const neu = wahl.waehlen(id, modell, bestaetigt);
           if (neu !== session) onChange(neu);
           setSwapFor(null);
           setAdding(false);

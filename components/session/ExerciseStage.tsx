@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowLeftRight, BookOpen, Check, ChevronRight, Plus, Wrench } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Check, ChevronRight, Minus, Plus, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BewegungsBild } from "@/components/bewegung/BewegungsBild";
 import { useGeraetFoto } from "@/components/geraete/GeraetBild";
@@ -80,6 +80,7 @@ export function ExerciseStage({
   onPrev,
   onNext,
   onZusatzsatz,
+  onSatzEntfernen,
   onKorrektur,
   feedback,
   vorbelastung,
@@ -118,6 +119,7 @@ export function ExerciseStage({
   onPrev: () => void;
   onNext: () => void;
   onZusatzsatz?: () => void;
+  onSatzEntfernen?: () => void;
   onKorrektur: (idx: number) => void;
   feedback?: React.ReactNode;
   vorbelastung?: React.ReactNode;
@@ -175,8 +177,9 @@ export function ExerciseStage({
   // Bei Kraftübungen kann schon der Aufwärmsatz an Position 0 stehen.
   // Ein ausgefülltes erstes Feld beendet nur einen Ausdauerblock.
   const cardioDone = cardio && !!sets[0] && sets[0].reps !== "" && sets[0].reps != null;
-  const amGeraet = !!station(ex, equip);
+  const amGeraet = !!station(ex, equip, item.modell);
   const verschiebbar = amGeraet && !alleErledigt && !cardioDone && onBesetzt;
+  const kuerzbar = !alleErledigt && !cardio && !isExam && !uhrAktiv && onSatzEntfernen;
   const aktion = "flex min-h-12 flex-1 touch-manipulation items-center justify-center gap-1.5 rounded-pill border-dick border-rand bg-surface-1 px-2 font-display text-sm font-extrabold text-fg";
   const kachel = cn(
     "relative aspect-bild shrink-0 overflow-hidden rounded-kachel border-dick border-rand bg-surface-1",
@@ -282,6 +285,7 @@ export function ExerciseStage({
         className={cn(
           "relative mt-2 flex items-center rounded-card border-dick border-rand bg-accent text-on-accent shadow-hart",
           amGeraet ? "gap-1.5 px-2 py-1.5 min-[375px]:gap-2 min-[375px]:px-2.5" : "gap-2 px-3 py-2.5 min-[390px]:p-3",
+          verschiebbar && kuerzbar && "max-[375px]:py-1",
         )}
         drag={reduce ? false : "x"}
         dragConstraints={{ left: 0, right: 0 }}
@@ -313,8 +317,8 @@ export function ExerciseStage({
             />
           </div>
         )}
-        <div className="relative min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-1.5">
+        <div className="relative flex min-w-0 flex-1 items-center justify-between gap-1.5">
+          <div className="min-w-0 flex-1">
             <h2
               aria-label={ex.name}
               className={cn(
@@ -324,21 +328,30 @@ export function ExerciseStage({
             >
               {modell ? ex.name.replace(/ \(Maschine\)$/, "") : ex.name}
             </h2>
+            {modell && <p className="mt-0.5 break-words text-xs">{modell.label}</p>}
+            <p className="mt-0.5 text-xs font-semibold tabular-nums min-[375px]:text-sm">
+              {stand}
+              {zielLabel && !alleErledigt && !kuerzbar ? ` · ${zielLabel.replace(/^Ziel /, "")}` : ""}
+            </p>
+          </div>
+          {(verschiebbar || kuerzbar) && <div className="flex shrink-0 flex-col gap-1">
             {/* Neben dem Namen erreichbar, auch wenn ATLAS die übrigen
                 Werkzeuge unter die Eingabekarte verschiebt. */}
             {verschiebbar && (
               <Pressable type="button" aria-label="Gerät belegt" aria-haspopup="dialog"
                 onPointerDownCapture={e => e.stopPropagation()} onClick={onBesetzt}
-                className="flex min-h-11 shrink-0 touch-manipulation items-center rounded-pill border-dick border-rand bg-sonne px-2 font-display text-sm font-extrabold text-sonne-auf min-[375px]:px-3">
+                className="flex min-h-11 shrink-0 touch-manipulation items-center justify-center rounded-pill border-dick border-rand bg-sonne px-2 font-display text-sm font-extrabold text-sonne-auf min-[375px]:px-3">
                 Belegt
               </Pressable>
             )}
-          </div>
-          {modell && <p className="mt-0.5 text-xs">{modell.label}</p>}
-          <p className="mt-0.5 text-xs font-semibold tabular-nums min-[375px]:text-sm">
-            {stand}
-            {zielLabel && !alleErledigt ? ` · ${zielLabel.replace(/^Ziel /, "")}` : ""}
-          </p>
+            {kuerzbar && (
+              <Button type="button" variant="secondary" aria-label="Einen Satz entfernen"
+                onPointerDownCapture={e => e.stopPropagation()} onClick={onSatzEntfernen}
+                className="gap-0.5 whitespace-nowrap px-1 text-sm min-[375px]:px-2">
+                <Minus size={14} aria-hidden /> 1 Satz
+              </Button>
+            )}
+          </div>}
         </div>
         {/* Die Kachel bei Geräten steht links. Rechts ist Platz für „Belegt“. */}
         {bewegt && (

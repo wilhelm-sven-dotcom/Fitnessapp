@@ -58,6 +58,7 @@ export function RestPanel({
   onIntensity,
   onAdd,
   onZusatzsatz,
+  onSatzEntfernen,
   onMehrPause,
   onSub,
   onSkip,
@@ -85,6 +86,7 @@ export function RestPanel({
   onIntensity: (v: number) => void;
   onAdd: () => void;
   onZusatzsatz?: () => void;
+  onSatzEntfernen?: () => void;
   onMehrPause?: () => void;
   onSub: () => void;
   onSkip: () => void;
@@ -151,6 +153,12 @@ export function RestPanel({
               <Button type="button" variant="secondary" className="min-h-12 gap-1 whitespace-nowrap px-3 text-sm"
                 onClick={onZusatzsatz} aria-label="Einen Satz hinzufügen">
                 <Plus size={16} aria-hidden /> 1 Satz
+              </Button>
+            )}
+            {onSatzEntfernen && (
+              <Button type="button" variant="secondary" className="min-h-12 gap-0.5 whitespace-nowrap px-1.5 text-sm min-[375px]:px-3"
+                onClick={onSatzEntfernen} aria-label="Einen Satz entfernen">
+                <Minus size={16} aria-hidden /> 1 Satz
               </Button>
             )}
           </div>
