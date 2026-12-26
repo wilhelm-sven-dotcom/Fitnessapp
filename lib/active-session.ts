@@ -17,6 +17,7 @@ import type {
   GewichtsTipp,
   GymProfile,
   LastPerf,
+  ModellKey,
   Readiness,
   SetEntry,
   StabiEintrag,
@@ -293,7 +294,7 @@ export function stufeFuerUebung(ex: Exercise, { weightStep, hantelStep }: Gewich
 
 export interface PrefillOpts extends Gewichtsstufen {
   allLib: Exercise[];
-  lastPerf: (id: string) => LastPerf | null;
+  lastPerf: (id: string, modell?: ModellKey) => LastPerf | null;
   daysAgo: number | null;
   scale: ReadinessScale;
   variant?: DailySession["variant"];
@@ -362,6 +363,10 @@ export function prefillFor(
 ): SetEntry[] {
   if (ex.pattern === "cardio") return [{ weight: "", reps: "" }];
   const geplant = itemExercise(ex, item);
+  if (item.modell) {
+    const { lastPerf } = o;
+    o = { ...o, lastPerf: id => lastPerf(id, item.modell) };
+  }
   return o.variant === "exam"
     ? examSetsFor(geplant, item.sets, o)
     : initSetsFor(geplant, item.sets, o, aufwaermen);
@@ -414,7 +419,7 @@ export function korrigiereSatz(
   const reihe = st.entries[id].slice();
   const neu = { ...st, entries: { ...st.entries, [id]: reihe } };
   if (eintrag) {
-    reihe[index] = eintrag;
+    reihe[index] = alt.erfasstAm ? { ...eintrag, erfasstAm: alt.erfasstAm } : eintrag;
     return neu;
   }
   reihe[index] = { weight: "", reps: "", ...(alt.warmup ? { warmup: true } : {}) };
@@ -471,7 +476,7 @@ export function reconcileEntries(
     const opts: PrefillOpts = { ...o, variant: next.variant };
     const old = prev[item.id];
     const was = prevItems.get(item.id);
-    if (!old || !was || was.exerciseId !== item.exerciseId) {
+    if (!old || !was || was.exerciseId !== item.exerciseId || was.modell !== item.modell) {
       // Der Editor sperrt einen Wechsel nach dem ersten Arbeitssatz. Auch
       // bei einem direkten Aufruf nie Gewichte einer fremden Übung übertragen.
       out[item.id] = prefillFor(item, ex, opts, aufwaermen[idx]);
@@ -604,7 +609,7 @@ export function itemExercise(base: Exercise, item: PlannedExercise): Exercise {
 }
 
 export interface PrescCtx extends Gewichtsstufen {
-  lastPerf: (id: string) => LastPerf | null;
+  lastPerf: (id: string, modell?: ModellKey) => LastPerf | null;
   profile?: EffectiveProfile;
   /** Einstieg nach einer Trainingslücke (ab 14 Tagen ruhig, ab 28 leichter). */
   pause?: PauseStufe;
@@ -670,7 +675,7 @@ export function nextSetPreview(
     const sets = st.entries[it.id] ?? [];
     const k = firstOpenWorkSet(sets);
     if (k < 0) return null;
-    const p = prescForItem(ex, ctx);
+    const p = prescForItem(ex, ctx, ctx.lastPerf(ex.id, it.modell));
     return {
       kind: "satz",
       gleich,

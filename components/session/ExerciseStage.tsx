@@ -25,7 +25,7 @@ import { hatBewegung } from "@/lib/bewegung";
 import { useTraining } from "@/components/providers/TrainingProvider";
 import { istHantelUebung } from "@/lib/exercises";
 import { kurzhantelAnzahl } from "@/lib/equipment";
-import { modellBild, modelleFuer, type Modell } from "@/lib/life-fitness";
+import { modellBild, modelleImPlan, type Modell } from "@/lib/life-fitness";
 import { geraetBildUrl, geraetVon } from "@/lib/geraete";
 import { figurFor } from "@/lib/phasen/figuren";
 import { isFilled } from "@/lib/stats";
@@ -82,6 +82,7 @@ export function ExerciseStage({
   onZusatzsatz,
   onKorrektur,
   feedback,
+  vorbelastung,
   folgeziel,
   onWeight,
   onReps,
@@ -119,6 +120,7 @@ export function ExerciseStage({
   onZusatzsatz?: () => void;
   onKorrektur: (idx: number) => void;
   feedback?: React.ReactNode;
+  vorbelastung?: React.ReactNode;
   folgeziel?: { index: number; kg: number; wdh: number };
   onWeight: (i: number, val: string) => void;
   onReps: (i: number, oldVal: string, val: string) => void;
@@ -133,7 +135,7 @@ export function ExerciseStage({
 
   const cardio = ex.pattern === "cardio";
   const { equip, activeGym, settings } = useTraining();
-  const modelle = modelleFuer(ex, equip);
+  const modelle = modelleImPlan(ex, equip, item.modell);
   const [modellwahl, waehleModell] = useState<string>();
   const modell = modelle.find(m => m.key === modellwahl)
     ?? (activeGym && modelle.find(m => settings.geraetewerte?.[geraeteschluessel(activeGym.id, m.key, ex.id)]))
@@ -381,12 +383,12 @@ export function ExerciseStage({
       </motion.div>
 
       {(!feedback || cardio) && merker}
-      {erster && (
+      {vorbelastung ?? (erster && (
         <p data-testid="atlas-start" className="mt-2 flex items-center gap-1.5 rounded-kachel border-dick border-rand bg-sonne px-2 py-1.5 text-sm font-bold leading-tight tabular-nums text-sonne-auf">
           <span className="inline-flex items-center gap-1 font-display text-xs font-extrabold"><AtlasMark size={14} /> ATLAS</span>
           <span>{anfang}</span>
         </p>
-      )}
+      ))}
       {!erster && (!feedback || cardio) && werkzeuge}
       {cardio && item.why && !cardioDone && <p className="mt-2 text-sm leading-snug text-muted">{item.why}</p>}
       {feedback && <div className="mt-2">{feedback}</div>}

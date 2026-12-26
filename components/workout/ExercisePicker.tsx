@@ -1,135 +1,263 @@
 "use client";
 
-import { BookOpen, Check } from "lucide-react";
-import { useState } from "react";
-import { bewegungKey, eineJeBewegung } from "@/lib/varianten";
-import { VariantenSchalter } from "@/components/workout/VariantenSchalter";
+import { BookOpen, Check, Search } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useTraining } from "@/components/providers/TrainingProvider";
-import { Pressable } from "@/components/ui/pressable";
-import { GuideSheet } from "@/components/workout/GuideSheet";
+import { AtlasMark } from "@/components/trainer/AtlasMark";
+import { Button } from "@/components/ui/Button";
+import { Segment } from "@/components/ui/Segment";
 import { Sheet } from "@/components/ui/sheet";
-import { katalogNr, modellBild, modelleFuer, modellSuche } from "@/lib/life-fitness";
+import { GuideSheet } from "@/components/workout/GuideSheet";
+import { VariantenSchalter } from "@/components/workout/VariantenSchalter";
+import { eindeutigesModell, katalogNr, modellBild } from "@/lib/life-fitness";
+import type { Exercise, ModellKey, Muscle } from "@/lib/types";
+import {
+  auswahlTreffer, tauschAlternativen, UEBUNGSTYP,
+  type AuswahlTreffer, type KatalogWahl, type Uebungstyp,
+} from "@/lib/uebungsauswahl";
 import { cn } from "@/lib/utils";
-import type { Exercise } from "@/lib/types";
+import { bewegungKey, eineJeBewegung } from "@/lib/varianten";
+import { muscleOf, MUSCLE_LABEL, MUSCLE_ORDER } from "@/lib/volume";
+
+const filterStil = "h-11 w-full min-w-0 rounded-kachel border border-line bg-surface-2 px-2 text-base text-fg focus-visible:ring-2 focus-visible:ring-fokus";
+
+function modellText({ modell }: AuswahlTreffer) {
+  return modell && `${katalogNr(modell)} · ${modell.label}`;
+}
 
 export function ExercisePicker({
   open,
   onClose,
   pool,
+  katalog,
   currentId,
+  currentModell,
   onPick,
 }: {
   open: boolean;
   onClose: () => void;
   pool: Exercise[];
+  katalog?: readonly KatalogWahl[];
   currentId: string;
-  onPick: (id: string) => void;
+  currentModell?: ModellKey;
+  onPick: (id: string, modellKey?: ModellKey) => void;
 }) {
-  const { equip, log, activeGym } = useTraining();
+  const { equip, log, activeGym, allLib } = useTraining();
   const [varianten, setVarianten] = useState(false);
-  const [vorschau, setVorschau] = useState<Exercise | null>(null);
+  const [vorschau, setVorschau] = useState<AuswahlTreffer | null>(null);
+  const [wahl, setWahl] = useState<AuswahlTreffer | null>(null);
+  const [alle, setAlle] = useState(false);
   const [suche, setSuche] = useState("");
-  const wort = suche.trim().toLowerCase();
-  // Während einer Eingabe sind mehrere Picker für Tausch oder Ergänzung
-  // gemountet. Modelle und Verlauf erst beim tatsächlichen Öffnen lesen.
-  const alleTreffer = !open ? [] : pool.flatMap((opt) => {
-    const alle = modelleFuer(opt, equip);
-    const modell = wort ? alle.find((m) => modellSuche(m, wort)) : alle[0];
-    if (wort && !modell && ![opt.name, opt.tag].some((t) => t.toLowerCase().includes(wort)))
-      return [];
-    return [{ opt, modell: modell ?? alle[0] }];
-  });
-  // Beim Tauschen sind die direkten Alternativen zum aktuellen Gerät
-  // sofort erreichbar. Die übrigen Bewegungen erscheinen je einmal.
-  const auswahl = new Set(eineJeBewegung(alleTreffer.map(({ opt }) => opt), {
-    log, ort: activeGym?.name, ortId: activeGym?.id, equip,
-  }));
-  const kompakt = alleTreffer.filter(({ opt }) =>
-    auswahl.has(opt) || bewegungKey(opt.id) === bewegungKey(currentId)
-  );
-  const treffer = varianten ? alleTreffer : kompakt;
-  function schliessen() {
-    setVarianten(false);
+  const [typ, setTyp] = useState<Uebungstyp | "">("");
+  const [muskel, setMuskel] = useState<Muscle | "">("");
+  const [nachTyp, setNachTyp] = useState(false);
+
+  const aktuell = open && currentId ? allLib.find(ex => ex.id === currentId) : undefined;
+  const geraetAktuell = currentModell ?? (aktuell && eindeutigesModell(aktuell, equip));
+  const ziel = aktuell && (aktuell.pattern !== "cardio" || aktuell.muscle) ? muscleOf(aktuell).primary : undefined;
+  const gefiltert = !!(suche.trim() || typ || muskel);
+  // Bei Tausch und Ergänzung können mehrere Picker gleichzeitig gemountet
+  // sein. Modellbilder und Verlauf erst für den offenen Picker auswerten.
+  const ergebnis = useMemo(() => open ? auswahlTreffer({
+    pool, katalog, equip, aktuell: currentId, aktuellesModell: geraetAktuell,
+    alle, suche, typ: typ || undefined, muskel: muskel || undefined,
+  }) : [], [open, pool, katalog, equip, currentId, geraetAktuell, alle, suche, typ, muskel]);
+
+  const kompakt = useMemo(() => {
+    if (alle || gefiltert || !ergebnis.length) return ergebnis;
+    const auswahl = new Set(eineJeBewegung(ergebnis.map(t => t.ex), {
+      log, ort: activeGym?.name, ortId: activeGym?.id, equip,
+    }));
+    return ergebnis.filter(t => auswahl.has(t.ex) || bewegungKey(t.ex.id) === bewegungKey(currentId));
+  }, [alle, gefiltert, ergebnis, log, activeGym, equip, currentId]);
+  const treffer = varianten ? ergebnis : kompakt;
+  const tipps = muskel && muskel !== ziel ? [] : tauschAlternativen(treffer, aktuell, geraetAktuell);
+  const gruppen = new Map<string, AuswahlTreffer[]>();
+  for (const t of treffer) {
+    if (tipps.includes(t)) continue;
+    const titel = nachTyp || t.typ === "ausdauer" ? UEBUNGSTYP[t.typ] : MUSCLE_LABEL[t.muskel];
+    if (!gruppen.has(titel)) gruppen.set(titel, []);
+    gruppen.get(titel)!.push(t);
+  }
+  const rang = (t: AuswahlTreffer) => t.gesperrt || t.aktuell ? 2 : t.lokal ? 0 : 1;
+  for (const gruppe of gruppen.values()) {
+    gruppe.sort((a, b) => rang(a) - rang(b) || a.ex.name.localeCompare(b.ex.name, "de"));
+  }
+
+  function zuruecksetzen() {
     setSuche("");
+    setTyp("");
+    setMuskel("");
+  }
+  function schliessen() {
+    zuruecksetzen();
+    setVarianten(false);
+    setNachTyp(false);
+    setAlle(false);
+    setVorschau(null);
+    setWahl(null);
     onClose();
   }
+  function waehlen(t: AuswahlTreffer, bestaetigt = false) {
+    if (t.aktuell || t.gesperrt) return;
+    if (!t.lokal && !bestaetigt) return setWahl(t);
+    onPick(t.ex.id, t.modell?.key);
+    schliessen();
+  }
+  function zeile(t: AuswahlTreffer) {
+    const { ex, modell } = t;
+    const sperre = t.aktuell ? "Aktuell" : t.gesperrt;
+    const geraet = modellText(t);
+    return (
+      <div key={`${ex.id}/${modell?.key ?? ""}`} className="flex items-center gap-1">
+        <button
+          type="button"
+          disabled={!!sperre}
+          aria-haspopup={!t.lokal && !sperre ? "dialog" : undefined}
+          className={cn(
+            "flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded-card bg-surface-2 p-2.5 text-left focus-visible:ring-2 focus-visible:ring-fokus",
+            t.aktuell && "ring-2 ring-inset ring-accent",
+          )}
+          onClick={() => waehlen(t)}
+        >
+          {modell && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={modellBild(modell)} alt="" loading="lazy" decoding="async"
+              className="h-12 w-12 shrink-0 rounded-kachel bg-white object-contain" />
+          )}
+          <span className="min-w-0 flex-1 break-words text-xs text-muted">
+            <span className={cn("block text-sm font-bold", !sperre && "text-fg")} data-testid="picker-row-name">
+              {ex.name}
+            </span>
+            <span className="block">{geraet ?? UEBUNGSTYP[t.typ]}</span>
+            {(t.typ !== "ausdauer" || ex.muscle) && (
+              <span className="block">
+                {MUSCLE_LABEL[t.muskel]}{t.neben && ` · auch ${MUSCLE_LABEL[t.neben]}`}
+              </span>
+            )}
+            {sperre ? (
+              <span className="block font-bold">{sperre}</span>
+            ) : !t.lokal && (
+              <span className="block font-bold text-accent-ink">Außerhalb deiner Auswahl</span>
+            )}
+          </span>
+          {t.aktuell && <Check size={16} aria-hidden className="shrink-0 text-accent-ink" />}
+        </button>
+        <button
+          type="button"
+          aria-label={`Anleitung für ${ex.name}${alle && geraet ? " · " + geraet : ""}`}
+          aria-haspopup="dialog"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-2 text-accent-ink focus-visible:ring-2 focus-visible:ring-fokus"
+          onClick={() => setVorschau(t)}
+        >
+          <BookOpen size={19} aria-hidden />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <>
-      <Sheet open={open} onClose={schliessen} title="Übung wählen">
-        {pool.length > 0 && (
+      <Sheet open={open} onClose={schliessen} title="Übung wählen" scrollKey={`${alle}/${suche}/${typ}/${muskel}/${nachTyp}`}>
+        {katalog && (
+          <Segment
+            options={[{ value: "ort", label: activeGym?.nurLifeFitness ? "Mein Studio" : "Vor Ort" }, { value: "alle", label: "Alle" }]}
+            value={alle ? "alle" : "ort"}
+            onChange={v => setAlle(v === "alle")}
+            label="Auswahl"
+          />
+        )}
+        <div className="sticky -top-2 z-10 bg-surface-1 py-2">
+          <Search size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input
             type="search"
             aria-label="Übung oder Gerät suchen"
-            placeholder="Übung, Gerät oder Nummer"
+            placeholder="Übung, Muskel oder LF-Nr."
             value={suche}
-            onChange={(e) => setSuche(e.target.value)}
-            className="mb-3 min-h-11 w-full rounded-pill border border-line bg-surface-1 px-4 text-base text-fg focus-visible:ring-2 focus-visible:ring-fokus"
+            onChange={e => setSuche(e.target.value)}
+            className="min-h-11 w-full rounded-pill border border-line bg-surface-1 pl-10 pr-3 text-base text-fg focus-visible:ring-2 focus-visible:ring-fokus"
           />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <select aria-label="Muskelgruppe" className={filterStil} value={muskel} onChange={e => setMuskel(e.target.value as Muscle | "")}>
+            <option value="">Alle Muskeln</option>
+            {MUSCLE_ORDER.map(m => <option key={m} value={m}>{MUSCLE_LABEL[m]}</option>)}
+          </select>
+          <select aria-label="Übungstyp" className={filterStil} value={typ} onChange={e => setTyp(e.target.value as Uebungstyp | "")}>
+            <option value="">Alle Typen</option>
+            {Object.entries(UEBUNGSTYP).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </div>
+        {ziel && tipps.length > 0 && (
+          <section className="mt-3 space-y-1.5" data-testid="atlas-alternativen">
+            <h3 className="flex items-center gap-1.5 font-display text-sm font-extrabold text-accent-ink">
+              <AtlasMark size={16} /> ATLAS · Ebenfalls {MUSCLE_LABEL[ziel]}
+            </h3>
+            {tipps.map(zeile)}
+          </section>
         )}
+        {!alle && ziel && !tipps.length && !gefiltert && katalog && (
+          <div className="mt-3 text-sm text-muted">
+            Vor Ort keine passende Alternative für {MUSCLE_LABEL[ziel]}.
+            <Button className="mt-2" full variant="secondary" onClick={() => {
+              setAlle(true);
+              setMuskel(ziel);
+            }}>Alle für {MUSCLE_LABEL[ziel]}</Button>
+          </div>
+        )}
+        <div className="my-1 flex items-center justify-between gap-1">
+          <span role="status" className="text-sm text-muted">{treffer.length} Treffer</span>
+          <select
+            className="h-11 min-w-0 bg-surface-1 font-bold text-accent-ink focus-visible:ring-2 focus-visible:ring-fokus"
+            value={nachTyp ? "typ" : "muskel"}
+            onChange={e => setNachTyp(e.target.value === "typ")}
+            aria-label="Gruppieren nach"
+          >
+            <option value="muskel">Nach Muskel</option>
+            <option value="typ">Nach Typ</option>
+          </select>
+        </div>
         <VariantenSchalter
-          anzahl={alleTreffer.length - kompakt.length}
+          anzahl={ergebnis.length - kompakt.length}
           offen={varianten}
-          umschalten={() => setVarianten((v) => !v)}
+          umschalten={() => setVarianten(v => !v)}
         />
         {!treffer.length && (
-          <p className="py-2 text-sm text-muted">
-            {wort
-              ? "Keine Treffer. Ändere die Suche."
-              : "An diesem Ort sind keine weiteren Übungen verfügbar."}
-          </p>
+          <div className="space-y-2 py-2 text-sm text-muted">
+            <p>{gefiltert ? "Keine Treffer für diese Auswahl." : "Keine weiteren Übungen verfügbar."}</p>
+            {!alle && katalog && <Button variant="secondary" full onClick={() => setAlle(true)}>Im ganzen Katalog suchen</Button>}
+            {gefiltert && <Button variant="ghost" full onClick={zuruecksetzen}>Filter zurücksetzen</Button>}
+          </div>
         )}
-        <div className="space-y-1.5">
-          {treffer.map(({ opt, modell }) => {
-            const active = opt.id === currentId;
-            return (
-              <div key={opt.id} className="flex items-center gap-1">
-                <Pressable
-                  onClick={() => {
-                    onPick(opt.id);
-                    schliessen();
-                  }}
-                  className={cn(
-                    "flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-card bg-surface-2 px-2.5 py-3 text-left focus:outline-none",
-                    active && "ring-2 ring-inset ring-accent",
-                  )}
-                >
-                  {modell && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={modellBild(modell)}
-                      alt=""
-                      loading="lazy"
-                      className="h-14 w-14 shrink-0 rounded-kachel bg-white object-contain"
-                    />
-                  )}
-                  <span className="min-w-0 flex-1 text-sm text-fg">
-                    <span className="break-words font-bold" data-testid="picker-row-name">
-                      {opt.name}
-                    </span>
-                    {!modell && <span className="block text-xs text-muted">{opt.tag}</span>}
-                    {modell && (
-                      <span className="block text-xs text-muted">
-                        {katalogNr(modell)} · {modell.label}
-                      </span>
-                    )}
-                  </span>
-                  {active ? <Check size={16} className="shrink-0 text-accent-ink" /> : null}
-                </Pressable>
-                <Pressable
-                  type="button"
-                  aria-label={`Anleitung für ${opt.name}`}
-                  aria-haspopup="dialog"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-2 text-accent-ink"
-                  onClick={() => setVorschau(opt)}
-                >
-                  <BookOpen size={19} aria-hidden />
-                </Pressable>
-              </div>
-            );
-          })}
-        </div>
+        {Array.from(gruppen, ([titel, gruppe]) => (
+          <section key={titel} className="mb-4 space-y-1.5">
+            <h3 className="font-display font-extrabold text-fg">{titel} <span className="text-sm text-muted">· {gruppe.length}</span></h3>
+            {gruppe.map(zeile)}
+          </section>
+        ))}
       </Sheet>
-      <GuideSheet open={!!vorschau} ex={vorschau} onClose={() => setVorschau(null)} />
+      <GuideSheet
+        open={open && !!vorschau}
+        ex={vorschau?.ex ?? null}
+        modelle={vorschau?.modell ? [vorschau.modell] : undefined}
+        ort={vorschau?.lokal ? undefined : null}
+        onClose={() => setVorschau(null)}
+      />
+      <Sheet open={open && !!wahl} title="Nur für diese Einheit?" onClose={() => setWahl(null)}>
+        {wahl && (
+          <div className="space-y-3">
+            <p className="break-words font-bold text-fg">{wahl.ex.name}
+              {wahl.modell && <span className="block text-sm text-muted">{modellText(wahl)}</span>}
+            </p>
+            <p className="text-sm text-muted">
+              Diese Wahl liegt außerhalb deiner aktuellen Auswahl. Prüfe, ob du das nötige Gerät hast.
+              Dein Profil bleibt unverändert.
+            </p>
+            <Button full onClick={() => waehlen(wahl, true)}>Nur für diese Einheit</Button>
+            <Button full variant="ghost" onClick={() => setWahl(null)}>Abbrechen</Button>
+          </div>
+        )}
+      </Sheet>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { bewegungKey } from "@/lib/varianten";
-import type { Exercise, Muscle, ResolvedSlot } from "@/lib/types";
+import type { Exercise, ModellKey, Muscle, ResolvedSlot } from "@/lib/types";
 import { poolFor, stressesInjury } from "@/lib/progression";
 import { fitToBudget } from "@/lib/session-time";
 
@@ -16,6 +16,9 @@ import { fitToBudget } from "@/lib/session-time";
 export interface PlannedExercise {
   id: string;
   exerciseId: string;
+  /** Explizite Gerätewahl und ggf. Ausnahme vom Studio für genau diesen Platz. */
+  modell?: ModellKey;
+  einmalig?: { id: string; ortId: string };
   sets: number;
   repLow: number;
   repHigh: number;
@@ -102,7 +105,8 @@ export function swapItem(
     items: s.items.map((it) =>
       it.id === itemId
         ? {
-            ...it,
+            id: it.id,
+            sets: ex.pattern === "cardio" ? 1 : it.sets,
             exerciseId: ex.id,
             repLow: ex.repLow,
             repHigh: ex.repHigh,
@@ -282,7 +286,8 @@ export function schoneRuecken(
       items = items.map((x) =>
         x.id === it.id
           ? {
-              ...x,
+              id: x.id,
+              sets: x.sets,
               exerciseId: wahl.id,
               repLow: wahl.repLow,
               repHigh: wahl.repHigh,

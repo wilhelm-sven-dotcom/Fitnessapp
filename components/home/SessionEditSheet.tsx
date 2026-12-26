@@ -7,14 +7,14 @@ import { ExercisePicker } from "@/components/workout/ExercisePicker";
 import { Pressable } from "@/components/ui/pressable";
 import { Sheet } from "@/components/ui/sheet";
 import { useTraining } from "@/components/providers/TrainingProvider";
-import { addPoolFor, swapPoolFor } from "@/lib/swap-pool";
+import { effectiveProfile } from "@/lib/athlete";
+import { modelleImPlan } from "@/lib/life-fitness";
+import { manuelleWahl } from "@/lib/swap-pool";
 import {
   MAX_ARBEITSSAETZE,
-  addItem,
   moveItem,
   removeItem,
   setItemSets,
-  swapItem,
   type DailySession,
 } from "@/lib/session-model";
 import type { Exercise } from "@/lib/types";
@@ -32,6 +32,7 @@ export function SessionEditSheet({
   allLib,
   has,
   doneSetsFor,
+  backSafe,
   onChange,
 }: {
   open: boolean;
@@ -40,26 +41,26 @@ export function SessionEditSheet({
   allLib: Exercise[];
   has: (k: string) => boolean;
   /** Nur im laufenden Training. Eingetragene Arbeitssätze bleiben an ihrer Übung. */
+  backSafe?: boolean;
   doneSetsFor?: (itemId: string) => number;
   onChange: (next: DailySession) => void;
 }) {
   const byId = useMemo(() => new Map(allLib.map((e) => [e.id, e])), [allLib]);
-  const { heuteDeaktiviert: disabledExercises } = useTraining();
+  const { heuteDeaktiviert, activeGym, equip, geschont, settings, body, rueckenHeute, backSafeActive } = useTraining();
   const [swapFor, setSwapFor] = useState<string | null>(null);
-  const [ansehen, setAnsehen] = useState<Exercise | null>(null);
+  const [ansehen, setAnsehen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
-  // Pool-Politik lebt geteilt in lib/swap-pool (auch der Schnell-Tausch in
-  // der Trainings-Bühne nutzt sie) — Verhalten unverändert.
-  const swapPool = useMemo(
-    () => (swapFor ? swapPoolFor(session, swapFor, allLib, has, disabledExercises) : []),
-    [swapFor, session, allLib, has, disabledExercises],
-  );
-
-  const addPool = useMemo(
-    () => adding ? addPoolFor(session, allLib, has, disabledExercises) : [],
-    [adding, session, allLib, has, disabledExercises],
-  );
+  const vorschau = session.items.find(it => it.id === ansehen);
+  const beispiel = vorschau && byId.get(vorschau.exerciseId);
+  const aktuell = session.items.find(it => it.id === swapFor);
+  const wahl = useMemo(() => adding || swapFor
+    ? manuelleWahl(session, swapFor, allLib, has, heuteDeaktiviert, activeGym, {
+        geschont, backSafe: backSafe ?? (backSafeActive || rueckenHeute || session.variant === "reset"),
+        injuries: effectiveProfile(settings, body)?.injuries,
+      })
+    : null, [adding, swapFor, session, allLib, has, heuteDeaktiviert, activeGym, geschont,
+      backSafe, backSafeActive, rueckenHeute, settings, body]);
 
   return (
     <>
@@ -82,7 +83,7 @@ export function SessionEditSheet({
                       aria-haspopup="dialog"
                       aria-label={`Anleitung für ${ex.name}`}
                       className="flex min-h-11 w-full items-center gap-1.5 text-left text-base font-semibold leading-snug text-fg"
-                      onClick={() => setAnsehen(ex)}
+                      onClick={() => setAnsehen(it.id)}
                     >
                       <span className="min-w-0 break-words" data-testid="edit-row-name">
                         {ex.name}
@@ -92,6 +93,7 @@ export function SessionEditSheet({
                     {/* Bereich je Satz in der Kopfzeile — in der Zeile mit
                         den Knöpfen brach er auf schmalen iPhones um. */}
                     <p className="mt-0.5 text-sm tabular-nums text-muted">
+                      {it.modell && <span className="block">{modelleImPlan(ex, equip, it.modell)[0]?.label}</span>}
                       {it.repLow}
                       {it.repHigh > it.repLow ? `–${it.repHigh}` : ""}{" "}
                       {ex.unit === "Min" ? "Min" : ex.unit === "Sek" ? "s je Satz" : "Wdh je Satz"}
@@ -173,33 +175,26 @@ export function SessionEditSheet({
           <Plus size={18} aria-hidden /> Übung hinzufügen
         </Pressable>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Zur Auswahl steht der komplette Katalog, gefiltert auf deine Geräte.
+          Unter „Alle“ kannst du auch Geräte außerhalb deines Studios für diese Einheit wählen.
         </p>
       </Sheet>
 
-      <GuideSheet open={!!ansehen} onClose={() => setAnsehen(null)} ex={ansehen} />
-      <ExercisePicker
-        open={!!swapFor}
-        onClose={() => setSwapFor(null)}
-        pool={swapPool}
-        currentId={session.items.find((it) => it.id === swapFor)?.exerciseId ?? ""}
-        onPick={(id) => {
-          const ex = byId.get(id);
-          if (ex && swapFor) onChange(swapItem(session, swapFor, ex));
+      <GuideSheet open={!!beispiel} onClose={() => setAnsehen(null)} ex={beispiel ?? null}
+        modelle={beispiel && modelleImPlan(beispiel, equip, vorschau?.modell)} />
+      {wahl && <ExercisePicker
+        open
+        onClose={() => { setSwapFor(null); setAdding(false); }}
+        pool={wahl.pool}
+        katalog={wahl.katalog}
+        currentId={aktuell?.exerciseId ?? ""}
+        currentModell={aktuell?.modell}
+        onPick={(id, modell) => {
+          const neu = wahl.waehlen(id, modell);
+          if (neu !== session) onChange(neu);
           setSwapFor(null);
-        }}
-      />
-      <ExercisePicker
-        open={adding}
-        onClose={() => setAdding(false)}
-        pool={addPool}
-        currentId=""
-        onPick={(id) => {
-          const ex = byId.get(id);
-          if (ex) onChange(addItem(session, ex));
           setAdding(false);
         }}
-      />
+      />}
     </>
   );
 }

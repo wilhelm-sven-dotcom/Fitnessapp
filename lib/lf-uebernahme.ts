@@ -82,6 +82,12 @@ export function modellPlan(
   const zuordnung = modellZuordnung(ort);
   const belegt = new Set<string>();
   const items = plan.items.flatMap((it) => {
+    // Die explizite Ausnahme gilt nur an diesem Ort und für diese konkrete Übung.
+    if (plan.edited && it.einmalig?.id === it.exerciseId && it.einmalig.ortId === ort.id &&
+        (!plan.ort || plan.ort.id === ort.id) && !belegt.has(bewegungKey(it.exerciseId))) {
+      belegt.add(bewegungKey(it.exerciseId));
+      return [it];
+    }
     const ex = zuordnung.get(it.exerciseId);
     if (
       !ex ||
@@ -93,7 +99,8 @@ export function modellPlan(
     if (ex.id === it.exerciseId) return [it];
     return [
       {
-        ...it,
+        id: it.id,
+        sets: it.sets,
         exerciseId: ex.id,
         repLow: ex.repLow,
         repHigh: ex.repHigh,

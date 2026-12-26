@@ -13,16 +13,18 @@ import { ergaenzung, satzText } from "@/lib/atlas/ergaenzung";
 import { hatBewegung } from "@/lib/bewegung";
 import { pauseStufe } from "@/lib/progression";
 import { MAX_ARBEITSSAETZE } from "@/lib/session-model";
-import type { Exercise } from "@/lib/types";
+import type { Exercise, ModellKey } from "@/lib/types";
 
 export function ErgaenzungSheet({
   stand,
   ex,
+  modell,
   onClose,
   onAdd,
 }: {
   stand: ActiveSessionState;
   ex: Exercise;
+  modell?: ModellKey;
   onClose: () => void;
   onAdd: (anzahl: number) => void;
 }) {
@@ -33,7 +35,7 @@ export function ErgaenzungSheet({
     ex,
     allLib,
     {
-      lastPerf,
+      lastPerf: id => lastPerf(id, modell),
       weightStep,
       hantelStep,
       profile: effectiveProfile(settings, body),

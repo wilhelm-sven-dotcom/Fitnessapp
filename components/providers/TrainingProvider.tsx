@@ -66,7 +66,7 @@ import {
   LF_GEWICHTSSTUFE, mitLifeFitnessModus, mitOrtsbezug, mitOrtsnamen, nurStudioOrt, ORT_STUDIO_ID,
 } from "@/lib/orte";
 import { modellPlan, passtZumStudio } from "@/lib/lf-uebernahme";
-import { eindeutigesModell } from "@/lib/life-fitness";
+import { eindeutigesModell, modelleFuer } from "@/lib/life-fitness";
 import { availableExercises } from "@/lib/today-session";
 import { prTimeline } from "@/lib/records";
 import {
@@ -120,6 +120,7 @@ import type {
   Exercise,
   GymProfile,
   LastPerf,
+  ModellKey,
   RelatedPerf,
   LoggedSession,
   Muscle,
@@ -310,7 +311,7 @@ interface TrainingContextValue {
   backSafeActive: boolean;
   rueckenHeute: boolean;
   meldeRuecken: (gestern: string, wert: MorgenWahl) => Promise<boolean>;
-  lastPerf: (id: string) => LastPerf | null;
+  lastPerf: (id: string, modell?: ModellKey) => LastPerf | null;
   /** Nur für die Anzeige — siehe RelatedPerf; speist NIE die Empfehlung. */
   lastPerfRelated: (id: string) => RelatedPerf | null;
   /** Gerät an einem Ort an/aus — ohne `gymId` am aktiven Ort. */
@@ -1375,7 +1376,12 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<TrainingContextValue>(() => {
     // Ausgangswert für den nächsten Vorschlag — ohne Entlastungs- und
     // Test-Einheiten (lib/last-perf.ts).
-    const lastPerf = (id: string) => lastPerfOf(log, id, activeGym?.name, allLib, activeGym?.id);
+    const lastPerf = (id: string, modell?: ModellKey) => {
+      const ex = allLib.find(e => e.id === id);
+      const standard = ex && modelleFuer(ex, equip)[0]?.key;
+      return lastPerfOf(log, id, activeGym?.name, allLib, activeGym?.id, modell ?? standard,
+        !!modell && modell !== standard);
+    };
     const lastPerfRelated = (id: string) => lastPerfRelatedOf(log, id, activeGym?.name, allLib, activeGym?.id);
 
     /** Heutige Einheit setzen + persistieren (KEYS.today, synct mit). */
@@ -1673,7 +1679,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         // inflating streak/XP and corrupting the next prescription.
         if (!sets.some((x) => !x.warmup)) continue;
         const mapped: SessionExercise = { id: ex.id, name: ex.name, unit: ex.unit, sets };
-        const modell = modellOrt && eindeutigesModell(ex, modellOrt.equip);
+        const modell = it.modell ? modelleFuer(ex, [it.modell])[0]?.key
+          : modellOrt && eindeutigesModell(ex, modellOrt.equip);
         if (modell) mapped.modell = modell;
         const tipps = gespeicherteGewichtTipps(state, it.id);
         if (tipps.length) mapped.gewichtTipps = tipps;

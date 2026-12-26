@@ -24,9 +24,10 @@ import { useTraining } from "@/components/providers/TrainingProvider";
 import { geraetText } from "@/lib/equipment";
 import { istHantelUebung, PATTERN_LABEL } from "@/lib/exercises";
 import { GERAETE_REIHENFOLGE, geraetName, geraetVon } from "@/lib/geraete";
-import { modelleFuer, modellSuche } from "@/lib/life-fitness";
+import { katalogNr, LIFE_FITNESS, modelleFuer } from "@/lib/life-fitness";
 import { hasFuer } from "@/lib/orte";
 import { reqOk } from "@/lib/progression";
+import { passtZurSuche, typVon, UEBUNGSTYP, type Uebungstyp } from "@/lib/uebungsauswahl";
 import { MUSCLE_LABEL, MUSCLE_ORDER, muscleOf } from "@/lib/volume";
 import { cn } from "@/lib/utils";
 import type { Exercise, Muscle, Pattern } from "@/lib/types";
@@ -52,6 +53,9 @@ const AUSSTATTUNG = [
   { value: "geraete", label: "Geräte" },
   { value: "hanteln", label: "Hanteln" },
 ] as const;
+
+const ALLE_MODELLE = LIFE_FITNESS.map((m) => m.key);
+const TYPEN = Object.keys(UEBUNGSTYP) as Uebungstyp[];
 
 /** Übungen mit frei wählbarem Gewicht (z. B. Goblet Squat) einmal bei den Kurzhanteln führen. */
 function hantelArt(ex: Exercise) {
@@ -85,24 +89,28 @@ export default function ExerciseCatalogPage() {
   // Katalog nach Ort: null = der heutige Ort; „alle“ = der ganze Katalog.
   const [sicht, setSicht] = useState<string | null>(null);
   const sichtId = sicht ?? activeGym?.id ?? "alle";
+  // Die erweiterte Ansicht gilt nur für diese Seite. Studio und Plan bleiben unverändert.
+  const [alleAnsehen, setAlleAnsehen] = useState(false);
+  const vorschau = nurStudio && alleAnsehen;
+  const studioFilter = nurStudio && !alleAnsehen;
   const ortSicht = nurStudio
-    ? activeGym
+    ? (vorschau ? null : activeGym)
     : sichtId === "alle" ? null : (gyms.find((g) => g.id === sichtId) ?? null);
-  const mitHanteln = nurStudio && !!activeGym?.studioHanteln;
-  const nachGeraet = nurStudio || !!ortSicht?.nurGeraete;
+  const mitHanteln = studioFilter && !!activeGym?.studioHanteln;
+  const nachGeraet = studioFilter || !!ortSicht?.nurGeraete;
   const hasSicht = useMemo(() => (ortSicht ? hasFuer(ortSicht) : has), [ortSicht, has]);
   const [ausstattung, setAusstattung] = useState<(typeof AUSSTATTUNG)[number]["value"]>("gesamt");
   const art = mitHanteln ? ausstattung : "gesamt";
   // Im Studiomodus müssen auch Zähler, Suche und „Alle einblenden“ dieselbe
   // Auswahl sehen. Ausgeblendete Varianten bleiben einzeln erreichbar.
   const katalog = useMemo(() => {
-    if (!nurStudio) return allLib;
+    if (!studioFilter) return allLib;
     if (!activeGym) return [];
     return allLib.filter((e) => {
       if (e.custom || !reqOk(e, hasSicht)) return false;
       return art === "gesamt" || istHantelUebung(e) === (art === "hanteln");
     });
-  }, [nurStudio, activeGym, allLib, hasSicht, art]);
+  }, [studioFilter, activeGym, allLib, hasSicht, art]);
   const katalogIds = useMemo(() => new Set(katalog.map((e) => e.id)), [katalog]);
   const ausgeblendeteIds = disabledExercises.filter((id) => katalogIds.has(id));
   const ausgeblendet = ausgeblendeteIds.length;
@@ -110,6 +118,7 @@ export default function ExerciseCatalogPage() {
   const [q, setQ] = useState("");
   const [patFilter, setPatFilter] = useState<Pattern | null>(null);
   const [muscleFilter, setMuscleFilter] = useState<Muscle | null>(null);
+  const [typFilter, setTypFilter] = useState<Uebungstyp | null>(null);
   const [varianten, setVarianten] = useState(false);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [auswahl, setAuswahl] = useState<Exercise | null>(null);
@@ -118,12 +127,12 @@ export default function ExerciseCatalogPage() {
   const [editing, setEditing] = useState<Exercise | null>(null);
 
   const customCount = useMemo(() => katalog.filter((e) => e.custom).length, [katalog]);
-  const [filterBlatt, setFilterBlatt] = useState<"muster" | "muskel" | null>(null);
+  const [filterBlatt, setFilterBlatt] = useState<"muster" | "muskel" | "typ" | null>(null);
   const bestand = useMemo(
-    () => nurStudio && !varianten
+    () => studioFilter && !varianten
       ? eineJeBewegung(katalog, { equip: activeGym?.equip, disabled: disabledExercises })
       : katalog,
-    [nurStudio, varianten, katalog, activeGym, disabledExercises],
+    [studioFilter, varianten, katalog, activeGym, disabledExercises],
   );
   const jeMuster = useMemo(() => {
     const m = new Map<Pattern, number>();
@@ -136,36 +145,39 @@ export default function ExerciseCatalogPage() {
     return primary === m || secondary === m;
   })) : MUSCLE_ORDER;
 
-  const modelleAmOrt = useMemo(() => new Map(katalog.map((ex) => {
-    const alle = modelleFuer(ex, ortSicht?.equip ?? []);
-    const treffer = q.trim() ? alle.filter((m) => modellSuche(m, q)) : [];
-    return [ex.id, { passt: !!treffer.length, liste: treffer.length ? treffer : alle }];
-  })), [katalog, ortSicht, q]);
+  const ort = ortSicht ?? (!nurStudio && onlyAvailable ? activeGym : null);
+  const passendeModelle = useMemo(() => {
+    // Bei mehreren passenden Modellen das eigene zuerst zeigen.
+    const eigene = new Set(activeGym?.equip);
+    const auswahl = ort?.equip ?? [...ALLE_MODELLE].sort((a, b) => Number(eigene.has(b)) - Number(eigene.has(a)));
+    return new Map(katalog.map((ex) => [ex.id, modelleFuer(ex, auswahl)]));
+  }, [katalog, ort, activeGym]);
+  const modelleAmOrt = useMemo(() => {
+    const suche = q.trim();
+    return new Map(katalog.map((ex) => {
+      const alle = passendeModelle.get(ex.id) ?? [];
+      // Freies Gewicht ist im Studiokatalog auch unter „Kurzhanteln“ einsortiert.
+      const nachHantelart = mitHanteln && hantelArt(ex)?.toLowerCase().includes(suche.toLowerCase());
+      const liste = !suche || nachHantelart ? alle : alle.filter((m) => passtZurSuche(ex, m, suche));
+      const passt = !suche || nachHantelart || liste.length > 0 || passtZurSuche(ex, undefined, suche);
+      return [ex.id, { passt, liste }];
+    }));
+  }, [katalog, passendeModelle, q, mitHanteln]);
 
   // Suche + Muster-/Muskel-Filter; am Ort nur, was er hergibt. Ort „nur an
   // Geräten“: Gruppen je Gerät, sonst nach Bewegungsmuster.
   const { gruppen: groups, weitere } = useMemo(() => {
-    const needle = q.trim().toLowerCase();
     const match = (e: Exercise) => {
-      if (needle) {
-        const hit =
-          e.name.toLowerCase().includes(needle) ||
-          (mitHanteln && hantelArt(e)?.toLowerCase().includes(needle)) ||
-          modelleAmOrt.get(e.id)?.passt ||
-          (e.tag ?? "").toLowerCase().includes(needle) ||
-          (PATTERN_LABEL[e.pattern] ?? "").toLowerCase().includes(needle) ||
-          MUSCLE_LABEL[muscleOf(e).primary].toLowerCase().includes(needle);
-        if (!hit) return false;
-      }
+      if (!modelleAmOrt.get(e.id)?.passt) return false;
       if (patFilter && e.pattern !== patFilter) return false;
+      if (vorschau && typFilter && typVon(e) !== typFilter) return false;
       if (muscleFilter) {
         const m = muscleOf(e);
         if (m.primary !== muscleFilter && m.secondary !== muscleFilter) return false;
       }
-      return nurStudio || (!ortSicht && !onlyAvailable) || reqOk(e, hasSicht);
+      return nurStudio || (!ort && !onlyAvailable) || reqOk(e, hasSicht);
     };
     const alle = katalog.filter(match);
-    const ort = ortSicht ?? (onlyAvailable ? activeGym : null);
     const kompakt = ort ? eineJeBewegung(alle, {
       log, ort: ort.name, ortId: ort.id, equip: ort.equip, disabled: disabledExercises,
     }) : alle;
@@ -197,9 +209,17 @@ export default function ExerciseCatalogPage() {
       list: sortiert(liste.filter((e) => e.pattern === pat)),
     })).filter((g) => g.list.length > 0);
     return { gruppen, weitere };
-  }, [katalog, q, patFilter, muscleFilter, onlyAvailable, nurStudio, mitHanteln, ortSicht, hasSicht, nachGeraet, modelleAmOrt, activeGym, disabledExercises, log, varianten]);
+  }, [katalog, patFilter, muscleFilter, typFilter, vorschau, nurStudio, mitHanteln, ort, onlyAvailable, hasSicht, nachGeraet, modelleAmOrt, disabledExercises, log, varianten]);
 
   const shown = groups.reduce((a, g) => a + g.list.length, 0);
+
+  function filterZuruecksetzen() {
+    setPatFilter(null);
+    setMuscleFilter(null);
+    setTypFilter(null);
+    setOnlyAvailable(false);
+    setAusstattung("gesamt");
+  }
 
   function alleEinblendenOderRueckgaengig() {
     if (ausgeblendet > 0) {
@@ -215,12 +235,30 @@ export default function ExerciseCatalogPage() {
   return (
     <div>
       <PageHeader
-        eyebrow={`${bestand.length} ${bestand.length === 1 ? "Übung" : "Übungen"}${customCount ? ` · ${customCount} eigene` : ""}`}
+        eyebrow={`${bestand.length} ${bestand.length === 1 ? "Übung" : "Übungen"}${customCount ? ` · ${customCount} eigene` : ""}${vorschau ? ` · ${LIFE_FITNESS.length} Life-Fitness-Modelle` : ""}`}
         title="Übungskatalog"
-        subtitle={mitHanteln
+        subtitle={vorschau
+          ? "Deine Studioauswahl bleibt gleich. Für eine einzelne Einheit wähle im Training „+ Übung“ und dann „Alle“."
+          : mitHanteln
           ? "Life Fitness sowie Kurz- und Langhanteln in deinem Studio."
           : nurStudio ? "Nur Übungen an den Life-Fitness-Geräten deines Studios." : undefined}
       />
+
+      {nurStudio && (
+        <Segment
+          label="Katalogumfang"
+          options={[
+            { value: "studio", label: "Mein Studio" },
+            { value: "alle", label: "Alle Übungen" },
+          ]}
+          value={vorschau ? "alle" : "studio"}
+          onChange={(v) => {
+            setAlleAnsehen(v === "alle");
+            if (v === "studio") filterZuruecksetzen();
+          }}
+          className="mb-3"
+        />
+      )}
 
       {mitHanteln && (
         <Segment
@@ -284,8 +322,9 @@ export default function ExerciseCatalogPage() {
           [
             ["muster", patFilter ? PATTERN_LABEL[patFilter] : "Muster", !!patFilter],
             ["muskel", muscleFilter ? MUSCLE_LABEL[muscleFilter] : "Muskel", !!muscleFilter],
+            ["typ", typFilter ? UEBUNGSTYP[typFilter] : "Typ", !!typFilter],
           ] as const
-        ).map(([key, label, aktiv]) => (
+        ).map(([key, label, aktiv]) => key === "typ" && !vorschau ? null : (
           <Pressable
             key={key}
             onClick={() => setFilterBlatt(key)}
@@ -308,14 +347,9 @@ export default function ExerciseCatalogPage() {
       <VariantenSchalter anzahl={weitere} offen={varianten} umschalten={() => setVarianten((v) => !v)} />
       <div className="mb-4 flex min-h-8 items-center justify-between gap-2 px-1 text-sm text-muted">
         <span className="tabular-nums">{shown} Treffer</span>
-        {(patFilter || muscleFilter || onlyAvailable || art !== "gesamt") && (
+        {(patFilter || muscleFilter || typFilter || onlyAvailable || art !== "gesamt") && (
           <Pressable
-            onClick={() => {
-              setPatFilter(null);
-              setMuscleFilter(null);
-              setOnlyAvailable(false);
-              setAusstattung("gesamt");
-            }}
+            onClick={filterZuruecksetzen}
             className="flex min-h-11 items-center rounded-pill px-2 font-semibold text-fg underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
           >
             Filter zurücksetzen
@@ -323,7 +357,7 @@ export default function ExerciseCatalogPage() {
         )}
       </div>
 
-      {(ausgeblendet > 0 || vorEinblenden?.some((id) => katalogIds.has(id))) && (
+      {!vorschau && (ausgeblendet > 0 || vorEinblenden?.some((id) => katalogIds.has(id))) && (
         <div
           role="status"
           className="mb-4 flex items-center gap-3 rounded-inner border-dick border-rand bg-surface-1 px-3.5 py-2.5"
@@ -348,7 +382,9 @@ export default function ExerciseCatalogPage() {
         <EmptyState
           bild="nichts-gefunden"
           title="Nichts gefunden"
-          description={nurStudio
+          description={studioFilter
+            ? "Wähle „Alle Übungen“, um auch außerhalb deiner Studioauswahl zu suchen."
+            : vorschau
             ? "Suche nach einer anderen Übung oder der Nummer aus deinem Gerätekatalog."
             : "Kein Treffer für diese Kombination — Filter lockern oder eine eigene Übung anlegen."}
           action={
@@ -356,10 +392,7 @@ export default function ExerciseCatalogPage() {
               variant="secondary"
               onClick={() => {
                 setQ("");
-                setPatFilter(null);
-                setMuscleFilter(null);
-                setOnlyAvailable(false);
-                setAusstattung("gesamt");
+                filterZuruecksetzen();
               }}
             >
               Filter zurücksetzen
@@ -401,8 +434,9 @@ export default function ExerciseCatalogPage() {
               <div className="overflow-hidden rounded-card border-dick border-rand bg-surface-1">
                 {g.list.map((ex, rowIdx) => {
                   const hasVideo = !!exerciseVideos[ex.id];
-                  const available = reqOk(ex, hasSicht);
                   const modelle = modelleAmOrt.get(ex.id)?.liste ?? [];
+                  const available = reqOk(ex, hasSicht) && (!vorschau || !modelle.length ||
+                    modelle.some((m) => activeGym?.equip.includes(m.key)));
                   const farbe = REGION_VAR[regionOf(ex)];
                   const off = disabledExercises.includes(ex.id);
                   const m = muscleOf(ex);
@@ -439,6 +473,11 @@ export default function ExerciseCatalogPage() {
                                 Eigene
                               </span>
                             )}
+                            {vorschau && !available && (
+                              <span className="shrink-0 rounded-pill border border-line px-2 py-0.5 text-3xs font-semibold text-muted">
+                                Außerhalb deiner Auswahl
+                              </span>
+                            )}
                             {off && (
                               <span className="shrink-0 rounded-pill border border-line px-2 py-0.5 text-3xs font-semibold text-muted">
                                 Aus
@@ -448,13 +487,14 @@ export default function ExerciseCatalogPage() {
                           <span className="mt-0.5 block text-sm leading-snug text-muted">
                             {ex.pattern === "cardio" ? ex.tag : MUSCLE_LABEL[m.primary]} ·{" "}
                             {g.hantel && modelle.length > 0 && `${g.titel} · `}
+                            {!ort && modelle[0] && `${katalogNr(modelle[0])} · `}
                             {modelle[0]?.label ?? (g.hantel && ex.req.includes("weight") ? g.titel : geraetText(ex.req))}
                             {modelle.length > 1 && ` + ${modelle.length - 1} weitere`}
                             {hasVideo ? " · Video" : ""}
                           </span>
                         </span>
                       </Pressable>
-                      {ex.custom && (
+                      {!vorschau && ex.custom && (
                         <Pressable
                           onClick={() => {
                             setEditing(ex);
@@ -466,7 +506,7 @@ export default function ExerciseCatalogPage() {
                           <Pencil size={16} />
                         </Pressable>
                       )}
-                      {ex.pattern !== "cardio" && (
+                      {!vorschau && ex.pattern !== "cardio" && (
                         <Pressable
                           onClick={() => toggleExerciseDisabled(ex.id)}
                           aria-label={`${ex.name} ${off ? "aktivieren" : "deaktivieren"}`}
@@ -489,7 +529,9 @@ export default function ExerciseCatalogPage() {
       )}
 
       <p className={cn("mb-4 mt-1 px-1 text-sm text-muted", groups.length === 0 && "hidden")}>
-        {mitHanteln
+        {vorschau
+          ? "Suche nach Muskel, Übungstyp, Modellname oder Gerätenummer. "
+          : mitHanteln
           ? "Du kannst auch nach „Kurzhantel“ oder „Langhantel“ suchen. "
           : ortSicht
           ? nachGeraet
@@ -570,6 +612,27 @@ export default function ExerciseCatalogPage() {
             );
           })}
         </ul>
+      </Sheet>
+
+      <Sheet
+        open={filterBlatt === "typ"}
+        onClose={() => setFilterBlatt(null)}
+        title="Übungstyp"
+      >
+        {[null, ...TYPEN].map((typ) => (
+          <Pressable
+            key={typ ?? "alle"}
+            onClick={() => {
+              setTypFilter(typ);
+              setFilterBlatt(null);
+            }}
+            aria-pressed={typFilter === typ}
+            className="flex min-h-12 w-full items-center justify-between border-b border-line-card text-left text-base font-semibold text-fg last:border-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-fokus"
+          >
+            {typ ? UEBUNGSTYP[typ] : "Alle Typen"}
+            {typFilter === typ && <Check size={18} aria-hidden />}
+          </Pressable>
+        ))}
       </Sheet>
 
       <GuideSheet

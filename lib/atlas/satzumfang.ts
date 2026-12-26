@@ -64,7 +64,7 @@ export function persoenlicherUmfang(
   if (fertig && (!arbeit.slice(0, fertig).every(vergleichbar) || !arbeit.slice(0, fertig - 1).every(imZiel) ||
       !einbruch(arbeit[0], jetzt, repLow))) return;
 
-  const modell = eindeutigesModell(ex, ort.equip);
+  const modell = ziel.modell ?? eindeutigesModell(ex, ort.equip);
   if (istGeraeteUebung(ex) && !modell) return;
   const heute = tag(new Date(st.startedAt));
   const tage = new Map<number, SetEntry[]>();

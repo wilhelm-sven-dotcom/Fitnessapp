@@ -299,6 +299,11 @@ export function modelleFuer(ex: Pick<Exercise, "req" | "id">, equip: readonly Eq
   return treffer;
 }
 
+/** Eine manuelle Modellwahl gilt auch für das Bild und die Anleitung dieser Einheit. */
+export function modelleImPlan(ex: Pick<Exercise, "req" | "id">, equip: readonly EquipKey[], modell?: ModellKey) {
+  return modelleFuer(ex, modell ? [modell] : equip);
+}
+
 /** Kein zufälliges Beispielmodell für die Auswertung einer Leistung wählen. */
 export function eindeutigesModell(ex: Pick<Exercise, "req" | "id">, equip: readonly EquipKey[]) {
   const modelle = modelleFuer(ex, equip);

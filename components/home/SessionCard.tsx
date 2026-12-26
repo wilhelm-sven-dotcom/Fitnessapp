@@ -22,7 +22,7 @@ import { studioVerlauf } from "@/lib/lf-uebernahme";
 import { pauseStufe } from "@/lib/progression";
 import { fmtGewicht, fmtSatz } from "@/lib/format";
 import { REGION_AUF, REGION_FLAECHE, regionOf } from "@/lib/phasen/band";
-import { modelleFuer } from "@/lib/life-fitness";
+import { modelleImPlan } from "@/lib/life-fitness";
 import { geraetVon } from "@/lib/geraete";
 import { kurzhantelAnzahl } from "@/lib/equipment";
 import { figurFor } from "@/lib/phasen/figuren";
@@ -129,7 +129,7 @@ export function SessionCard({
       const basis = byId.get(it.exerciseId);
       if (!basis) return [];
       const ex = itemExercise(basis, it);
-      const lp = lastPerf(ex.id);
+      const lp = lastPerf(ex.id, it.modell);
       // Für normale Pläne genügt ein einziger Vorschlag für Liste und
       // Vergleich. Nur die Prüfungsrampe braucht einzelne Vorbelegungen.
       const vorschlag = !entries?.[it.id] && ex.pattern !== "cardio" && session.variant !== "exam"
@@ -245,7 +245,7 @@ export function SessionCard({
           {zeilen.map((z, i) => {
             const m = muscleOf(z.ex);
             const region = regionOf(z.ex);
-            const modell = modelleFuer(z.ex, equip)[0];
+            const modell = modelleImPlan(z.ex, equip, z.it.modell)[0];
             const hanteln = kurzhantelAnzahl(z.ex);
             const geraet = geraetVon(z.ex);
             return (
@@ -329,6 +329,7 @@ export function SessionCard({
             open
             onClose={() => setVorschau(null)}
             ex={aktiv.ex}
+            modelle={modelleImPlan(aktiv.ex, equip, aktiv.it.modell)}
             plan={{
               itemId: aktiv.it.id,
               index: vorschau.index,

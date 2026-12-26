@@ -7,17 +7,17 @@ import {
 } from "@/lib/active-session";
 import { schontMuskeln } from "@/lib/erholung";
 import { geraetVon } from "@/lib/geraete";
-import { modelleFuer } from "@/lib/life-fitness";
+import { modelleImPlan } from "@/lib/life-fitness";
 import { isFilled } from "@/lib/stats";
 import { aktiverSupersatz } from "@/lib/supersaetze";
-import type { EquipKey, Exercise, Muscle } from "@/lib/types";
+import type { EquipKey, Exercise, ModellKey, Muscle } from "@/lib/types";
 import { muscleOf } from "@/lib/volume";
 
 /** Maßgeblich ist die in der Übung angezeigte Station. Kombigeräte haben
  * mehrere Funktionen, die verschiedenen Züge einer Anlage eigene Modelle. */
-export function station(ex: Exercise, equip: readonly EquipKey[]) {
+export function station(ex: Exercise, equip: readonly EquipKey[], modell?: ModellKey) {
   return (
-    modelleFuer(ex, equip)[0]?.key ??
+    modelleImPlan(ex, equip, modell)[0]?.key ??
     geraetVon(ex) ??
     ex.req.find((k) => ["bench", "pullup", "rings", "box", "machine"].includes(k))
   );
@@ -98,7 +98,7 @@ export function besetzt(
   const index = items.findIndex((it) => it.id === platz);
   const spaeter = index < 0 ? undefined : byId.get(items[index].exerciseId);
   if (!spaeter || firstOpenWorkSet(entries[platz]) < 0) return null;
-  const belegt = station(spaeter, equip);
+  const belegt = station(spaeter, equip, items[index].modell);
   if (!belegt) return null;
 
   const wartend = new Set(st.zurueckgestellt);
@@ -125,7 +125,7 @@ export function besetzt(
     let aufwaermen = false;
     for (const t of offen) {
       const ex = byId.get(t.exerciseId);
-      if (!ex || station(ex, equip) === belegt || !schontMuskeln(ex, schonen)) break;
+      if (!ex || station(ex, equip, t.modell) === belegt || !schontMuskeln(ex, schonen)) break;
       jetzt.push(ex);
       // Eine vorgezogene Übung hatte u.U. noch keine eigenen Aufwärmsätze.
       if (ex.weighted && entries[t.id].every((s) => !s.warmup && !s.reps)) aufwaermen = true;

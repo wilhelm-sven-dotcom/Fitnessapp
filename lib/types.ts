@@ -134,6 +134,8 @@ export interface EquipItem {
  * features load unchanged.
  */
 export interface SetEntry {
+  /** Reihenfolge der Arbeitssätze im laufenden Training, auch nach Umstellen. */
+  erfasstAm?: number;
   weight: string;
   reps: string;
   /** Reps in reserve, 0..4 — weighted / rep-based exercises. */

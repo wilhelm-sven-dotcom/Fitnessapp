@@ -1,5 +1,5 @@
 import { istGeraeteUebung, LIB } from "@/lib/exercises";
-import type { Exercise, LastPerf, LoggedSession, RelatedPerf, SetEntry } from "@/lib/types";
+import type { Exercise, LastPerf, LoggedSession, ModellKey, RelatedPerf, SetEntry } from "@/lib/types";
 import { muscleOf } from "@/lib/volume";
 
 import { gleicherOrt } from "@/lib/varianten";
@@ -31,6 +31,8 @@ export function lastPerfOf(
   ort?: string,
   katalog: readonly Exercise[] = LIB,
   ortId?: string,
+  modell?: ModellKey,
+  nurModell = false,
 ): LastPerf | null {
   const ziel = ort && katalog.find((e) => e.id === id);
   const hier = ziel && istGeraeteUebung(ziel) && ort;
@@ -42,6 +44,9 @@ export function lastPerfOf(
     const s = log[i];
     const ex = s.exercises?.find((e) => e.id === id);
     if (!ex || !hatArbeitssatz(ex.sets)) continue;
+    // Verschiedene Übersetzungen. Für ein gastweise gewähltes Gerät zählt
+    // ausschließlich ein am selben Modell protokollierter Satz.
+    if (modell && (nurModell || ex.modell) && ex.modell !== modell) continue;
     const lp: LastPerf = { sets: ex.sets, date: s.date, note: ex.note };
     const normal = !s.isDeload && !s.isExam;
     if (hier) {

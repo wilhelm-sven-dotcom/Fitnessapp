@@ -200,7 +200,7 @@ async function pruefe(browser, width, height) {
   assert.equal(eins.rest.setIdx, 1);
   assert.deepEqual(eins.entries.m0, [
     active.entries.m0[0],
-    { weight: "50", reps: "6", rir: 0 },
+    { weight: "50", reps: "6", rir: 0, erfasstAm: jetzt.getTime() },
     ...active.entries.m0.slice(2),
   ], "Kein automatischer Gewichtswechsel");
   await dock(senken, korrektur);
@@ -224,7 +224,7 @@ async function pruefe(browser, width, height) {
   assert.match(await feedback.innerText(), /Satz 1\s+40 kg × 12/);
   assert.deepEqual(await pruefePause(7), [
     eins.entries.m0[0],
-    { weight: "40", reps: "12", rir: 4 },
+    { weight: "40", reps: "12", rir: 4, erfasstAm: jetzt.getTime() },
     ...eins.entries.m0.slice(2),
   ], "Korrektur darf keine Folgesätze überschreiben");
   // Auch eine kurz eingeblendete Rückmeldung zur Korrektur verdeckt

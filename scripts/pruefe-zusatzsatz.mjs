@@ -225,7 +225,7 @@ try {
   assert.equal(log[0].date, seit);
   const brust = log[0].exercises.filter((x) => x.id === "chest_press_machine");
   assert.equal(brust.length, 1);
-  assert.deepEqual(brust[0].sets, ende.entries.m0);
+  assert.deepEqual(brust[0].sets, ende.entries.m0.map(({ erfasstAm, ...satz }) => satz));
   assert.deepEqual(fehler, []);
   console.log("OK   Beide Zusatzsätze, Aufwärmsatz, Gewichte und Reserve einmalig im lokalen Verlauf");
   await ctx.close();
