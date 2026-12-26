@@ -96,7 +96,11 @@ const dockBox = await dock.boundingBox();
 // vorher nicht möglich — der Auslauf war zu knapp bemessen.
 await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 await page.waitForTimeout(400);
-const zeilen = page.locator('[data-testid="stage-order"] input');
+// Das Eingabefeld steht jetzt vor den gespeicherten und folgenden Sätzen.
+// Für die unterste Zeile auch die Start- und Korrekturtasten messen.
+const zeilen = page.getByTestId("stage-order").locator(
+  '[data-testid="satz-aktiv"], button[aria-label^="Satz "][aria-label$=" bearbeiten"], button[aria-label^="Satz "][aria-label$=" starten"]',
+);
 const n = await zeilen.count();
 let tiefste = 0;
 for (let i = 0; i < n; i++) {
@@ -180,7 +184,8 @@ if (SHOTS) await page.screenshot({ path: `${SHOTS}/fertig.png` });
   }
   const pause = pg.locator('section[aria-label="Satzpause"]');
   await pause.waitFor({ state: "visible", timeout: 8000 });
-  const uhr = async () => (await pause.locator("p.font-display").first().innerText()).trim();
+  const timer = pause.getByRole("button", { name: "Pausentimer und Sperrbildschirm" });
+  const uhr = async () => (await timer.getByText(/^\d+:\d\d$/).innerText()).trim();
   const sek = (t) => {
     const [m, x] = t.split(":").map(Number);
     return m * 60 + x;
